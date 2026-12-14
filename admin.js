@@ -20,6 +20,8 @@ const assignDashboardForm = document.querySelector("#assignDashboardForm");
 const assignDashboardButton = document.querySelector("#assignDashboardButton");
 const assignAllSilButton = document.querySelector("#assignAllSilButton");
 const assignDashboardMessage = document.querySelector("#assignDashboardMessage");
+const migrateAttendanceButton = document.querySelector("#migrateAttendanceButton");
+const migrateAttendanceMessage = document.querySelector("#migrateAttendanceMessage");
 const assignmentCategoryInput = document.querySelector("#assignmentCategoryInput");
 const assignmentSpreadsheetInput = document.querySelector("#assignmentSpreadsheetInput");
 const assignmentSheetNamesInput = document.querySelector("#assignmentSheetNamesInput");
@@ -431,6 +433,36 @@ assignDashboardForm.addEventListener("submit", async (event) => {
   } finally {
     assignDashboardButton.disabled = false;
     assignDashboardButton.textContent = "Assign spreadsheet";
+  }
+});
+
+migrateAttendanceButton.addEventListener("click", async () => {
+  setFormMessage(migrateAttendanceMessage, "");
+  migrateAttendanceButton.disabled = true;
+  migrateAttendanceButton.textContent = "Moving attendance tabs...";
+  try {
+    const result = await invokeAdmin("migrate-attendance-sheets");
+    const message = result.alreadyMoved
+      ? "The attendance tabs were already moved. Spreadsheet access has been corrected, and the empty MAIN FILE assignment has been removed."
+      : `Moved ${result.movedTabs.join(" and ")} to all four assigned spreadsheets. MADAM edits will sync across the copies.`;
+    setFormMessage(
+      migrateAttendanceMessage,
+      `${message}${
+        result.archivedExistingTabs?.length
+          ? ` Existing tabs were preserved as ${result.archivedExistingTabs.length} hidden backup(s).`
+          : ""
+      }`,
+      "success",
+    );
+    await loadUsers();
+  } catch (error) {
+    setFormMessage(
+      migrateAttendanceMessage,
+      error.message || "Could not move the attendance tabs.",
+    );
+  } finally {
+    migrateAttendanceButton.disabled = false;
+    migrateAttendanceButton.textContent = "Move attendance tabs";
   }
 });
 

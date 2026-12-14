@@ -60,6 +60,22 @@ const attendanceRelieverFields = [
   { field: "areaofreliever", label: "AREA OF RELIEVER", offset: 1 },
   { field: "nameofreliever", label: "NAME OF RELIEVER", offset: 2 },
 ];
+const attendanceSyncSpreadsheetNames = [
+  "COORDINATOR / SALESMARKETING",
+  "FG / FGSANDOVAL / TRANSPORT",
+  "FLO / RM / PREWEIGHING / PM / WASHING",
+  "WIP / COMPLIANCE",
+];
+const attendanceSyncSheetNames = new Set([
+  "attendancecrosstraining",
+  "attendancereliever",
+]);
+const attendanceRowEditSpreadsheetNames = new Set([
+  "mainfile",
+  ...attendanceSyncSpreadsheetNames.map((name) =>
+    name.toLowerCase().replace(/[^a-z0-9]/g, "")
+  ),
+]);
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
 const mikaUploadSpreadsheetId = "1Q8F0RZgX2so2Gu20MaX3BtMdavg81BviwdknKy6iU7I";
 const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
@@ -183,6 +199,9 @@ const leaveMonitoringEditableFields = new Set(
     .filter((header) => !["NO", "NO OF DAYS"].includes(header))
     .map(normalizeHeader),
 );
+const leaveMonitoringAdminFields = new Set(
+  ["APPROVE BY (INT)", "STATUS"].map(normalizeHeader),
+);
 const leaveMonitoringStatusOptions = new Set([
   "APPROVED",
   "PENDING",
@@ -239,7 +258,6 @@ const tardinessEditableFields = new Set([
   "timein",
   "lateperminute",
   "label",
-  "occurrence",
   "statusidr",
   "transfertoidr",
 ]);
@@ -253,7 +271,6 @@ const tardinessEntryFields = new Set([
   "timein",
   "lateperminute",
   "label",
-  "occurrence",
   "statusidr",
   "transfertoidr",
 ]);
@@ -321,7 +338,6 @@ const absentEntryFields = new Set([
   "typeofleave",
   "withinformtocoordinator",
   "withleaveform",
-  "occurrence",
   "remarks",
   "transfertoidr",
 ]);
@@ -1198,6 +1214,16 @@ function googleDateSerial(
   return (timestamp - Date.UTC(1899, 11, 30)) / 86_400_000;
 }
 
+function googleDateMonthKey(serial: number): string {
+  const date = new Date(
+    Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000,
+  );
+  if (Number.isNaN(date.getTime())) {
+    throw new HttpError(400, "Could not determine the monitoring date month.");
+  }
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
 function validateChanges(
   changes: EditableChange[],
   options: DropdownOptions,
@@ -1314,6 +1340,123 @@ function findSheet(metadata: SheetMetadata, sheetName: string) {
     );
   }
   return sheet.properties;
+}
+
+function replaceAttendanceSheetId(
+  value: unknown,
+  sourceSheetId: number,
+  destinationSheetId: number,
+): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) =>
+      replaceAttendanceSheetId(item, sourceSheetId, destinationSheetId)
+    );
+  }
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+        key,
+        key === "sheetId" && item === sourceSheetId
+          ? destinationSheetId
+          : replaceAttendanceSheetId(
+            item,
+            sourceSheetId,
+            destinationSheetId,
+          ),
+      ]),
+    );
+  }
+  return value;
+}
+
+async function updateAttendanceSheetCopies(
+  spreadsheetId: string,
+  spreadsheetName: string,
+  sheetName: string,
+  sourceSheetId: number,
+  requests: Record<string, unknown>[],
+) {
+  const isSynchronizedTab =
+    attendanceSyncSheetNames.has(normalizeHeader(sheetName)) &&
+    attendanceSyncSpreadsheetNames.some((name) =>
+      normalizeHeader(name) === normalizeHeader(spreadsheetName)
+    );
+  if (!isSynchronizedTab) {
+    return await googleApi(
+      `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      { method: "POST", body: JSON.stringify({ requests }) },
+    );
+  }
+
+  const { data: assignments, error } = await adminClient
+    .from("user_dashboards")
+    .select("spreadsheet_id, spreadsheet_name");
+  if (error || !assignments) {
+    throw new HttpError(
+      500,
+      "The attendance edit was not saved because the shared spreadsheet list could not be loaded.",
+    );
+  }
+
+  const targetSpreadsheets = attendanceSyncSpreadsheetNames.map((name) => {
+    const ids = [...new Set(assignments
+      .filter((assignment) =>
+        normalizeHeader(assignment.spreadsheet_name) === normalizeHeader(name)
+      )
+      .map((assignment) => assignment.spreadsheet_id))];
+    if (ids.length !== 1) {
+      throw new HttpError(
+        500,
+        `The attendance edit was not saved because "${name}" does not resolve to exactly one assigned spreadsheet.`,
+      );
+    }
+    return { name, id: ids[0] };
+  });
+
+  const destinationSheets: Array<{
+    name: string;
+    id: string;
+    sheetId: number;
+  }> = [];
+  for (const destination of targetSpreadsheets) {
+    const metadata = await getDashboardSpreadsheet(destination.id);
+    const properties = findSheet(metadata, sheetName);
+    destinationSheets.push({
+      ...destination,
+      sheetId: properties.sheetId,
+    });
+  }
+
+  const sourceResult = await googleApi(
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+    { method: "POST", body: JSON.stringify({ requests }) },
+  );
+  for (const destination of destinationSheets) {
+    if (destination.id === spreadsheetId) continue;
+    const destinationRequests = replaceAttendanceSheetId(
+      requests,
+      sourceSheetId,
+      destination.sheetId,
+    ) as Record<string, unknown>[];
+    try {
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(destination.id)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests: destinationRequests }),
+        },
+      );
+    } catch (error) {
+      const details = error instanceof Error
+        ? error.message
+        : "Google Sheets rejected the update.";
+      throw new HttpError(
+        502,
+        `The edit was saved to "${spreadsheetName}", but synchronization failed for "${destination.name}". The copies may now differ; contact a master admin before repeating row additions or deletions. ${details}`,
+      );
+    }
+  }
+  return sourceResult;
 }
 
 function countMasterlistStatusValues(values: unknown): {
@@ -2062,6 +2205,16 @@ Deno.serve(async (request: Request) => {
         if (!allowedFields.has(field)) {
           throw new HttpError(400, "Choose a supported dropdown field.");
         }
+        if (
+          normalizeHeader(assignment.category) === "leavemonitoring" &&
+          profile.role !== "master_admin" &&
+          leaveMonitoringAdminFields.has(field)
+        ) {
+          throw new HttpError(
+            403,
+            "Only a master administrator can change leave approval or status options.",
+          );
+        }
         if (typeof body.value !== "string") {
           throw new HttpError(400, "Enter a dropdown option.");
         }
@@ -2295,7 +2448,9 @@ Deno.serve(async (request: Request) => {
     }
     const isPlantillaCrossTrainingSheet =
       normalizeHeader(assignment.category) === "manning" &&
-      normalizeHeader(assignment.spreadsheet_name) === "mainfile" &&
+      attendanceRowEditSpreadsheetNames.has(
+        normalizeHeader(assignment.spreadsheet_name),
+      ) &&
       normalizeHeader(sheetName) === "attendancecrosstraining";
     if (
       [
@@ -2307,12 +2462,14 @@ Deno.serve(async (request: Request) => {
     ) {
       throw new HttpError(
         403,
-        "Row editing is only available on the MAIN FILE ATTENDANCE CROSS TRAINING tab.",
+        "Row editing is only available on an assigned ATTENDANCE CROSS TRAINING tab.",
       );
     }
     const isPlantillaAttendanceRelieverSheet =
       normalizeHeader(assignment.category) === "manning" &&
-      normalizeHeader(assignment.spreadsheet_name) === "mainfile" &&
+      attendanceRowEditSpreadsheetNames.has(
+        normalizeHeader(assignment.spreadsheet_name),
+      ) &&
       normalizeHeader(sheetName) === "attendancereliever";
     if (
       [
@@ -2324,7 +2481,7 @@ Deno.serve(async (request: Request) => {
     ) {
       throw new HttpError(
         403,
-        "Row editing is only available on the MAIN FILE ATTENDANCE RELIEVER tab.",
+        "Row editing is only available on an assigned ATTENDANCE RELIEVER tab.",
       );
     }
     if (action === "mikaDataReplace") {
@@ -2538,6 +2695,16 @@ Deno.serve(async (request: Request) => {
         dropdownOptions.options,
         dropdownOptions.hiddenOptions,
       );
+      const isMasterAdmin = profile.role === "master_admin";
+      if (
+        !isMasterAdmin &&
+        changes.some((change) => leaveMonitoringAdminFields.has(change.field))
+      ) {
+        throw new HttpError(
+          403,
+          "Only a master administrator can edit leave approval or status fields.",
+        );
+      }
       const leaveDropdownDefaults: Record<string, string[]> = {
         leavetype: leaveMonitoringLeaveTypes,
         approvebyint: leaveMonitoringApprovers,
@@ -2567,6 +2734,9 @@ Deno.serve(async (request: Request) => {
       const changesByField = new Map(
         changes.map(({ field, value }) => [field, value]),
       );
+      if (isAppend && !isMasterAdmin) {
+        changesByField.set("status", "PENDING");
+      }
       let rowIndex = isAppend
         ? nextAvailableRowIndex(table)
         : (body.rowNumber as number) - 1;
@@ -2881,9 +3051,12 @@ Deno.serve(async (request: Request) => {
             },
           });
         }
-        const result = await googleApi(
-          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
-          { method: "POST", body: JSON.stringify({ requests }) },
+        const result = await updateAttendanceSheetCopies(
+          spreadsheetId,
+          assignment.spreadsheet_name,
+          sheetName,
+          sheet.sheetId,
+          requests,
         );
         return jsonResponse({ ...result, rowNumber: rowIndex + 1 });
       }
@@ -2922,9 +3095,12 @@ Deno.serve(async (request: Request) => {
           };
         });
         const result = requests.length
-          ? await googleApi(
-            `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
-            { method: "POST", body: JSON.stringify({ requests }) },
+          ? await updateAttendanceSheetCopies(
+            spreadsheetId,
+            assignment.spreadsheet_name,
+            sheetName,
+            sheet.sheetId,
+            requests,
           )
           : { unchanged: true };
         return jsonResponse(result);
@@ -2938,26 +3114,24 @@ Deno.serve(async (request: Request) => {
           "The ATTENDANCE RELIEVER EMPCODE must be in column B or later to remove data starting in column B.",
         );
       }
-      const result = await googleApi(
-        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            requests: [{
-              repeatCell: {
-                range: {
-                  sheetId: sheet.sheetId,
-                  startRowIndex: rowIndex,
-                  endRowIndex: rowIndex + 1,
-                  startColumnIndex: 1,
-                  endColumnIndex: table.headers.length,
-                },
-                cell: {},
-                fields: "userEnteredValue",
-              },
-            }],
-          }),
-        },
+      const result = await updateAttendanceSheetCopies(
+        spreadsheetId,
+        assignment.spreadsheet_name,
+        sheetName,
+        sheet.sheetId,
+        [{
+          repeatCell: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: rowIndex,
+              endRowIndex: rowIndex + 1,
+              startColumnIndex: 1,
+              endColumnIndex: table.headers.length,
+            },
+            cell: {},
+            fields: "userEnteredValue",
+          },
+        }],
       );
       return jsonResponse(result);
     }
@@ -3072,9 +3246,12 @@ Deno.serve(async (request: Request) => {
             },
           });
         }
-        const result = await googleApi(
-          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
-          { method: "POST", body: JSON.stringify({ requests }) },
+        const result = await updateAttendanceSheetCopies(
+          spreadsheetId,
+          assignment.spreadsheet_name,
+          sheetName,
+          sheet.sheetId,
+          requests,
         );
         return jsonResponse({ ...result, rowNumber: rowIndex + 1 });
       }
@@ -3127,9 +3304,12 @@ Deno.serve(async (request: Request) => {
           },
         }));
         const result = requests.length
-          ? await googleApi(
-            `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
-            { method: "POST", body: JSON.stringify({ requests }) },
+          ? await updateAttendanceSheetCopies(
+            spreadsheetId,
+            assignment.spreadsheet_name,
+            sheetName,
+            sheet.sheetId,
+            requests,
           )
           : { unchanged: true };
         return jsonResponse(result);
@@ -3143,26 +3323,24 @@ Deno.serve(async (request: Request) => {
           "The ATTENDANCE CROSS TRAINING EMPCODE must be in column B or later to remove data starting in column B.",
         );
       }
-      const result = await googleApi(
-        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            requests: [{
-              repeatCell: {
-                range: {
-                  sheetId: sheet.sheetId,
-                  startRowIndex: rowIndex,
-                  endRowIndex: rowIndex + 1,
-                  startColumnIndex: 1,
-                  endColumnIndex: table.headers.length,
-                },
-                cell: {},
-                fields: "userEnteredValue",
-              },
-            }],
-          }),
-        },
+      const result = await updateAttendanceSheetCopies(
+        spreadsheetId,
+        assignment.spreadsheet_name,
+        sheetName,
+        sheet.sheetId,
+        [{
+          repeatCell: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: rowIndex,
+              endRowIndex: rowIndex + 1,
+              startColumnIndex: 1,
+              endColumnIndex: table.headers.length,
+            },
+            cell: {},
+            fields: "userEnteredValue",
+          },
+        }],
       );
       return jsonResponse(result);
     }
@@ -4025,12 +4203,12 @@ Deno.serve(async (request: Request) => {
           fields: "userEnteredValue",
         },
       });
-      await googleApi(
-        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
-        {
-          method: "POST",
-          body: JSON.stringify({ requests }),
-        },
+      await updateAttendanceSheetCopies(
+        spreadsheetId,
+        assignment.spreadsheet_name,
+        sheetName,
+        sheet.sheetId,
+        requests,
       );
       return jsonResponse({
         updated: true,
@@ -4303,7 +4481,6 @@ Deno.serve(async (request: Request) => {
         timein: "TIME IN",
         lateperminute: "LATE PER MINUTE",
         label: "LABEL",
-        occurrence: "OCCURRENCE",
         transfertoidr: "TRANSFER TO IDR",
       };
       const absentRequiredFields: Record<string, string> = {
@@ -4335,7 +4512,7 @@ Deno.serve(async (request: Request) => {
       const dateSerial = googleDateSerial(date, "Enter a valid date.");
       const monthName = tardinessMonthNames[Number(date.slice(5, 7)) - 1];
       if (!monthName) throw new HttpError(400, "Enter a valid date.");
-      requireEmployeeCode(changesByField.get("empcode"));
+      const employeeCode = requireEmployeeCode(changesByField.get("empcode"));
 
       const valuesResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
@@ -4363,11 +4540,59 @@ Deno.serve(async (request: Request) => {
       if (typeof rowCount !== "number" || rowCount < 1) {
         throw new HttpError(500, "Could not determine the monitoring sheet row count.");
       }
+      const occurrenceMonth = googleDateMonthKey(dateSerial);
+      const occurrenceRows: Array<{ rowIndex: number; dateSerial: number }> = [];
+      for (
+        let currentRowIndex = monitoringTable.headerRowNumber;
+        currentRowIndex < values.length;
+        currentRowIndex++
+      ) {
+        const row = values[currentRowIndex] || [];
+        if (
+          String(row[monitoringTable.columnIndexes.empcode] ?? "")
+            .trim()
+            .toUpperCase() !== employeeCode
+        ) {
+          continue;
+        }
+        const existingDateSerial = attendanceHeaderDateSerial(
+          row[monitoringTable.columnIndexes.date],
+        );
+        if (
+          existingDateSerial === null ||
+          googleDateMonthKey(existingDateSerial) !== occurrenceMonth
+        ) {
+          continue;
+        }
+        occurrenceRows.push({
+          rowIndex: currentRowIndex,
+          dateSerial: existingDateSerial,
+        });
+      }
+      occurrenceRows.push({ rowIndex, dateSerial });
+      occurrenceRows.sort((left, right) =>
+        left.dateSerial - right.dateSerial || left.rowIndex - right.rowIndex
+      );
+      const occurrenceAssignments = occurrenceRows.map((entry, index) => ({
+        ...entry,
+        occurrence: index + 1,
+      }));
+      const occurrence = occurrenceAssignments.find((entry) =>
+        entry.rowIndex === rowIndex
+      )?.occurrence;
+      if (!occurrence) {
+        throw new HttpError(500, "Could not assign an occurrence number.");
+      }
       const updates = isAbsentEntry
-        ? [...changes, { field: "month", value: monthName }]
+        ? [
+          ...changes,
+          { field: "month", value: monthName },
+          { field: "occurrence", value: String(occurrence) },
+        ]
         : [
           ...changes,
           { field: "month", value: monthName },
+          { field: "occurrence", value: String(occurrence) },
           {
             field: "laterange",
             value: getTardinessLateRange(changesByField.get("label") || ""),
@@ -4380,6 +4605,33 @@ Deno.serve(async (request: Request) => {
             sheetId: sheet.sheetId,
             dimension: "ROWS",
             length: rowIndex - rowCount + 1,
+          },
+        });
+      }
+      for (const assignment of occurrenceAssignments) {
+        if (assignment.rowIndex === rowIndex) continue;
+        const currentOccurrence = String(
+          values[assignment.rowIndex]?.[monitoringTable.columnIndexes.occurrence] ??
+            "",
+        ).trim();
+        if (currentOccurrence === String(assignment.occurrence)) continue;
+        requests.push({
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: assignment.rowIndex,
+              endRowIndex: assignment.rowIndex + 1,
+              startColumnIndex: monitoringTable.columnIndexes.occurrence,
+              endColumnIndex: monitoringTable.columnIndexes.occurrence + 1,
+            },
+            rows: [{
+              values: [{
+                userEnteredValue: {
+                  stringValue: String(assignment.occurrence),
+                },
+              }],
+            }],
+            fields: "userEnteredValue",
           },
         });
       }
@@ -4988,6 +5240,12 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "append" || action === "update") {
+      if (normalizeHeader(assignment.category) === "leavemonitoring") {
+        throw new HttpError(
+          403,
+          "Use the leave-entry actions to edit the LEAVE MONITORING tab.",
+        );
+      }
       let changes = parseChanges(
         body.changes,
         action === "append" ? appendFields : updateFields,

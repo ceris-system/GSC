@@ -2,9 +2,17 @@ const STORAGE = {
   appRevision: "apps-dashboard-asset-revision"
 };
 
+const attendanceTabSpreadsheetNames = new Set([
+  "mainfile",
+  "coordinatorsalesmarketing",
+  "fgfgsandovaltransport",
+  "flormpreweighingpmwashing",
+  "wipcompliance",
+]);
+
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v238",
+  "./app.js?v=pwa-v243",
   "./styles.css?v=pwa-v119",
   "./login-background.svg",
   "./login.html",
@@ -125,6 +133,7 @@ const LEAVE_MONITORING_FIELDS = [
   { field: "status", label: "STATUS", type: "select", required: true },
   { field: "remarks", label: "REMARKS", type: "textarea" },
 ];
+const LEAVE_MONITORING_ADMIN_FIELDS = new Set(["approvebyint", "status"]);
 const MASTERLIST_EDIT_FIELDS = [
   ["DEPARTMENT"],
   ["AREA", "AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "SECTION"],
@@ -381,7 +390,11 @@ const TARDINESS_SUMMARY_COLUMNS = [
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
   { label: "FULL NAME", aliases: ["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"] },
   { label: "SECTION-BLDG", aliases: ["SECTION BLDG", "SECTION/BLDG", "SECTION-BLDG"] },
-  { label: "POSITION", aliases: ["POSITION"] }
+  { label: "POSITION", aliases: ["POSITION"] },
+  {
+    label: "OCCURRENCE",
+    aliases: ["OCCURRENCE", "OCCURENCE", "OCURRENCE"],
+  },
 ];
 const IDR_TABLE_COLUMNS = [
   { label: "NO", aliases: ["NO", "NUMBER", "SERIAL NO"] },
@@ -822,11 +835,6 @@ const TARDINESS_EDITABLE_FIELDS = [
   { field: "lateperminute", label: "LATE PER MINUTE", aliases: ["LATE PER MINUTE"] },
   { field: "label", label: "LABEL", aliases: ["LABEL"] },
   {
-    field: "occurrence",
-    label: "OCCURRENCE",
-    aliases: ["OCCURRENCE", "OCCURENCE", "OCURRENCE"],
-  },
-  {
     field: "statusidr",
     label: "STATUS / IDR",
     aliases: ["STATUS / IDR", "STATUS IDR"],
@@ -861,12 +869,16 @@ const ATTENDANCE_CELL_CATEGORIES = ["√", "AB", "LV", "SPD", "NON OPS", "UA", "
 const ATTENDANCE_SUMMARY_ROWS = [
   { label: "AM" },
   { label: "PM" },
+  { label: "TOTAL PRESENT", status: "√" },
   { label: "DAILY TOTAL ABSENT", status: "AB" },
   { label: "DAILY TOTAL UNAUTHORIZED ABSENT", status: "UA" },
   { label: "DAILY TOTAL LEAVE", status: "LV" },
   { label: "DAILY TOTAL SICK LEAVE", status: "SL" },
   { label: "DAILY TOTAL EMERGENCY LEAVE", status: "EL" },
   { label: "DAILY TOTAL SUSPENDED", status: "SPD" },
+  { label: "DAILY TOTAL NO SCHEDULE", status: "NS" },
+  { label: "DAILY TOTAL NON OPS", status: "NON OPS" },
+  { label: "DAILY TOTAL RDOD", status: "RDOD" },
 ];
 const ATTENDANCE_SHIFT_OPTIONS = ["AM", "PM"];
 const REPORT_STATUS_LEGEND = [
@@ -1107,6 +1119,7 @@ const els = {
   attendanceSummaryNotice: document.querySelector("#attendanceSummaryNotice"),
   attendanceSummaryBody: document.querySelector("#attendanceSummaryBody"),
   attendanceSummaryTotal: document.querySelector("#attendanceSummaryTotal"),
+  attendanceSummaryDifference: document.querySelector("#attendanceSummaryDifference"),
   tableAddButton: document.querySelector("#tableAddButton"),
   mikaUploadButton: document.querySelector("#mikaUploadButton"),
   momCurrentMeetingSection: document.querySelector("#momCurrentMeetingSection"),
@@ -4304,6 +4317,8 @@ async function saveTardinessEntry(event) {
     getActiveMonitoringEntryFields().querySelectorAll(
       "[data-monitoring-entry-field]",
     ),
+  ).filter((control) =>
+    control.dataset.monitoringEntryField !== "occurrence"
   ).map((control) => ({
     field: control.dataset.monitoringEntryField,
     value: control.type === "date"
@@ -7401,6 +7416,7 @@ function renderEmployeeFields(
 
 function renderLeaveMonitoringFields(row, rawRow, isEditing) {
   const controls = new Map();
+  const canEditApprovalFields = state.profile?.role === "master_admin";
   LEAVE_MONITORING_FIELDS.forEach((definition) => {
     const index = state.headers.findIndex((header) =>
       normalizeHeader(header) === normalizeHeader(definition.label)
@@ -7413,7 +7429,11 @@ function renderLeaveMonitoringFields(row, rawRow, isEditing) {
 
     const label = document.createElement("label");
     label.textContent = definition.label;
-    const currentValue = isEditing ? String(row[index] ?? "") : "";
+    const currentValue = isEditing
+      ? String(row[index] ?? "")
+      : !canEditApprovalFields && definition.field === "status"
+      ? "PENDING"
+      : "";
     let control;
     if (definition.type === "select") {
       control = document.createElement("select");
@@ -7452,8 +7472,16 @@ function renderLeaveMonitoringFields(row, rawRow, isEditing) {
     control.name = `leave-${definition.field}`;
     control.dataset.field = definition.field;
     control.dataset.originalValue = currentValue;
-    control.required = Boolean(definition.required);
+    control.required = Boolean(definition.required) &&
+      (canEditApprovalFields || definition.field !== "status");
     control.autocomplete = "off";
+    if (
+      !canEditApprovalFields &&
+      LEAVE_MONITORING_ADMIN_FIELDS.has(definition.field)
+    ) {
+      control.disabled = true;
+      control.setAttribute("aria-disabled", "true");
+    }
     if (definition.readOnly) {
       control.readOnly = true;
       control.setAttribute("aria-readonly", "true");
@@ -7464,7 +7492,10 @@ function renderLeaveMonitoringFields(row, rawRow, isEditing) {
       : null;
     if (datePicker) {
       label.appendChild(datePicker);
-    } else if (["leavetype", "approvebyint"].includes(definition.field)) {
+    } else if (
+      definition.field === "leavetype" ||
+      (canEditApprovalFields && definition.field === "approvebyint")
+    ) {
       label.appendChild(
         addDropdownOptionEditor(control, definition.field, definition.label),
       );
@@ -8457,8 +8488,8 @@ async function saveRow(event) {
   }
   if (isLeaveMonitoring) {
     const missingFields = LEAVE_MONITORING_FIELDS
-      .filter(({ field, required }) =>
-        required &&
+      .filter(({ field }) =>
+        controls.find((control) => control.dataset.field === field)?.required &&
         !controls.find((control) => control.dataset.field === field)?.value.trim()
       )
       .map(({ label }) => label);
@@ -8523,6 +8554,11 @@ async function saveRow(event) {
     return;
   }
   const changes = controls
+    .filter((control) =>
+      !isLeaveMonitoring ||
+      state.profile?.role === "master_admin" ||
+      !LEAVE_MONITORING_ADMIN_FIELDS.has(control.dataset.field)
+    )
     .filter((control) => !isEditing || control.value !== control.dataset.originalValue)
     .filter((control) => !isMasterlistEntry || control.value.trim())
     .map((control) => ({
@@ -9026,7 +9062,7 @@ function getAttendanceVisibleDateColumns() {
   );
 }
 
-function renderAttendanceSummaryCounts(counts) {
+function renderAttendanceSummaryCounts(counts, canReconcile = false) {
   const fragment = document.createDocumentFragment();
   ATTENDANCE_SUMMARY_ROWS.forEach(({ label }) => {
     const count = counts.get(label) || 0;
@@ -9044,6 +9080,19 @@ function renderAttendanceSummaryCounts(counts) {
     .filter(({ status }) => status)
     .reduce((sum, { label }) => sum + (counts.get(label) || 0), 0);
   els.attendanceSummaryTotal.textContent = String(total);
+  if (!canReconcile) {
+    els.attendanceSummaryDifference.textContent = "—";
+    return;
+  }
+
+  const present = counts.get("TOTAL PRESENT") || 0;
+  const rosterTotal = (counts.get("AM") || 0) + (counts.get("PM") || 0);
+  const otherStatuses = ATTENDANCE_SUMMARY_ROWS
+    .filter(({ status }) => status && status !== "√")
+    .reduce((sum, { label }) => sum + (counts.get(label) || 0), 0);
+  els.attendanceSummaryDifference.textContent = String(
+    present - (rosterTotal - otherStatuses),
+  );
 }
 
 function countAttendanceSummaryRows(
@@ -9052,7 +9101,7 @@ function countAttendanceSummaryRows(
   fromDate,
   toDate,
   shiftIndex,
-  employeeIndex,
+  employeeIndexes,
 ) {
   const counts = new Map(ATTENDANCE_SUMMARY_ROWS.map(({ label }) => [label, 0]));
   const matchingDateColumns = dateColumns.filter(({ date }) =>
@@ -9073,13 +9122,13 @@ function countAttendanceSummaryRows(
     const shift = shiftIndex >= 0
       ? String(row[shiftIndex] ?? "").trim().toUpperCase()
       : "";
-    if (
-      counts.has(shift) &&
-      employeeIndex >= 0 &&
-      String(row[employeeIndex] ?? "").trim()
-    ) {
+    const hasEmployee = employeeIndexes.some((index) =>
+      String(row[index] ?? "").trim()
+    );
+    if (counts.has(shift) && hasEmployee) {
       counts.set(shift, counts.get(shift) + 1);
     }
+    if (!hasEmployee) return;
     matchingDateColumns.forEach(({ index }) => {
       const rawStatus = String(row[index] ?? "")
         .trim()
@@ -9144,18 +9193,25 @@ function loadAttendanceSummary() {
     const fullNameIndex = mappedColumns.find((column) =>
       column.label === "FULL NAME"
     )?.index ?? -1;
-    const employeeIndex = employeeCodeIndex >= 0
-      ? employeeCodeIndex
-      : fullNameIndex;
+    const employeeIndexes = [employeeCodeIndex, fullNameIndex]
+      .filter((index, position, indexes) =>
+        index >= 0 && indexes.indexOf(index) === position
+      );
     const { counts, matchingDateColumnCount } = countAttendanceSummaryRows(
       state.rows,
       getAttendanceDateColumns(),
       fromDate,
       toDate,
       shiftIndex,
-      employeeIndex,
+      employeeIndexes,
     );
-    renderAttendanceSummaryCounts(counts);
+    const canReconcile = Boolean(
+      selectedDate &&
+        matchingDateColumnCount &&
+        shiftIndex >= 0 &&
+        employeeIndexes.length,
+    );
+    renderAttendanceSummaryCounts(counts, canReconcile);
     const activeSource = getActiveSource();
     const sourceLabel = [
       activeSource?.spreadsheetName,
@@ -9165,9 +9221,13 @@ function loadAttendanceSummary() {
       els.attendanceSummaryNotice.textContent =
         `No attendance date columns found for ${rangeLabel} on ${sourceLabel}.`;
       els.attendanceSummaryNotice.hidden = false;
-    } else if (shiftIndex < 0 || employeeIndex < 0) {
+    } else if (shiftIndex < 0 || !employeeIndexes.length) {
       els.attendanceSummaryNotice.textContent =
         "SHIFT or employee column not found; AM/PM counts are zero.";
+      els.attendanceSummaryNotice.hidden = false;
+    } else if (!selectedDate) {
+      els.attendanceSummaryNotice.textContent =
+        "Select a date above to calculate the present-count difference.";
       els.attendanceSummaryNotice.hidden = false;
     }
   } finally {
@@ -9398,13 +9458,17 @@ function isManningSheet() {
 
 function isManningCrossTrainingSheet() {
   return state.activeDashboard === "manning" &&
-    normalizeHeader(getActiveSource()?.spreadsheetName) === "mainfile" &&
+    attendanceTabSpreadsheetNames.has(
+      normalizeHeader(getActiveSource()?.spreadsheetName),
+    ) &&
     normalizeHeader(state.sheetName) === "attendancecrosstraining";
 }
 
 function isManningAttendanceRelieverSheet() {
   return state.activeDashboard === "manning" &&
-    normalizeHeader(getActiveSource()?.spreadsheetName) === "mainfile" &&
+    attendanceTabSpreadsheetNames.has(
+      normalizeHeader(getActiveSource()?.spreadsheetName),
+    ) &&
     normalizeHeader(state.sheetName) === "attendancereliever";
 }
 

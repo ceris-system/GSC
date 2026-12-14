@@ -863,11 +863,15 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   border-radius: 12px;
   box-shadow: 0 24px 70px rgba(23, 35, 60, .22);
 }
-#attendanceSummaryDialog .summary-report-panel { flex: 0 0 auto; }
+#attendanceSummaryDialog .summary-report-panel {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
 #attendanceSummaryDialog .summary-report-table-scroll {
-  min-height: auto;
-  flex: 0 0 auto;
-  overflow: visible;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
 }
 #attendanceSummaryDialog .summary-report-table {
   width: 100%;

@@ -676,6 +676,10 @@
                   <th scope="row">TOTAL OF LISTED DAILY STATUSES</th>
                   <td id="attendanceSummaryTotal">0</td>
                 </tr>
+                <tr class="summary-report-grand-total">
+                  <th scope="row">PRESENT COUNT DIFFERENCE (0 = BALANCED)</th>
+                  <td id="attendanceSummaryDifference">—</td>
+                </tr>
               </tfoot>
             </table>
           </div>
@@ -777,7 +781,7 @@
                 <input type="text" data-monitoring-entry-field="label" maxlength="5000" required />
               </label>
               <label>OCCURRENCE
-                <input type="text" data-monitoring-entry-field="occurrence" maxlength="5000" required />
+                <input type="text" data-monitoring-entry-field="occurrence" readonly placeholder="Automatically assigned" />
               </label>
               <label>STATUS / IDR
                 <select data-monitoring-entry-field="statusidr">
@@ -852,8 +856,8 @@
                   <option value="NO">NO</option>
                 </select>
               </label>
-              <label>OCCURENCE
-                <input type="text" data-monitoring-entry-field="occurrence" maxlength="5000" />
+              <label>OCCURRENCE
+                <input type="text" data-monitoring-entry-field="occurrence" readonly placeholder="Automatically assigned" />
               </label>
               <label>REMARKS
                 <input type="text" data-monitoring-entry-field="remarks" maxlength="5000" />
@@ -1047,6 +1051,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v238"></script>
+    <script src="app.js?v=pwa-v243"></script>
   </body>
 </html>

@@ -22,6 +22,17 @@ const dashboardCategories = new Map([
   ["others", "OTHERS"],
   ["leavemonitoring", "LEAVE MONITORING"],
 ]);
+const attendanceSheetNames = [
+  "Attendance Cross Training",
+  "Attendance Reliever",
+];
+const attendanceDestinationNames = [
+  "COORDINATOR / SALESMARKETING",
+  "FG / FGSANDOVAL / TRANSPORT",
+  "FLO / RM / PREWEIGHING / PM / WASHING",
+  "WIP / COMPLIANCE",
+];
+const attendanceSyncCategories = new Set(["attendance", "manning"]);
 const leaveMonitoringHeaders = [
   "NO",
   "EMPCODE",
@@ -42,6 +53,13 @@ const leaveMonitoringHeaders = [
 
 function normalizeDashboardCategory(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function attendanceMigrationMetadataPath(spreadsheetId: string): string {
+  const query = new URLSearchParams({
+    fields: "sheets.properties(sheetId,title,hidden)",
+  });
+  return `spreadsheets/${encodeURIComponent(spreadsheetId)}?${query}`;
 }
 
 function requiredText(
@@ -346,6 +364,458 @@ async function listUsers() {
       dashboard.user_id === profile.id
     ),
   }));
+}
+
+async function migrateAttendanceSheets() {
+  const { data: assignments, error: assignmentError } = await adminClient
+    .from("user_dashboards")
+    .select(
+      "user_id, category, spreadsheet_id, spreadsheet_name, sheet_name, allowed_sheets",
+    );
+  if (assignmentError || !assignments) {
+    throw new HttpError(500, "Could not load spreadsheet assignments.");
+  }
+
+  const relevantAssignments = assignments.filter((assignment) =>
+    attendanceSyncCategories.has(
+      normalizeDashboardCategory(assignment.category),
+    )
+  );
+  const sourceIds = [...new Set(relevantAssignments
+    .filter((assignment) =>
+      normalizeDashboardCategory(assignment.spreadsheet_name) === "mainfile"
+    )
+    .map((assignment) => assignment.spreadsheet_id))];
+  if (sourceIds.length !== 1) {
+    throw new HttpError(
+      409,
+      "Expected exactly one assigned MAIN FILE spreadsheet; no tabs were moved.",
+    );
+  }
+  const sourceSpreadsheetId = sourceIds[0];
+  const destinationIds = new Map<string, string>();
+  for (const destinationName of attendanceDestinationNames) {
+    const matchingIds = [...new Set(relevantAssignments
+      .filter((assignment) =>
+        normalizeDashboardCategory(assignment.spreadsheet_name) ===
+          normalizeDashboardCategory(destinationName)
+      )
+      .map((assignment) => assignment.spreadsheet_id))];
+    if (matchingIds.length !== 1 || matchingIds[0] === sourceSpreadsheetId) {
+      throw new HttpError(
+        409,
+        `Expected exactly one distinct assigned spreadsheet named "${destinationName}"; no tabs were moved.`,
+      );
+    }
+    destinationIds.set(destinationName, matchingIds[0]);
+  }
+  if (new Set(destinationIds.values()).size !== attendanceDestinationNames.length) {
+    throw new HttpError(
+      409,
+      "The four attendance destinations must be different spreadsheets; no tabs were moved.",
+    );
+  }
+
+  const sourceMetadata = await googleApi(
+    attendanceMigrationMetadataPath(sourceSpreadsheetId),
+  ) as {
+    sheets?: Array<{ properties?: { sheetId?: number; title?: string } }>;
+  };
+  const sourceSheets: Array<{ sheetId: number; title: string }> = [];
+  for (const requestedName of attendanceSheetNames) {
+    const matches = (sourceMetadata.sheets || []).filter((item) =>
+      normalizeDashboardCategory(item.properties?.title) ===
+        normalizeDashboardCategory(requestedName)
+    );
+    if (matches.length > 1) {
+      throw new HttpError(
+        409,
+        `Multiple "${requestedName}" tabs exist in MAIN FILE; no tabs were moved.`,
+      );
+    }
+    if (!matches.length) continue;
+    const properties = matches[0].properties;
+    if (typeof properties?.sheetId !== "number") {
+      throw new HttpError(
+        409,
+        `Could not identify "${requestedName}" in MAIN FILE; no tabs were moved.`,
+      );
+    }
+    sourceSheets.push({
+      sheetId: properties.sheetId,
+      title: properties.title || requestedName,
+    });
+  }
+  const sourceTabsAlreadyMoved = sourceSheets.length === 0;
+  if (!sourceTabsAlreadyMoved && sourceSheets.length !== attendanceSheetNames.length) {
+    throw new HttpError(
+      409,
+      "Only one attendance tab remains in MAIN FILE. No further changes were made.",
+    );
+  }
+
+  const destinationMetadata = new Map<string, {
+    spreadsheetId: string;
+    existingSheets: Map<string, {
+      sheetId: number;
+      title: string;
+      hidden: boolean;
+    }>;
+  }>();
+  for (const destinationName of attendanceDestinationNames) {
+    const spreadsheetId = destinationIds.get(destinationName)!;
+    const metadata = await googleApi(
+      attendanceMigrationMetadataPath(spreadsheetId),
+    ) as {
+      sheets?: Array<{
+        properties?: {
+          sheetId?: number;
+          title?: string;
+          hidden?: boolean;
+        };
+      }>;
+    };
+    const sheets = metadata.sheets || [];
+    const existingSheets = new Map<string, {
+      sheetId: number;
+      title: string;
+      hidden: boolean;
+    }>();
+    const expectedTitles = sourceTabsAlreadyMoved
+      ? attendanceSheetNames
+      : sourceSheets.map((sourceSheet) => sourceSheet.title);
+    for (const expectedTitle of expectedTitles) {
+      const matches = sheets.filter((item) =>
+        normalizeDashboardCategory(item.properties?.title) ===
+          normalizeDashboardCategory(expectedTitle)
+      );
+      if (matches.length > 1) {
+        throw new HttpError(
+          409,
+          `Multiple matching tabs for "${expectedTitle}" exist in "${destinationName}". No tabs were moved.`,
+        );
+      }
+      if (matches.length === 1) {
+        const properties = matches[0].properties;
+        if (typeof properties?.sheetId !== "number") {
+          throw new HttpError(
+            500,
+            `Could not identify the existing "${expectedTitle}" tab in "${destinationName}". No tabs were moved.`,
+          );
+        }
+        existingSheets.set(normalizeDashboardCategory(expectedTitle), {
+          sheetId: properties.sheetId,
+          title: properties.title || expectedTitle,
+          hidden: Boolean(properties.hidden),
+        });
+      }
+    }
+    if (
+      sourceTabsAlreadyMoved &&
+      attendanceSheetNames.some((name) =>
+        !existingSheets.has(normalizeDashboardCategory(name))
+      )
+    ) {
+      throw new HttpError(
+        409,
+        `MAIN FILE no longer contains the attendance tabs, and "${destinationName}" is missing a copy. No assignments were changed.`,
+      );
+    }
+    destinationMetadata.set(destinationName, { spreadsheetId, existingSheets });
+  }
+
+  const createdCopies: Array<{
+    spreadsheetId: string;
+    sheetId: number;
+    sourceTitle: string;
+    backupSheetId?: number;
+    backupTitle?: string;
+    backupWasHidden?: boolean;
+  }> = [];
+  const updatedAssignments: Array<{
+    user_id: string;
+    category: string;
+    spreadsheet_id: string;
+    spreadsheet_name: string;
+    sheet_name: string;
+    allowed_sheets: string[];
+    deleted: boolean;
+  }> = [];
+  try {
+    if (!sourceTabsAlreadyMoved) {
+      for (const destinationName of attendanceDestinationNames) {
+        const destination = destinationMetadata.get(destinationName)!;
+        for (const sourceSheet of sourceSheets) {
+          const copied = await googleApi(
+            `spreadsheets/${encodeURIComponent(sourceSpreadsheetId)}/sheets/${sourceSheet.sheetId}:copyTo`,
+            {
+              method: "POST",
+              body: JSON.stringify({
+                destinationSpreadsheetId: destination.spreadsheetId,
+              }),
+            },
+          ) as { sheetId?: number };
+          if (typeof copied.sheetId !== "number") {
+            throw new HttpError(
+              502,
+              `Google Sheets did not return the copied tab ID for "${sourceSheet.title}".`,
+            );
+          }
+          createdCopies.push({
+            spreadsheetId: destination.spreadsheetId,
+            sheetId: copied.sheetId,
+            sourceTitle: sourceSheet.title,
+          });
+          const existingSheet = destination.existingSheets.get(
+            normalizeDashboardCategory(sourceSheet.title),
+          );
+          const backupTitle = existingSheet
+            ? `_MADAM_BACKUP_${Date.now()}_${copied.sheetId}`
+            : undefined;
+          const copyRecord = createdCopies[createdCopies.length - 1];
+          if (existingSheet && backupTitle) {
+            copyRecord.backupSheetId = existingSheet.sheetId;
+            copyRecord.backupTitle = backupTitle;
+            copyRecord.backupWasHidden = existingSheet.hidden;
+          }
+          const renameRequests: Array<Record<string, unknown>> = [];
+          if (existingSheet && backupTitle) {
+            renameRequests.push({
+              updateSheetProperties: {
+                properties: {
+                  sheetId: existingSheet.sheetId,
+                  title: backupTitle,
+                  hidden: true,
+                },
+                fields: "title,hidden",
+              },
+            });
+          }
+          renameRequests.push({
+            updateSheetProperties: {
+              properties: {
+                sheetId: copied.sheetId,
+                title: sourceSheet.title,
+              },
+              fields: "title",
+            },
+          });
+          await googleApi(
+            `spreadsheets/${encodeURIComponent(destination.spreadsheetId)}:batchUpdate`,
+            {
+              method: "POST",
+              body: JSON.stringify({
+                requests: renameRequests,
+              }),
+            },
+          );
+          destination.existingSheets.set(
+            normalizeDashboardCategory(sourceSheet.title),
+            { sheetId: copied.sheetId, title: sourceSheet.title, hidden: false },
+          );
+        }
+      }
+    }
+
+    for (const assignment of relevantAssignments) {
+      const destinationName = attendanceDestinationNames.find((name) =>
+        destinationIds.get(name) === assignment.spreadsheet_id
+      );
+      const isSourceAssignment =
+        assignment.spreadsheet_id === sourceSpreadsheetId;
+      if (!destinationName && !isSourceAssignment) continue;
+      const previousAllowedSheets = Array.isArray(assignment.allowed_sheets)
+        ? [...assignment.allowed_sheets]
+        : [];
+      let nextAllowedSheets: string[];
+      if (destinationName) {
+        const destination = destinationMetadata.get(destinationName)!;
+        const exactTitles = attendanceSheetNames.map((name) =>
+          destination.existingSheets.get(
+            normalizeDashboardCategory(name),
+          )?.title
+        );
+        const validTitles = exactTitles.filter(
+          (name): name is string => typeof name === "string",
+        );
+        if (validTitles.length !== attendanceSheetNames.length) {
+          throw new HttpError(
+            409,
+            `Could not confirm both attendance tabs in "${destinationName}".`,
+          );
+        }
+        nextAllowedSheets = previousAllowedSheets.filter((allowedName) =>
+          !attendanceSheetNames.some((sheetName) =>
+            normalizeDashboardCategory(allowedName) ===
+              normalizeDashboardCategory(sheetName)
+          )
+        );
+        nextAllowedSheets.push(...validTitles);
+      } else {
+        nextAllowedSheets = previousAllowedSheets.filter((allowedName) =>
+          !attendanceSheetNames.some((sheetName) =>
+            normalizeDashboardCategory(allowedName) ===
+              normalizeDashboardCategory(sheetName)
+          )
+        );
+      }
+      if (
+        nextAllowedSheets.length === previousAllowedSheets.length &&
+        nextAllowedSheets.every((name, index) =>
+          name === previousAllowedSheets[index]
+        )
+      ) {
+        continue;
+      }
+      if (isSourceAssignment && !nextAllowedSheets.length) {
+        const { error } = await adminClient
+          .from("user_dashboards")
+          .delete()
+          .eq("user_id", assignment.user_id)
+          .eq("category", assignment.category)
+          .eq("spreadsheet_id", assignment.spreadsheet_id);
+        if (!error) {
+          updatedAssignments.push({
+            user_id: assignment.user_id,
+            category: assignment.category,
+            spreadsheet_id: assignment.spreadsheet_id,
+            spreadsheet_name: assignment.spreadsheet_name,
+            sheet_name: assignment.sheet_name,
+            allowed_sheets: previousAllowedSheets,
+            deleted: true,
+          });
+        }
+        if (error) {
+          throw new HttpError(
+            500,
+            "Could not remove the empty MAIN FILE assignment.",
+          );
+        }
+        continue;
+      }
+      const { error } = await adminClient
+        .from("user_dashboards")
+        .update({ allowed_sheets: nextAllowedSheets })
+        .eq("user_id", assignment.user_id)
+        .eq("category", assignment.category)
+        .eq("spreadsheet_id", assignment.spreadsheet_id);
+      if (error) {
+        throw new HttpError(
+          500,
+          isSourceAssignment
+            ? "Could not remove the moved tabs from the MAIN FILE assignment."
+            : `Could not enable the attendance tabs for "${destinationName}".`,
+        );
+      }
+      updatedAssignments.push({
+        user_id: assignment.user_id,
+        category: assignment.category,
+        spreadsheet_id: assignment.spreadsheet_id,
+        spreadsheet_name: assignment.spreadsheet_name,
+        sheet_name: assignment.sheet_name,
+        allowed_sheets: previousAllowedSheets,
+        deleted: false,
+      });
+    }
+
+    if (!sourceTabsAlreadyMoved) {
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(sourceSpreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            requests: sourceSheets.map(({ sheetId }) => ({
+              deleteSheet: { sheetId },
+            })),
+          }),
+        },
+      );
+    }
+  } catch (error) {
+    const rollbackErrors: string[] = [];
+    for (const assignment of updatedAssignments.reverse()) {
+      const restore = assignment.deleted
+        ? await adminClient.from("user_dashboards").insert({
+          user_id: assignment.user_id,
+          category: assignment.category,
+          spreadsheet_id: assignment.spreadsheet_id,
+          spreadsheet_name: assignment.spreadsheet_name,
+          sheet_name: assignment.sheet_name,
+          allowed_sheets: assignment.allowed_sheets,
+        })
+        : await adminClient
+          .from("user_dashboards")
+          .update({ allowed_sheets: assignment.allowed_sheets })
+          .eq("user_id", assignment.user_id)
+          .eq("category", assignment.category)
+          .eq("spreadsheet_id", assignment.spreadsheet_id);
+      const rollbackError = restore.error;
+      if (rollbackError) {
+        rollbackErrors.push(
+          `Could not restore a spreadsheet assignment (${rollbackError.message}).`,
+        );
+      }
+    }
+    for (const copy of createdCopies.reverse()) {
+      try {
+        const requests: Array<Record<string, unknown>> = [];
+        if (copy.backupSheetId !== undefined && copy.backupTitle) {
+          requests.push({
+            updateSheetProperties: {
+              properties: {
+                sheetId: copy.sheetId,
+                title: `_MADAM_FAILED_${copy.sheetId}`,
+              },
+              fields: "title",
+            },
+          });
+          requests.push({
+            updateSheetProperties: {
+              properties: {
+                sheetId: copy.backupSheetId,
+                title: copy.sourceTitle,
+                hidden: copy.backupWasHidden,
+              },
+              fields: "title,hidden",
+            },
+          });
+        }
+        requests.push({ deleteSheet: { sheetId: copy.sheetId } });
+        await googleApi(
+          `spreadsheets/${encodeURIComponent(copy.spreadsheetId)}:batchUpdate`,
+          {
+            method: "POST",
+            body: JSON.stringify({ requests }),
+          },
+        );
+      } catch (rollbackError) {
+        rollbackErrors.push(
+          rollbackError instanceof Error
+            ? rollbackError.message
+            : "Could not remove a partially copied attendance tab.",
+        );
+      }
+    }
+    const originalMessage = error instanceof Error
+      ? error.message
+      : "Google Sheets migration failed.";
+    if (rollbackErrors.length) {
+      throw new HttpError(
+        500,
+        `Migration failed: ${originalMessage} Automatic cleanup was incomplete: ${rollbackErrors.join(" ")}`,
+      );
+    }
+    throw error;
+  }
+
+  return {
+    movedTabs: attendanceSheetNames,
+    destinationSpreadsheets: attendanceDestinationNames,
+    alreadyMoved: sourceTabsAlreadyMoved,
+    archivedExistingTabs: createdCopies
+      .filter((copy) => copy.backupTitle)
+      .map((copy) => copy.backupTitle),
+  };
 }
 
 async function createUser(body: Record<string, unknown>) {
@@ -1026,6 +1496,9 @@ Deno.serve(async (request: Request) => {
         await createMasterAdmin(body, user.id),
         201,
       );
+    }
+    if (body.action === "migrate-attendance-sheets") {
+      return jsonResponse(await migrateAttendanceSheets(), 200);
     }
     if (body.action === "reset-password") {
       return jsonResponse(await resetUserPassword(body.userId), 200);

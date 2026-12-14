@@ -87,6 +87,18 @@
         <article class="admin-card">
           <div class="admin-card-heading">
             <div>
+              <p class="eyebrow">Attendance sheets</p>
+              <h2>Move and sync attendance tabs</h2>
+            </div>
+          </div>
+          <p class="field-help">Copy Attendance Cross Training and Attendance Reliever, including their formatting and data, to the four assigned spreadsheets. The original tabs will be removed from MAIN FILE. MADAM edits to these tabs will be synchronized across all four copies. Any existing same-named destination tab will be preserved as a hidden backup before its replacement.</p>
+          <p id="migrateAttendanceMessage" class="form-message" role="status" aria-live="polite"></p>
+          <button id="migrateAttendanceButton" class="primary-button" type="button">Move attendance tabs</button>
+        </article>
+
+        <article class="admin-card">
+          <div class="admin-card-heading">
+            <div>
               <p class="eyebrow">Existing account</p>
               <h2>Assign another spreadsheet</h2>
             </div>
@@ -188,6 +200,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./admin.js?v=admin-v20"></script>
+    <script src="./admin.js?v=admin-v21"></script>
   </body>
 </html>
