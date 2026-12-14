@@ -12,7 +12,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v251",
+  "./app.js?v=pwa-v254",
   "./styles.css?v=pwa-v121",
   "./login-background.svg",
   "./login.html",
@@ -909,7 +909,7 @@ const BUILT_IN_DASHBOARD_TITLES = {
   attendance: "ATTENDANCE",
   others: "REPORTS",
   "dashboard 1": "M.O.M",
-  mfr: "MFR",
+  mfr: "DAILY MANNING",
   "dashboard 2": "TARDINESS MONITORING",
   "dashboard 3": "ABSENT MONITORING",
   "leave monitoring": "LEAVE MONITORING",
@@ -9329,6 +9329,13 @@ function normalizeMfrStatus(value) {
   return status === "✓" ? "√" : status;
 }
 
+function normalizeMfrShift(value) {
+  const shift = normalizeHeader(value);
+  if (["am", "amshift", "shiftam"].includes(shift)) return "AM";
+  if (["pm", "pmshift", "shiftpm"].includes(shift)) return "PM";
+  return "";
+}
+
 function parseMfrAttendanceSheet(source, sheetName, payload) {
   const values = Array.isArray(payload?.values) ? payload.values : [];
   const rawValues = Array.isArray(payload?.rawValues)
@@ -9467,11 +9474,11 @@ async function loadMfrAttendanceData() {
   state.mfrLoading = true;
   state.mfrAttendanceSheets = [];
   state.mfrAvailableDates = [];
-  els.mfrNotice.textContent = requests.length
+  setMfrNotice(requests.length
     ? "Loading assigned Attendance tabs..."
-    : "No assigned Attendance tabs were found.";
-  els.mfrMonthFilter.replaceChildren(new Option("Loading months...", ""));
-  els.mfrDayFilter.replaceChildren(new Option("Select a month first", ""));
+    : "No assigned Attendance tabs were found.");
+  els.mfrMonthFilter.replaceChildren(new Option("LOADING MONTHS...", ""));
+  els.mfrDayFilter.replaceChildren(new Option("SELECT A MONTH FIRST", ""));
   els.mfrMonthFilter.disabled = true;
   els.mfrDayFilter.disabled = true;
   els.mfrRefreshButton.disabled = true;
@@ -9496,7 +9503,8 @@ async function loadMfrAttendanceData() {
         });
         loadedSheets.push(parseMfrAttendanceSheet(source, sheetName, payload));
       } catch (error) {
-        loadErrors.push(`${sheetName}: ${error.message || "could not be loaded"}`);
+        loadErrors.push(sheetName);
+        console.error(`MFR Attendance tab "${sheetName}" failed to load:`, error);
       }
     }
     if (loadToken !== state.mfrLoadToken) return;
@@ -9507,20 +9515,19 @@ async function loadMfrAttendanceData() {
     )].sort();
     if (state.mfrAvailableDates.length) {
       populateMfrMonthOptions();
-      const dataNotice = "Present = √; Absent = AB only. Overall actual = present + reliever. Coor % = present coordinators / coordinator roster. Vacancy = max(0, requirement - present - AB - reliever - cross trainee). Active headcount includes present, relievers, and cross trainees.";
-      els.mfrNotice.textContent = loadErrors.length
-        ? `${dataNotice} Some tabs could not be loaded: ${loadErrors.join("; ")}`
-        : `${loadedSheets.length} Attendance tab(s) loaded. ${dataNotice}`;
+      setMfrNotice(loadErrors.length
+        ? `${loadedSheets.length} Attendance tab(s) loaded. ${loadErrors.length} tab(s) failed to load. Try refreshing later.`
+        : `${loadedSheets.length} Attendance tab(s) loaded.`);
     } else {
       populateMfrMonthOptions();
-      els.mfrNotice.textContent = loadErrors.length
-        ? `No Attendance dates were found. ${loadErrors.join("; ")}`
-        : "No date columns were found in the assigned Attendance tabs.";
+      setMfrNotice(loadErrors.length
+        ? `No Attendance dates were found. ${loadErrors.length} tab(s) failed to load. Try refreshing later.`
+        : "No date columns were found in the assigned Attendance tabs.");
     }
     renderMfrReport();
   } catch (error) {
     if (loadToken !== state.mfrLoadToken) return;
-    els.mfrNotice.textContent = error.message || "Could not load MFR attendance data.";
+    setMfrNotice(error.message || "Could not load Daily Manning attendance data.");
     console.error("MFR attendance load failed:", error);
   } finally {
     if (loadToken === state.mfrLoadToken) {
@@ -9532,20 +9539,24 @@ async function loadMfrAttendanceData() {
   }
 }
 
+function setMfrNotice(message) {
+  els.mfrNotice.textContent = String(message ?? "").toUpperCase();
+}
+
 function populateMfrMonthOptions() {
   const previousMonth = els.mfrMonthFilter.value;
   const months = [...new Set(
     state.mfrAvailableDates.map((date) => date.slice(0, 7)),
   )].sort();
   const placeholder = new Option(
-    months.length ? "Select month" : "No months available",
+    months.length ? "SELECT MONTH" : "NO MONTHS AVAILABLE",
     "",
   );
   els.mfrMonthFilter.replaceChildren(placeholder);
   months.forEach((month) => {
     const [year, monthNumber] = month.split("-").map(Number);
     const option = new Option(
-      `${DASHBOARD_MONTH_NAMES[monthNumber - 1]} ${year}`,
+      `${DASHBOARD_MONTH_NAMES[monthNumber - 1]} ${year}`.toUpperCase(),
       month,
     );
     els.mfrMonthFilter.appendChild(option);
@@ -9564,7 +9575,7 @@ function updateMfrDayOptions() {
     date.startsWith(`${selectedMonth}-`)
   );
   els.mfrDayFilter.replaceChildren(
-    new Option(dates.length ? "Select day" : "No days available", ""),
+    new Option(dates.length ? "SELECT DAY" : "NO DAYS AVAILABLE", ""),
   );
   dates.forEach((date) => {
     const parsedDate = parseDashboardDate(date, date);
@@ -9580,8 +9591,8 @@ function updateMfrDayOptions() {
 
 function renderMfrReport() {
   const summaryColumns = [
-    "AREA",
-    "MANNING REQ",
+    "SHIFT MANNING REQUIREMENT",
+    "REQUIREMENT",
     "TOTAL ACTUAL MANNING",
     "TOTAL VACANCY",
     "TOTAL ABSENT",
@@ -9592,14 +9603,16 @@ function renderMfrReport() {
   const dailyColumns = [
     "AREA",
     "SHIFT",
-    "COOR %",
+    "TOTAL REQ.",
+    "TOTAL MANPOWER",
     "MANNING REQ",
     "ACTUAL",
     "RELIEVER",
+    "SHIFT %",
+    "COOR %",
     "CROSS TRAINEE",
-    "TOTAL MANPOWER",
-    "ABSENT",
     "VACANCY",
+    "ABSENT",
   ];
   const setHeader = (element, labels) => {
     const row = document.createElement("tr");
@@ -9622,13 +9635,13 @@ function renderMfrReport() {
     els.mfrOverallRequirement.textContent = "0";
     els.mfrOverallActual.textContent = "0";
     els.mfrOverallAverage.textContent = "0%";
-    els.mfrDayTitle.textContent = "DAILY SHIFT ATTENDANCE";
+    els.mfrDayTitle.textContent = "SELECT A DAY";
     return;
   }
   const aggregates = new Map();
   const getAggregate = (areaValue, shiftValue) => {
     const area = String(areaValue || "").trim() || "UNASSIGNED AREA";
-    const shift = String(shiftValue || "").trim().toUpperCase() || "UNASSIGNED";
+    const shift = shiftValue;
     const key = `${normalizeHeader(area)}\u0000${shift}`;
     if (!aggregates.has(key)) {
       aggregates.set(key, {
@@ -9650,7 +9663,9 @@ function renderMfrReport() {
     sheet.rows.forEach((employee) => {
       const attendance = employee.byDate.get(selectedDate);
       if (sheet.kind === "roster") {
-        const aggregate = getAggregate(employee.area, employee.shift);
+        const shift = normalizeMfrShift(employee.shift);
+        if (!shift) return;
+        const aggregate = getAggregate(employee.area, shift);
         aggregate.requirement += 1;
         const isCoordinator = normalizeHeader(employee.position).includes("coor");
         if (isCoordinator) aggregate.coordinatorRequirement += 1;
@@ -9664,47 +9679,47 @@ function renderMfrReport() {
       }
 
       if (attendance?.status !== "√") return;
+      const shift = normalizeMfrShift(employee.shift);
+      if (!shift) return;
       const area = attendance.area || employee.area;
-      const aggregate = getAggregate(area, employee.shift);
+      const aggregate = getAggregate(area, shift);
       if (sheet.kind === "reliever") aggregate.reliever += 1;
       else aggregate.crossTrainee += 1;
     });
   });
 
-  const shiftOrder = (shift) => {
-    if (shift === "AM") return 0;
-    if (shift === "PM") return 1;
-    if (shift === "UNASSIGNED") return 2;
-    return 3;
-  };
+  const shiftOrder = (shift) => shift === "AM" ? 0 : 1;
   const dailyRows = [...aggregates.values()].sort((first, second) =>
     first.area.localeCompare(second.area) ||
     shiftOrder(first.shift) - shiftOrder(second.shift) ||
     first.shift.localeCompare(second.shift)
   );
-  const areaAggregates = new Map();
+  const shiftAggregates = new Map(["AM", "PM"].map((shift) => [
+    shift,
+    {
+      shift,
+      requirement: 0,
+      actual: 0,
+      absent: 0,
+      reliever: 0,
+      crossTrainee: 0,
+      vacancy: 0,
+      coordinatorRequirement: 0,
+      coordinatorActual: 0,
+    },
+  ]));
   dailyRows.forEach((row) => {
-    const key = normalizeHeader(row.area);
-    if (!areaAggregates.has(key)) {
-      areaAggregates.set(key, {
-        area: row.area,
-        requirement: 0,
-        actual: 0,
-        absent: 0,
-        reliever: 0,
-        crossTrainee: 0,
-        vacancy: 0,
-      });
-    }
-    const area = areaAggregates.get(key);
+    const shift = shiftAggregates.get(row.shift);
     const covered = row.actual + row.absent + row.reliever + row.crossTrainee;
     row.vacancy = Math.max(0, row.requirement - covered);
-    area.requirement += row.requirement;
-    area.actual += row.actual;
-    area.absent += row.absent;
-    area.reliever += row.reliever;
-    area.crossTrainee += row.crossTrainee;
-    area.vacancy += row.vacancy;
+    shift.requirement += row.requirement;
+    shift.actual += row.actual;
+    shift.absent += row.absent;
+    shift.reliever += row.reliever;
+    shift.crossTrainee += row.crossTrainee;
+    shift.vacancy += row.vacancy;
+    shift.coordinatorRequirement += row.coordinatorRequirement;
+    shift.coordinatorActual += row.coordinatorActual;
   });
 
   const total = dailyRows.reduce((result, row) => {
@@ -9714,6 +9729,8 @@ function renderMfrReport() {
     result.reliever += row.reliever;
     result.crossTrainee += row.crossTrainee;
     result.vacancy += row.vacancy;
+    result.coordinatorRequirement += row.coordinatorRequirement;
+    result.coordinatorActual += row.coordinatorActual;
     return result;
   }, {
     requirement: 0,
@@ -9722,81 +9739,113 @@ function renderMfrReport() {
     reliever: 0,
     crossTrainee: 0,
     vacancy: 0,
+    coordinatorRequirement: 0,
+    coordinatorActual: 0,
   });
   const formatPercent = (value, precision = 2) =>
     `${value.toFixed(precision)}%`;
-  const addCell = (row, value, isHeader = false) => {
+  const addCell = (row, value, isHeader = false, rowSpan = 1) => {
     const cell = document.createElement(isHeader ? "th" : "td");
-    cell.textContent = String(value);
+    cell.textContent = String(value).toUpperCase();
+    if (rowSpan > 1) cell.rowSpan = rowSpan;
     row.appendChild(cell);
   };
 
-  [...areaAggregates.values()].forEach((area) => {
+  ["AM", "PM"].forEach((shiftName) => {
+    const shift = shiftAggregates.get(shiftName);
     const row = document.createElement("tr");
-    const actualManning = area.actual + area.reliever;
-    addCell(row, area.area, true);
-    addCell(row, area.requirement);
+    const actualManning = shift.actual + shift.reliever;
+    addCell(row, shift.shift, true);
+    addCell(row, shift.requirement);
     addCell(row, actualManning);
-    addCell(row, area.vacancy);
-    addCell(row, area.absent);
-    addCell(row, area.reliever);
+    addCell(row, shift.vacancy);
+    addCell(row, shift.absent);
+    addCell(row, shift.reliever);
     addCell(row, formatPercent(
-      area.requirement ? actualManning / area.requirement * 100 : 0,
+      shift.requirement ? actualManning / shift.requirement * 100 : 0,
     ));
-    addCell(row, area.crossTrainee);
+    addCell(row, shift.crossTrainee);
     els.mfrSummaryBody.appendChild(row);
   });
-  if (!areaAggregates.size) {
-    const emptyRow = document.createElement("tr");
-    const emptyCell = document.createElement("td");
-    emptyCell.colSpan = summaryColumns.length;
-    emptyCell.textContent = "No area totals found for this date.";
-    emptyRow.appendChild(emptyCell);
-    els.mfrSummaryBody.appendChild(emptyRow);
-  }
 
+  const areaGroups = new Map();
   dailyRows.forEach((entry) => {
-    const row = document.createElement("tr");
-    const totalManning = entry.actual + entry.reliever + entry.crossTrainee;
-    addCell(row, entry.area, true);
-    addCell(row, entry.shift);
-    addCell(row, entry.coordinatorRequirement
-      ? formatPercent(
-        entry.coordinatorActual / entry.coordinatorRequirement * 100,
-      )
-      : "—");
-    addCell(row, entry.requirement);
-    addCell(row, entry.actual);
-    addCell(row, entry.reliever);
-    addCell(row, entry.crossTrainee);
-    addCell(row, totalManning);
-    addCell(row, entry.absent);
-    addCell(row, entry.vacancy);
-    els.mfrDailyBody.appendChild(row);
+    const key = normalizeHeader(entry.area);
+    if (!areaGroups.has(key)) {
+      areaGroups.set(key, { area: entry.area, rows: [] });
+    }
+    areaGroups.get(key).rows.push(entry);
+  });
+  areaGroups.forEach((group) => {
+    const areaRequirement = group.rows.reduce(
+      (sum, entry) => sum + entry.requirement,
+      0,
+    );
+    const areaManpower = group.rows.reduce(
+      (sum, entry) =>
+        sum + entry.actual + entry.reliever + entry.crossTrainee,
+      0,
+    );
+    group.rows.forEach((entry, index) => {
+      const row = document.createElement("tr");
+      if (index === 0) addCell(row, group.area, true, group.rows.length);
+      addCell(row, entry.shift);
+      if (index === 0) {
+        addCell(row, areaRequirement, false, group.rows.length);
+        addCell(row, areaManpower, false, group.rows.length);
+      }
+      addCell(row, entry.requirement);
+      addCell(row, entry.actual);
+      addCell(row, entry.reliever);
+      addCell(row, formatPercent(
+        entry.requirement
+          ? (entry.actual + entry.reliever) / entry.requirement * 100
+          : 0,
+      ));
+      addCell(row, entry.coordinatorRequirement
+        ? formatPercent(
+          entry.coordinatorActual / entry.coordinatorRequirement * 100,
+        )
+        : "—");
+      addCell(row, entry.crossTrainee);
+      addCell(row, entry.vacancy);
+      addCell(row, entry.absent);
+      els.mfrDailyBody.appendChild(row);
+    });
   });
 
   if (dailyRows.length) {
     const summaryRow = document.createElement("tr");
     summaryRow.className = "mfr-total-row";
     addCell(summaryRow, "TOTAL", true);
-    addCell(summaryRow, "—");
-    addCell(summaryRow, "—");
+    addCell(summaryRow, "");
     addCell(summaryRow, total.requirement);
-    addCell(summaryRow, total.actual);
-    addCell(summaryRow, total.reliever);
-    addCell(summaryRow, total.crossTrainee);
     addCell(
       summaryRow,
       total.actual + total.reliever + total.crossTrainee,
     );
-    addCell(summaryRow, total.absent);
+    addCell(summaryRow, total.requirement);
+    addCell(summaryRow, total.actual);
+    addCell(summaryRow, total.reliever);
+    addCell(summaryRow, formatPercent(
+      total.requirement
+        ? (total.actual + total.reliever) / total.requirement * 100
+        : 0,
+    ));
+    addCell(summaryRow, total.coordinatorRequirement
+      ? formatPercent(
+        total.coordinatorActual / total.coordinatorRequirement * 100,
+      )
+      : "—");
+    addCell(summaryRow, total.crossTrainee);
     addCell(summaryRow, total.vacancy);
+    addCell(summaryRow, total.absent);
     els.mfrDailyBody.appendChild(summaryRow);
   } else {
     const emptyRow = document.createElement("tr");
     const emptyCell = document.createElement("td");
     emptyCell.colSpan = dailyColumns.length;
-    emptyCell.textContent = "No roster rows found for this date.";
+    emptyCell.textContent = "NO ROSTER ROWS FOUND FOR THIS DATE.";
     emptyRow.appendChild(emptyCell);
     els.mfrDailyBody.appendChild(emptyRow);
   }
@@ -9810,9 +9859,16 @@ function renderMfrReport() {
   els.mfrOverallAverage.textContent = formatPercent(
     total.requirement ? overallActual / total.requirement * 100 : 0,
   );
-  els.mfrDayTitle.textContent = `DAILY SHIFT ATTENDANCE - ${
-    formatDashboardDate(parseDashboardDate(selectedDate, selectedDate))
-  }`;
+  const selectedDateValue = parseDashboardDate(selectedDate, selectedDate);
+  els.mfrDayTitle.textContent = selectedDateValue
+    ? new Intl.DateTimeFormat("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "2-digit",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(selectedDateValue).toUpperCase()
+    : "";
 }
 
 function renderAttendanceSummaryCounts(counts, canReconcile = false) {

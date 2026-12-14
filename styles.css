@@ -99,6 +99,7 @@ body {
   display: grid;
   gap: 20px;
   padding: 22px;
+  text-transform: uppercase;
 }
 
 .mfr-dashboard-header {
@@ -227,6 +228,11 @@ body {
 .mfr-report-table tbody th {
   background: #f7f9fd;
   text-align: left;
+}
+
+.mfr-daily-table td[rowspan],
+.mfr-daily-table th[rowspan] {
+  vertical-align: middle;
 }
 
 .mfr-report-table .mfr-total-row th,

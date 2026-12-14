@@ -49,9 +49,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
           <span>M.O.M</span>
         </button>
-        <button class="nav-item" type="button" data-dashboard="mfr" aria-label="MFR dashboard">
+        <button class="nav-item" type="button" data-dashboard="mfr" aria-label="Daily Manning dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
-          <span>MFR</span>
+          <span>DAILY MANNING</span>
         </button>
         <button class="nav-item" type="button" data-dashboard="dashboard 2" aria-label="Tardiness Monitoring dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
@@ -902,28 +902,27 @@
           </div>
         </form>
       </dialog>
-      <section id="mfrDashboardView" class="mfr-dashboard-view hidden" aria-labelledby="mfrDashboardTitle">
+      <section id="mfrDashboardView" class="mfr-dashboard-view hidden" aria-label="Daily Manning attendance report">
         <header class="mfr-dashboard-header">
           <div>
             <p class="eyebrow">ATTENDANCE REPORT</p>
-            <h2 id="mfrDashboardTitle">SHIFT MANNING REQUIREMENT</h2>
           </div>
           <div class="mfr-filter-controls">
             <label for="mfrMonthFilter">MONTH
               <select id="mfrMonthFilter" disabled>
-                <option value="">Loading months...</option>
+                <option value="">LOADING MONTHS...</option>
               </select>
             </label>
             <label for="mfrDayFilter">DAY
               <select id="mfrDayFilter" disabled>
-                <option value="">Select a month first</option>
+                <option value="">SELECT A MONTH FIRST</option>
               </select>
             </label>
             <button id="mfrRefreshButton" class="secondary-button" type="button">REFRESH</button>
           </div>
         </header>
-        <p id="mfrNotice" class="mfr-notice" role="status" aria-live="polite">Loading attendance data...</p>
-        <section class="mfr-overview-grid" aria-label="MFR overall attendance totals">
+        <p id="mfrNotice" class="mfr-notice" role="status" aria-live="polite">LOADING ATTENDANCE DATA...</p>
+        <section class="mfr-overview-grid" aria-label="Daily Manning overall attendance totals">
           <article class="mfr-overview-card">
             <span>TOTAL ACTIVE HEADCOUNT INCLUDING BUFFER/CROSS TRAINEE</span>
             <strong id="mfrActiveHeadcount">0</strong>
@@ -942,7 +941,6 @@
           </article>
         </section>
         <section class="mfr-report-section" aria-label="Shift manning requirement summary">
-          <h3>SHIFT MANNING REQUIREMENT</h3>
           <div class="mfr-table-scroll">
             <table class="mfr-report-table">
               <thead id="mfrSummaryHead"></thead>
@@ -1133,6 +1131,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v251"></script>
+    <script src="app.js?v=pwa-v254"></script>
   </body>
 </html>
