@@ -71,6 +71,22 @@
         <article class="admin-card">
           <div class="admin-card-heading">
             <div>
+              <p class="eyebrow">Master admin</p>
+              <h2>Add another master admin</h2>
+            </div>
+          </div>
+          <p class="field-help">A strong temporary password will be generated and shown once. The new admin must change it at first sign-in. Their dashboard assignments will be copied from your account; spreadsheet data will not be duplicated.</p>
+          <form id="createMasterAdminForm" class="admin-form">
+            <label for="masterAdminUsernameInput">New admin username</label>
+            <input id="masterAdminUsernameInput" name="username" type="text" minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]{3,30}" autocomplete="off" required />
+            <p id="createMasterAdminMessage" class="form-message" role="status" aria-live="polite"></p>
+            <button id="createMasterAdminButton" class="primary-button" type="submit">Create master admin</button>
+          </form>
+        </article>
+
+        <article class="admin-card">
+          <div class="admin-card-heading">
+            <div>
               <p class="eyebrow">Existing account</p>
               <h2>Assign another spreadsheet</h2>
             </div>
@@ -146,16 +162,16 @@
           </div>
         </article>
       </section>
-      <dialog id="resetCredentialDialog" class="reset-credential-dialog" aria-labelledby="resetCredentialTitle" aria-describedby="resetCredentialDescription">
+      <dialog id="resetCredentialDialog" class="reset-credential-dialog" aria-labelledby="temporaryCredentialTitle" aria-describedby="temporaryCredentialDescription">
         <form method="dialog">
           <div class="dialog-header">
             <div>
               <p class="eyebrow">Account security</p>
-              <h2 id="resetCredentialTitle">Temporary password issued</h2>
+              <h2 id="temporaryCredentialTitle">Temporary password issued</h2>
             </div>
             <button class="close-button" type="submit" aria-label="Close">×</button>
           </div>
-          <p id="resetCredentialDescription" class="dialog-message">Copy and share this temporary password securely. The user must change it when they sign in.</p>
+          <p id="temporaryCredentialDescription" class="dialog-message">Copy and share this temporary password securely. The user must change it when they sign in.</p>
           <div class="credential-result">
             <div><span>Username</span><code id="resetCredentialUsername"></code></div>
             <div><span>Temporary password</span><code id="resetCredentialPassword"></code></div>
@@ -172,6 +188,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./admin.js?v=admin-v18"></script>
+    <script src="./admin.js?v=admin-v20"></script>
   </body>
 </html>

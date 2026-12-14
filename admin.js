@@ -8,9 +8,14 @@ const copyCredentialMessage = document.querySelector("#copyCredentialMessage");
 const usersTableBody = document.querySelector("#usersTableBody");
 const usersMessage = document.querySelector("#usersMessage");
 const resetCredentialDialog = document.querySelector("#resetCredentialDialog");
+const temporaryCredentialTitle = document.querySelector("#temporaryCredentialTitle");
+const temporaryCredentialDescription = document.querySelector("#temporaryCredentialDescription");
 const resetCredentialUsername = document.querySelector("#resetCredentialUsername");
 const resetCredentialPassword = document.querySelector("#resetCredentialPassword");
 const copyResetCredentialMessage = document.querySelector("#copyResetCredentialMessage");
+const createMasterAdminForm = document.querySelector("#createMasterAdminForm");
+const createMasterAdminButton = document.querySelector("#createMasterAdminButton");
+const createMasterAdminMessage = document.querySelector("#createMasterAdminMessage");
 const assignDashboardForm = document.querySelector("#assignDashboardForm");
 const assignDashboardButton = document.querySelector("#assignDashboardButton");
 const assignAllSilButton = document.querySelector("#assignAllSilButton");
@@ -40,6 +45,15 @@ function setFormMessage(element, message, type = "error") {
   element.textContent = message;
   element.classList.toggle("error", type === "error" && Boolean(message));
   element.classList.toggle("success", type === "success" && Boolean(message));
+}
+
+function showTemporaryCredential(title, description, username, password) {
+  temporaryCredentialTitle.textContent = title;
+  temporaryCredentialDescription.textContent = description;
+  resetCredentialUsername.textContent = username;
+  resetCredentialPassword.textContent = password;
+  copyResetCredentialMessage.textContent = "";
+  resetCredentialDialog.showModal();
 }
 
 function addCell(row, value) {
@@ -184,10 +198,12 @@ async function issueTemporaryPassword(userId, username, button) {
   button.textContent = "Resetting...";
   try {
     const result = await invokeAdmin("reset-password", { userId });
-    resetCredentialUsername.textContent = result.username;
-    resetCredentialPassword.textContent = result.temporaryPassword;
-    copyResetCredentialMessage.textContent = "";
-    resetCredentialDialog.showModal();
+    showTemporaryCredential(
+      "Temporary password reset",
+      `${username}'s previous password no longer works. Share this temporary password securely; it must be changed at next sign-in.`,
+      result.username,
+      result.temporaryPassword,
+    );
     await loadUsers(
       `${username}'s password was reset. Share the temporary password securely.`,
     );
@@ -351,6 +367,41 @@ createUserForm.addEventListener("submit", async (event) => {
   }
 });
 
+createMasterAdminForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setFormMessage(createMasterAdminMessage, "");
+  createMasterAdminButton.disabled = true;
+  createMasterAdminButton.textContent = "Creating...";
+  const form = new FormData(createMasterAdminForm);
+  try {
+    const result = await invokeAdmin("create-master-admin", {
+      username: form.get("username"),
+    });
+    const copiedCount = Number(result.copiedDashboardCount) || 0;
+    setFormMessage(
+      createMasterAdminMessage,
+      `${result.username} was created as a master admin with ${copiedCount} copied dashboard assignment${copiedCount === 1 ? "" : "s"}.`,
+      "success",
+    );
+    createMasterAdminForm.reset();
+    showTemporaryCredential(
+      "Master admin created",
+      `The generated temporary password must be changed at first sign-in. Dashboard assignments were copied from ${document.querySelector("#currentAdminUsername").textContent}; spreadsheet data was not duplicated.`,
+      result.username,
+      result.temporaryPassword,
+    );
+    await loadUsers();
+  } catch (error) {
+    setFormMessage(
+      createMasterAdminMessage,
+      error.message || "Could not create the master-admin account.",
+    );
+  } finally {
+    createMasterAdminButton.disabled = false;
+    createMasterAdminButton.textContent = "Create master admin";
+  }
+});
+
 assignDashboardForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   setFormMessage(assignDashboardMessage, "");
@@ -446,6 +497,12 @@ document.querySelector("#copyResetCredentialButton").addEventListener("click", a
   } catch (error) {
     setFormMessage(copyResetCredentialMessage, error.message || "Could not copy credentials. Select them to copy manually.");
   }
+});
+
+resetCredentialDialog.addEventListener("close", () => {
+  resetCredentialUsername.textContent = "";
+  resetCredentialPassword.textContent = "";
+  copyResetCredentialMessage.textContent = "";
 });
 
 document.querySelector("#reloadUsersButton").addEventListener("click", loadUsers);

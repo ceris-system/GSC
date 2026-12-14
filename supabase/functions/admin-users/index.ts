@@ -299,6 +299,30 @@ async function passwordHash(password: string): Promise<string> {
   );
 }
 
+function generateTemporaryPassword(): string {
+  const randomBytes = crypto.getRandomValues(new Uint8Array(18));
+  return Array.from(
+    randomBytes,
+    (byte) => byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+async function ensureUsernameAvailable(username: string): Promise<void> {
+  const { data: profiles, error } = await adminClient
+    .from("profiles")
+    .select("username");
+  if (error) {
+    throw new HttpError(500, "Could not check whether that username is available.");
+  }
+  if (
+    (profiles || []).some((profile) =>
+      String(profile.username).toLowerCase() === username
+    )
+  ) {
+    throw new HttpError(409, "That username is already in use.");
+  }
+}
+
 async function listUsers() {
   const [
     { data: profiles, error: profileError },
@@ -332,6 +356,7 @@ async function createUser(body: Record<string, unknown>) {
       "Username must be 3–30 characters using letters, numbers, dots, underscores, or hyphens.",
     );
   }
+  await ensureUsernameAvailable(username);
   if (
     typeof body.temporaryPassword !== "string" ||
     body.temporaryPassword.length < 6 || body.temporaryPassword.length > 72
@@ -436,6 +461,99 @@ async function createUser(body: Record<string, unknown>) {
   };
 }
 
+async function createMasterAdmin(
+  body: Record<string, unknown>,
+  creatorUserId: string,
+) {
+  const username = requiredText(body.username, "Username", 30).toLowerCase();
+  if (!usernamePattern.test(username)) {
+    throw new HttpError(
+      400,
+      "Username must be 3–30 characters using letters, numbers, dots, underscores, or hyphens.",
+    );
+  }
+  await ensureUsernameAvailable(username);
+
+  const { data: assignments, error: assignmentReadError } = await adminClient
+    .from("user_dashboards")
+    .select("category, spreadsheet_id, spreadsheet_name, sheet_name, allowed_sheets")
+    .eq("user_id", creatorUserId);
+  if (assignmentReadError) {
+    throw new HttpError(500, "Could not copy the current admin's dashboard assignments.");
+  }
+
+  const temporaryPassword = generateTemporaryPassword();
+  const { data: created, error: createError } = await adminClient.auth.admin
+    .createUser({
+      email: authEmail(username),
+      password: temporaryPassword,
+      email_confirm: true,
+      user_metadata: { username },
+    });
+  if (createError || !created.user) {
+    throw new HttpError(
+      400,
+      createError?.message || "Could not create the master-admin account.",
+    );
+  }
+  const createdUser = created.user;
+
+  const removeIncompleteAccount = async (reason: string) => {
+    const { error } = await adminClient.auth.admin.deleteUser(createdUser.id);
+    if (error) {
+      console.error(`Could not remove incomplete master-admin account after ${reason}:`, error);
+    }
+  };
+
+  const { error: profileError } = await adminClient.from("profiles").upsert({
+    id: createdUser.id,
+    username,
+    role: "master_admin",
+    must_change_password: true,
+  });
+  if (profileError) {
+    await removeIncompleteAccount("profile setup failed");
+    throw new HttpError(500, "Could not set up the master-admin profile.");
+  }
+
+  const { error: challengeError } = await adminClient
+    .from("password_change_challenges")
+    .insert({
+      user_id: createdUser.id,
+      temporary_password_hash: await passwordHash(temporaryPassword),
+    });
+  if (challengeError) {
+    await removeIncompleteAccount("temporary-password setup failed");
+    throw new HttpError(
+      500,
+      "Could not set up the required first-login password change.",
+    );
+  }
+
+  if (assignments?.length) {
+    const { error: assignmentError } = await adminClient
+      .from("user_dashboards")
+      .insert(assignments.map((assignment) => ({
+        ...assignment,
+        user_id: createdUser.id,
+      })));
+    if (assignmentError) {
+      await removeIncompleteAccount("dashboard assignment copy failed");
+      throw new HttpError(
+        500,
+        "The master-admin account was not created because its dashboard assignments could not be copied.",
+      );
+    }
+  }
+
+  return {
+    id: createdUser.id,
+    username,
+    temporaryPassword,
+    copiedDashboardCount: assignments?.length || 0,
+  };
+}
+
 async function restorePasswordResetState(
   userId: string,
   mustChangePassword: boolean,
@@ -490,11 +608,7 @@ async function resetUserPassword(value: unknown) {
     throw new HttpError(500, "Could not prepare the password reset.");
   }
 
-  const randomBytes = crypto.getRandomValues(new Uint8Array(18));
-  const temporaryPassword = Array.from(
-    randomBytes,
-    (byte) => byte.toString(16).padStart(2, "0"),
-  ).join("");
+  const temporaryPassword = generateTemporaryPassword();
   const temporaryPasswordHash = await passwordHash(temporaryPassword);
   const { error: challengeError } = await adminClient
     .from("password_change_challenges")
@@ -906,6 +1020,12 @@ Deno.serve(async (request: Request) => {
     }
     if (body.action === "create") {
       return jsonResponse({ user: await createUser(body) }, 201);
+    }
+    if (body.action === "create-master-admin") {
+      return jsonResponse(
+        await createMasterAdmin(body, user.id),
+        201,
+      );
     }
     if (body.action === "reset-password") {
       return jsonResponse(await resetUserPassword(body.userId), 200);
