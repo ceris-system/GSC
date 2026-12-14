@@ -235,6 +235,40 @@ body {
   vertical-align: middle;
 }
 
+.mfr-weekly-report-table,
+.mfr-monthly-weekday-table { min-width: 1260px; }
+
+.mfr-weekly-report-table thead th,
+.mfr-monthly-weekday-table thead th {
+  background: #f3b677;
+  color: #23313d;
+}
+
+.mfr-weekly-report-table tbody tr[data-mfr-metric="required"] > *,
+.mfr-weekly-report-table tbody tr[data-mfr-metric="regularPost"] > *,
+.mfr-monthly-weekday-table tbody tr[data-mfr-metric="required"] > *,
+.mfr-monthly-weekday-table tbody tr[data-mfr-metric="regularPost"] > * {
+  background: #a7cdf2;
+}
+
+.mfr-weekly-report-table tbody tr[data-mfr-metric="reliever"] > *,
+.mfr-weekly-report-table tbody tr[data-mfr-metric="crossTrainee"] > *,
+.mfr-weekly-report-table tbody tr[data-mfr-metric="attendanceAverage"] > *,
+.mfr-weekly-report-table tbody tr[data-mfr-metric="absenteeismAverage"] > *,
+.mfr-monthly-weekday-table tbody tr[data-mfr-metric="reliever"] > *,
+.mfr-monthly-weekday-table tbody tr[data-mfr-metric="crossTrainee"] > *,
+.mfr-monthly-weekday-table tbody tr[data-mfr-metric="attendanceAverage"] > *,
+.mfr-monthly-weekday-table tbody tr[data-mfr-metric="absenteeismAverage"] > * {
+  background: #a9deb8;
+}
+
+.mfr-weekly-report-table tbody tr[data-mfr-metric="absent"] > *,
+.mfr-weekly-report-table tbody tr[data-mfr-metric="present"] > *,
+.mfr-monthly-weekday-table tbody tr[data-mfr-metric="absent"] > *,
+.mfr-monthly-weekday-table tbody tr[data-mfr-metric="present"] > * {
+  background: #c583a2;
+}
+
 .mfr-report-table .mfr-total-row th,
 .mfr-report-table .mfr-total-row td {
   background: #edf2ff;

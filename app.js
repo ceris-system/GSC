@@ -12,8 +12,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v254",
-  "./styles.css?v=pwa-v121",
+  "./app.js?v=pwa-v258",
+  "./styles.css?v=pwa-v122",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -909,6 +909,7 @@ const BUILT_IN_DASHBOARD_TITLES = {
   attendance: "ATTENDANCE",
   others: "REPORTS",
   "dashboard 1": "M.O.M",
+  "mfr dashboard": "MFR",
   mfr: "DAILY MANNING",
   "dashboard 2": "TARDINESS MONITORING",
   "dashboard 3": "ABSENT MONITORING",
@@ -935,6 +936,7 @@ const state = {
   mfrAvailableDates: [],
   mfrLoadToken: 0,
   mfrLoading: false,
+  mfrWeeklyLoadToken: 0,
   spreadsheetId: "",
   sheetName: "",
   headerRowNumber: 0,
@@ -1022,6 +1024,17 @@ try {
 const els = {
   manningDashboardView: document.querySelector("#manningDashboardView"),
   mfrDashboardView: document.querySelector("#mfrDashboardView"),
+  mfrWeeklyDashboardView: document.querySelector("#mfrWeeklyDashboardView"),
+  mfrWeeklyMonthFilter: document.querySelector("#mfrWeeklyMonthFilter"),
+  mfrWeeklyWeekFilter: document.querySelector("#mfrWeeklyWeekFilter"),
+  mfrWeeklyRefreshButton: document.querySelector("#mfrWeeklyRefreshButton"),
+  mfrWeeklyNotice: document.querySelector("#mfrWeeklyNotice"),
+  mfrWeeklyTitle: document.querySelector("#mfrWeeklyTitle"),
+  mfrWeeklyHead: document.querySelector("#mfrWeeklyHead"),
+  mfrWeeklyBody: document.querySelector("#mfrWeeklyBody"),
+  mfrMonthlyTitle: document.querySelector("#mfrMonthlyTitle"),
+  mfrMonthlyHead: document.querySelector("#mfrMonthlyHead"),
+  mfrMonthlyBody: document.querySelector("#mfrMonthlyBody"),
   mfrMonthFilter: document.querySelector("#mfrMonthFilter"),
   mfrDayFilter: document.querySelector("#mfrDayFilter"),
   mfrRefreshButton: document.querySelector("#mfrRefreshButton"),
@@ -1415,6 +1428,17 @@ els.mfrRefreshButton.addEventListener("click", () => {
     loadMfrAttendanceData();
   }
 });
+els.mfrWeeklyMonthFilter.addEventListener("change", () => {
+  updateMfrWeeklyWeekOptions();
+  renderMfrWeeklyReport();
+  renderMfrMonthlyReport();
+});
+els.mfrWeeklyWeekFilter.addEventListener("change", renderMfrWeeklyReport);
+els.mfrWeeklyRefreshButton.addEventListener("click", () => {
+  if (dashboardKey(state.activeDashboard) === "mfr dashboard") {
+    loadMfrWeeklyDashboard(true);
+  }
+});
 els.tardinessSummaryButton.addEventListener("click", () => {
   renderTardinessSummary(filteredRows());
   els.tardinessSummaryDialog.showModal();
@@ -1648,7 +1672,9 @@ function updateDashboardNavigationAccess() {
   const visibleButtons = [];
   els.dashboardNav.querySelectorAll("button[data-dashboard]").forEach((button) => {
     const isAssigned = isMasterAdmin ||
-      dashboardKey(button.dataset.dashboard) === "mfr" ||
+      ["mfr", "mfr dashboard"].includes(
+        dashboardKey(button.dataset.dashboard),
+      ) ||
       assignedDashboards.has(dashboardKey(button.dataset.dashboard));
     button.classList.toggle("hidden", !isAssigned);
     if (isAssigned) visibleButtons.push(button);
@@ -1773,16 +1799,19 @@ function selectDashboardView(dashboard) {
   const title = dashboardTitle(dashboard);
   if (!title) return;
   const isMfrNavigation = dashboardKey(dashboard) === "mfr";
+  const isMfrPlaceholder = dashboardKey(dashboard) === "mfr dashboard";
   if (
     state.profile &&
     state.profile.role !== "master_admin" &&
     !isMfrNavigation &&
+    !isMfrPlaceholder &&
     !state.sources.some((source) =>
       dashboardKey(source.category) === dashboardKey(dashboard)
     )
   ) return;
 
   if (!isMfrNavigation) state.mfrLoadToken += 1;
+  if (!isMfrPlaceholder) state.mfrWeeklyLoadToken += 1;
   if (dashboard !== state.activeDashboard) {
     state.dataLoadId += 1;
     finishTableProgress(false);
@@ -1797,6 +1826,16 @@ function selectDashboardView(dashboard) {
     setSelectPlaceholder(els.sheetSelect, "Select a dashboard");
     clearTableData();
     loadMfrAttendanceData();
+    return;
+  }
+  if (isMfrPlaceholder) {
+    state.activeCategory = "";
+    state.spreadsheetId = "";
+    state.sheetName = "";
+    renderSourceOptions();
+    setSelectPlaceholder(els.sheetSelect, "Select a dashboard");
+    clearTableData();
+    loadMfrWeeklyDashboard();
     return;
   }
   if (!isDataDashboard(dashboard)) return;
@@ -1841,6 +1880,7 @@ function updateDashboardView(dashboard) {
   const showsData = isDataDashboard(dashboard);
   const title = dashboardTitle(dashboard);
   const isMfr = dashboardKey(dashboard) === "mfr";
+  const isMfrWeekly = dashboardKey(dashboard) === "mfr dashboard";
   els.dashboardTitle.textContent = title;
   const isAttendance = dashboard === "attendance";
   const isMomDashboard = dashboardKey(dashboard) === "dashboard 1";
@@ -1853,7 +1893,11 @@ function updateDashboardView(dashboard) {
   updateDashboardStats();
   els.manningDashboardView.classList.toggle("hidden", !showsData);
   els.mfrDashboardView.classList.toggle("hidden", !isMfr);
-  els.comingSoonView.classList.toggle("hidden", showsData || isMfr);
+  els.mfrWeeklyDashboardView.classList.toggle("hidden", !isMfrWeekly);
+  els.comingSoonView.classList.toggle(
+    "hidden",
+    showsData || isMfr || isMfrWeekly,
+  );
   els.comingSoonTitle.textContent = title;
   document.querySelectorAll("[data-dashboard]").forEach((item) => {
     const isActive = item.dataset.dashboard === dashboard;
@@ -1994,7 +2038,9 @@ async function loadAssignedDashboard() {
   const initialDashboard = state.profile.role === "master_admin"
     ? state.activeDashboard
     : visibleDashboardButtons.find((button) =>
-        dashboardKey(button.dataset.dashboard) !== "mfr"
+        !["mfr", "mfr dashboard"].includes(
+          dashboardKey(button.dataset.dashboard),
+        )
       )?.dataset.dashboard ||
       visibleDashboardButtons[0]?.dataset.dashboard ||
       dashboardKey(state.sources[0]?.category);
@@ -9527,7 +9573,7 @@ async function loadMfrAttendanceData() {
     renderMfrReport();
   } catch (error) {
     if (loadToken !== state.mfrLoadToken) return;
-    setMfrNotice(error.message || "Could not load Daily Manning attendance data.");
+    setMfrNotice(error.message || "Could not load Attendance data.");
     console.error("MFR attendance load failed:", error);
   } finally {
     if (loadToken === state.mfrLoadToken) {
@@ -9537,6 +9583,566 @@ async function loadMfrAttendanceData() {
       els.mfrRefreshButton.disabled = false;
     }
   }
+}
+
+async function loadMfrWeeklyDashboard(forceRefresh = false) {
+  const loadToken = ++state.mfrWeeklyLoadToken;
+  els.mfrWeeklyNotice.textContent = "LOADING ATTENDANCE DATA...";
+  els.mfrWeeklyMonthFilter.replaceChildren(
+    new Option("LOADING MONTHS...", ""),
+  );
+  els.mfrWeeklyWeekFilter.replaceChildren(
+    new Option("SELECT A MONTH FIRST", ""),
+  );
+  els.mfrWeeklyMonthFilter.disabled = true;
+  els.mfrWeeklyWeekFilter.disabled = true;
+  els.mfrWeeklyRefreshButton.disabled = true;
+  els.mfrWeeklyBody.replaceChildren();
+  els.mfrMonthlyBody.replaceChildren();
+
+  try {
+    if (
+      forceRefresh ||
+      !state.mfrAttendanceSheets.length ||
+      !state.mfrAvailableDates.length
+    ) {
+      await loadMfrAttendanceData();
+    }
+    if (
+      loadToken !== state.mfrWeeklyLoadToken ||
+      dashboardKey(state.activeDashboard) !== "mfr dashboard"
+    ) return;
+
+    populateMfrWeeklyMonthOptions();
+    if (!state.mfrAvailableDates.length) {
+      els.mfrWeeklyNotice.textContent = els.mfrNotice.textContent ||
+        "NO ATTENDANCE DATES FOUND.";
+    } else {
+      els.mfrWeeklyNotice.textContent =
+        `${els.mfrNotice.textContent} TARDINESS METRICS ARE PREVIEW-ONLY.`;
+    }
+    renderMfrWeeklyReport();
+    renderMfrMonthlyReport();
+  } catch (error) {
+    if (loadToken !== state.mfrWeeklyLoadToken) return;
+    els.mfrWeeklyNotice.textContent = (
+      error.message || "COULD NOT LOAD MFR ATTENDANCE DATA."
+    ).toUpperCase();
+    console.error("MFR weekly attendance load failed:", error);
+  } finally {
+    if (loadToken === state.mfrWeeklyLoadToken) {
+      els.mfrWeeklyMonthFilter.disabled = !state.mfrAvailableDates.length;
+      els.mfrWeeklyWeekFilter.disabled =
+        !state.mfrAvailableDates.length ||
+        els.mfrWeeklyWeekFilter.options.length <= 1;
+      els.mfrWeeklyRefreshButton.disabled = false;
+    }
+  }
+}
+
+function populateMfrWeeklyMonthOptions() {
+  const previousMonth = els.mfrWeeklyMonthFilter.value;
+  const months = [...new Set(
+    state.mfrAvailableDates.map((date) => date.slice(0, 7)),
+  )].sort();
+  els.mfrWeeklyMonthFilter.replaceChildren(
+    new Option(months.length ? "SELECT MONTH" : "NO MONTHS AVAILABLE", ""),
+  );
+  months.forEach((month) => {
+    const [year, monthNumber] = month.split("-").map(Number);
+    els.mfrWeeklyMonthFilter.appendChild(new Option(
+      `${DASHBOARD_MONTH_NAMES[monthNumber - 1]} ${year}`.toUpperCase(),
+      month,
+    ));
+  });
+  const latestMonth = months[months.length - 1] || "";
+  els.mfrWeeklyMonthFilter.value = months.includes(previousMonth)
+    ? previousMonth
+    : latestMonth;
+  updateMfrWeeklyWeekOptions();
+}
+
+function mfrDateToIso(date) {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
+}
+
+function getMfrIsoWeekNumber(date) {
+  const thursday = new Date(Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate(),
+  ));
+  const weekdayOffset = (thursday.getUTCDay() + 6) % 7;
+  thursday.setUTCDate(thursday.getUTCDate() - weekdayOffset + 3);
+  const firstThursday = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 4));
+  const firstWeekdayOffset = (firstThursday.getUTCDay() + 6) % 7;
+  firstThursday.setUTCDate(firstThursday.getUTCDate() - firstWeekdayOffset + 3);
+  return 1 + Math.round(
+    (thursday.getTime() - firstThursday.getTime()) / (7 * 86_400_000),
+  );
+}
+
+function getMfrMonthWeeks(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  if (!year || !monthNumber) return [];
+  const firstDay = new Date(Date.UTC(year, monthNumber - 1, 1));
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0));
+  const firstMonday = new Date(firstDay);
+  firstMonday.setUTCDate(
+    firstDay.getUTCDate() - ((firstDay.getUTCDay() + 6) % 7),
+  );
+  const weeks = [];
+  for (
+    const monday = new Date(firstMonday);
+    monday <= lastDay;
+    monday.setUTCDate(monday.getUTCDate() + 7)
+  ) {
+    const sunday = new Date(monday);
+    sunday.setUTCDate(sunday.getUTCDate() + 6);
+    const startDate = mfrDateToIso(monday);
+    const endDate = mfrDateToIso(sunday);
+    const hasMonthDate = state.mfrAvailableDates.some((date) =>
+      date.slice(0, 7) === month && date >= startDate && date <= endDate
+    );
+    if (hasMonthDate) {
+      weeks.push({
+        startDate,
+        endDate,
+        weekNumber: getMfrIsoWeekNumber(monday),
+      });
+    }
+  }
+  return weeks;
+}
+
+function updateMfrWeeklyWeekOptions() {
+  const month = els.mfrWeeklyMonthFilter.value;
+  const previousWeek = els.mfrWeeklyWeekFilter.value;
+  const weeks = getMfrMonthWeeks(month);
+  els.mfrWeeklyWeekFilter.replaceChildren(
+    new Option(weeks.length ? "SELECT WEEK" : "NO WEEKS AVAILABLE", ""),
+  );
+  weeks.forEach((week) => {
+    const startDate = parseDashboardDate(week.startDate, week.startDate);
+    const endDate = parseDashboardDate(week.endDate, week.endDate);
+    const dateLabel = (date) => {
+      if (!date) return "";
+      return `${date.getUTCDate()}-${DASHBOARD_MONTH_NAMES[date.getUTCMonth()]}`.toUpperCase();
+    };
+    els.mfrWeeklyWeekFilter.appendChild(new Option(
+      `WEEK ${week.weekNumber}: ${dateLabel(startDate)} TO ${dateLabel(endDate)}`,
+      week.startDate,
+    ));
+  });
+  const latestWeek = weeks[weeks.length - 1]?.startDate || "";
+  els.mfrWeeklyWeekFilter.value = weeks.some((week) =>
+    week.startDate === previousWeek
+  )
+    ? previousWeek
+    : latestWeek;
+  els.mfrWeeklyWeekFilter.disabled = !weeks.length || state.mfrLoading;
+}
+
+function getMfrAttendanceDayTotals(date) {
+  const totals = {
+    required: 0,
+    regularPost: 0,
+    reliever: 0,
+    crossTrainee: 0,
+    absent: 0,
+  };
+  state.mfrAttendanceSheets.forEach((sheet) => {
+    sheet.rows.forEach((employee) => {
+      if (!normalizeMfrShift(employee.shift)) return;
+      const attendance = employee.byDate.get(date);
+      if (sheet.kind === "roster") {
+        if (!["RDOD", "NS", "NON OPS"].includes(attendance?.status)) {
+          totals.required += 1;
+        }
+        if (attendance?.status === "√") totals.regularPost += 1;
+        else if (attendance?.status === "AB") totals.absent += 1;
+      } else if (attendance?.status === "√") {
+        if (sheet.kind === "reliever") totals.reliever += 1;
+        else totals.crossTrainee += 1;
+      }
+    });
+  });
+  totals.present = totals.regularPost + totals.reliever;
+  return totals;
+}
+
+function renderMfrWeeklyReport() {
+  const weekStart = els.mfrWeeklyWeekFilter.value;
+  const week = getMfrMonthWeeks(els.mfrWeeklyMonthFilter.value)
+    .find((entry) => entry.startDate === weekStart);
+  const headRows = [];
+  const makeHeaderCell = (row, label, rowSpan = 1) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    if (rowSpan > 1) cell.rowSpan = rowSpan;
+    row.appendChild(cell);
+  };
+  const firstHeaderRow = document.createElement("tr");
+  const secondHeaderRow = document.createElement("tr");
+  const dates = [];
+  if (week) {
+    const monday = parseDashboardDate(week.startDate, week.startDate);
+    for (let offset = 0; offset < 7; offset += 1) {
+      const date = new Date(monday);
+      date.setUTCDate(monday.getUTCDate() + offset);
+      dates.push(mfrDateToIso(date));
+    }
+  }
+  makeHeaderCell(
+    firstHeaderRow,
+    week ? `WEEK ${week.weekNumber}` : "WEEK",
+    2,
+  );
+  const dayNames = [
+    "MONDAY",
+    "TUESDAY",
+    "WEDNESDAY",
+    "THURSDAY",
+    "FRIDAY",
+    "SATURDAY",
+    "SUNDAY",
+  ];
+  dates.forEach((date, index) => {
+    const day = parseDashboardDate(date, date);
+    makeHeaderCell(firstHeaderRow, dayNames[index]);
+    makeHeaderCell(
+      secondHeaderRow,
+      `${day.getUTCDate()}-${DASHBOARD_MONTH_NAMES[day.getUTCMonth()]}`.toUpperCase(),
+    );
+  });
+  ["SUMMARY", "TARGET", "TOTAL", "TOTAL AVERAGE"].forEach((label) =>
+    makeHeaderCell(firstHeaderRow, label, 2)
+  );
+  headRows.push(firstHeaderRow, secondHeaderRow);
+  els.mfrWeeklyHead.replaceChildren(...headRows);
+  els.mfrWeeklyBody.replaceChildren();
+  els.mfrWeeklyTitle.textContent = week
+    ? `WEEK ${week.weekNumber}: ${
+      formatDashboardDate(parseDashboardDate(week.startDate, week.startDate))
+    } TO ${
+      formatDashboardDate(parseDashboardDate(week.endDate, week.endDate))
+    }`
+    : "SELECT MONTH AND WEEK";
+  if (!week) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 12;
+    cell.textContent = "NO ATTENDANCE WEEK AVAILABLE.";
+    row.appendChild(cell);
+    els.mfrWeeklyBody.appendChild(row);
+    return;
+  }
+
+  const dailyTotals = dates.map((date) => getMfrAttendanceDayTotals(date));
+  const weekTotal = dailyTotals.reduce((total, day) => {
+    total.required += day.required;
+    total.regularPost += day.regularPost;
+    total.reliever += day.reliever;
+    total.crossTrainee += day.crossTrainee;
+    total.absent += day.absent;
+    total.present += day.present;
+    return total;
+  }, {
+    required: 0,
+    regularPost: 0,
+    reliever: 0,
+    crossTrainee: 0,
+    absent: 0,
+    present: 0,
+  });
+  const percentage = (numerator, denominator) =>
+    denominator ? `${(numerator / denominator * 100).toFixed(2)}%` : "—";
+  const metrics = [
+    {
+      key: "required",
+      label: "TOTAL REQUIRED",
+      target: "",
+      total: weekTotal.required,
+      average: percentage(weekTotal.regularPost, weekTotal.required),
+    },
+    {
+      key: "regularPost",
+      label: "TOTAL REG. POST",
+      target: "",
+      total: weekTotal.regularPost,
+    },
+    {
+      key: "reliever",
+      label: "TOTAL RELIEVER",
+      target: "",
+      total: weekTotal.reliever,
+      average: percentage(weekTotal.reliever, weekTotal.regularPost),
+    },
+    {
+      key: "crossTrainee",
+      label: "TOTAL CROSSTRAINEE",
+      target: "",
+      total: weekTotal.crossTrainee,
+      average: percentage(weekTotal.crossTrainee, weekTotal.required),
+    },
+    {
+      key: "attendanceAverage",
+      label: "ATTENDANCE AVERAGE",
+      target: "95%",
+      dailyValue: (day) => percentage(day.present, day.required),
+      total: percentage(weekTotal.present, weekTotal.required),
+      average: "",
+    },
+    { key: "manpowerLate", label: "TOTAL MANPOWER LATE", target: "", total: "—" },
+    { key: "minutesLate", label: "TOTAL MINUTES OF LATE", target: "", total: "—" },
+    { key: "tardinessAverage", label: "TARDINESS AVERAGE", target: "1.5%", total: "—" },
+    {
+      key: "absent",
+      label: "TOTAL # OF ABSENCE",
+      target: "",
+      total: weekTotal.absent,
+    },
+    {
+      key: "present",
+      label: "TOTAL # OF PRESENT",
+      target: "",
+      total: weekTotal.present,
+    },
+    {
+      key: "absenteeismAverage",
+      label: "ABSENTEEISM AVERAGE",
+      target: "5%",
+      dailyValue: (day) => percentage(day.absent, day.present),
+      total: "",
+      average: percentage(weekTotal.absent, weekTotal.required),
+    },
+  ];
+  metrics.forEach((metric) => {
+    const row = document.createElement("tr");
+    row.dataset.mfrMetric = metric.key;
+    const labelCell = document.createElement("th");
+    labelCell.scope = "row";
+    labelCell.textContent = metric.label;
+    row.appendChild(labelCell);
+    dailyTotals.forEach((day) => {
+      const cell = document.createElement("td");
+      const value = metric.dailyValue
+        ? metric.dailyValue(day)
+        : Object.prototype.hasOwnProperty.call(day, metric.key)
+          ? day[metric.key]
+          : "—";
+      cell.textContent = String(value).toUpperCase();
+      row.appendChild(cell);
+    });
+    [metric.label, metric.target, metric.total, metric.average || ""].forEach(
+      (value) => {
+        const cell = document.createElement("td");
+        cell.textContent = String(value ?? "").toUpperCase();
+        row.appendChild(cell);
+      },
+    );
+    els.mfrWeeklyBody.appendChild(row);
+  });
+}
+
+function getMfrMonthWeekdayTotals(month) {
+  const createTotals = () => ({
+    required: 0,
+    regularPost: 0,
+    reliever: 0,
+    crossTrainee: 0,
+    absent: 0,
+    present: 0,
+  });
+  const metricKeys = [
+    "required",
+    "regularPost",
+    "reliever",
+    "crossTrainee",
+    "absent",
+    "present",
+  ];
+  const weekdays = Array.from({ length: 7 }, createTotals);
+  state.mfrAvailableDates
+    .filter((date) => date.startsWith(`${month}-`))
+    .forEach((date) => {
+      const parsedDate = parseDashboardDate(date, date);
+      if (!parsedDate) return;
+      const weekdayIndex = (parsedDate.getUTCDay() + 6) % 7;
+      const dayTotals = getMfrAttendanceDayTotals(date);
+      metricKeys.forEach((key) => {
+        weekdays[weekdayIndex][key] += dayTotals[key];
+      });
+    });
+
+  const total = createTotals();
+  weekdays.forEach((weekday) => {
+    metricKeys.forEach((key) => {
+      total[key] += weekday[key];
+    });
+  });
+  return { weekdays, total };
+}
+
+function renderMfrMonthlyReport() {
+  const month = els.mfrWeeklyMonthFilter.value;
+  const monthParts = month.split("-").map(Number);
+  const monthName = monthParts[1]
+    ? DASHBOARD_MONTH_NAMES[monthParts[1] - 1]
+    : "";
+  const year = monthParts[0] || "";
+  const dayNames = [
+    "MONDAY",
+    "TUESDAY",
+    "WEDNESDAY",
+    "THURSDAY",
+    "FRIDAY",
+    "SATURDAY",
+    "SUNDAY",
+  ];
+  const firstHeaderRow = document.createElement("tr");
+  const secondHeaderRow = document.createElement("tr");
+  const addHeaderCell = (row, label) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    row.appendChild(cell);
+  };
+  addHeaderCell(firstHeaderRow, "");
+  addHeaderCell(firstHeaderRow, "");
+  dayNames.forEach((dayName) => addHeaderCell(firstHeaderRow, dayName));
+  ["SUMMARY", "TARGET %", "TOTAL", "TOTAL AVERAGE"].forEach((label) =>
+    addHeaderCell(firstHeaderRow, label)
+  );
+  addHeaderCell(secondHeaderRow, monthName ? `${monthName} ${year}` : "");
+  addHeaderCell(secondHeaderRow, "");
+  dayNames.forEach(() => addHeaderCell(secondHeaderRow, monthName));
+  ["", "", "", ""].forEach((label) =>
+    addHeaderCell(secondHeaderRow, label)
+  );
+  els.mfrMonthlyHead.replaceChildren(firstHeaderRow, secondHeaderRow);
+  els.mfrMonthlyBody.replaceChildren();
+  els.mfrMonthlyTitle.textContent = monthName
+    ? `MONTHLY WEEKDAY SUMMARY: ${monthName} ${year}`
+    : "SELECT A MONTH";
+  if (!monthName) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 13;
+    cell.textContent = "NO MONTHLY ATTENDANCE DATA AVAILABLE.";
+    row.appendChild(cell);
+    els.mfrMonthlyBody.appendChild(row);
+    return;
+  }
+
+  const { weekdays, total } = getMfrMonthWeekdayTotals(month);
+  const percentage = (numerator, denominator) =>
+    denominator ? `${(numerator / denominator * 100).toFixed(2)}%` : "—";
+  const metrics = [
+    {
+      key: "required",
+      label: "TOTAL REQUIRED",
+      target: "",
+      total: total.required,
+      average: percentage(total.regularPost, total.required),
+    },
+    {
+      key: "regularPost",
+      label: "TOTAL PRESENT",
+      target: "",
+      total: total.regularPost,
+    },
+    {
+      key: "reliever",
+      label: "TOTAL RELIEVER",
+      target: "",
+      total: total.reliever,
+      average: percentage(total.reliever, total.regularPost),
+    },
+    {
+      key: "crossTrainee",
+      label: "TOTAL CROSSTRAINEE",
+      target: "",
+      total: total.crossTrainee,
+      average: percentage(total.crossTrainee, total.required),
+    },
+    {
+      key: "attendanceAverage",
+      label: "ATTENDANCE AVERAGE",
+      target: "95%",
+      dailyValue: (day) => percentage(day.present, day.required),
+      total: percentage(total.present, total.required),
+    },
+    {
+      key: "manpowerLate",
+      label: "TOTAL MANPOWER LATE",
+      target: "",
+      total: "—",
+    },
+    {
+      key: "minutesLate",
+      label: "TOTAL MINUTES OF LATE",
+      target: "",
+      total: "—",
+    },
+    {
+      key: "tardinessAverage",
+      label: "TARDINESS AVERAGE",
+      target: "1.5%",
+      total: "—",
+    },
+    {
+      key: "absent",
+      label: "TOTAL # OF ABSENCE",
+      target: "",
+      total: total.absent,
+    },
+    {
+      key: "present",
+      label: "TOTAL # OF PRESENT",
+      target: "",
+      total: total.present,
+    },
+    {
+      key: "absenteeismAverage",
+      label: "ABSENTEEISM AVERAGE",
+      target: "5%",
+      dailyValue: (day) => percentage(day.absent, day.present),
+      average: percentage(total.absent, total.required),
+    },
+  ];
+  metrics.forEach((metric) => {
+    const row = document.createElement("tr");
+    row.dataset.mfrMetric = metric.key;
+    [monthName, metric.label].forEach((label, index) => {
+      const cell = document.createElement(index ? "th" : "td");
+      if (index) cell.scope = "row";
+      cell.textContent = label;
+      row.appendChild(cell);
+    });
+    weekdays.forEach((day) => {
+      const cell = document.createElement("td");
+      const value = metric.dailyValue
+        ? metric.dailyValue(day)
+        : Object.prototype.hasOwnProperty.call(day, metric.key)
+          ? day[metric.key]
+          : "—";
+      cell.textContent = String(value).toUpperCase();
+      row.appendChild(cell);
+    });
+    [
+      metric.label,
+      metric.target,
+      metric.total,
+      metric.average || "",
+    ].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = String(value ?? "").toUpperCase();
+      row.appendChild(cell);
+    });
+    els.mfrMonthlyBody.appendChild(row);
+  });
 }
 
 function setMfrNotice(message) {

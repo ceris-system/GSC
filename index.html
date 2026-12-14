@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v121" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v122" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -48,6 +48,10 @@
         <button class="nav-item" type="button" data-dashboard="dashboard 1" aria-label="M.O.M dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
           <span>M.O.M</span>
+        </button>
+        <button class="nav-item" type="button" data-dashboard="mfr dashboard" aria-label="MFR dashboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
+          <span>MFR</span>
         </button>
         <button class="nav-item" type="button" data-dashboard="mfr" aria-label="Daily Manning dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
@@ -958,6 +962,45 @@
           </div>
         </section>
       </section>
+      <section id="mfrWeeklyDashboardView" class="mfr-dashboard-view hidden" aria-label="MFR weekly attendance report">
+        <header class="mfr-dashboard-header">
+          <div>
+            <p class="eyebrow">MFR WEEKLY REPORT</p>
+          </div>
+          <div class="mfr-filter-controls">
+            <label for="mfrWeeklyMonthFilter">MONTH
+              <select id="mfrWeeklyMonthFilter" disabled>
+                <option value="">LOADING MONTHS...</option>
+              </select>
+            </label>
+            <label for="mfrWeeklyWeekFilter">WEEK
+              <select id="mfrWeeklyWeekFilter" disabled>
+                <option value="">SELECT A MONTH FIRST</option>
+              </select>
+            </label>
+            <button id="mfrWeeklyRefreshButton" class="secondary-button" type="button">REFRESH</button>
+          </div>
+        </header>
+        <p id="mfrWeeklyNotice" class="mfr-notice" role="status" aria-live="polite">LOADING ATTENDANCE DATA...</p>
+        <section class="mfr-report-section" aria-label="Weekly MFR statistics">
+          <h3 id="mfrWeeklyTitle">SELECT MONTH AND WEEK</h3>
+          <div class="mfr-table-scroll">
+            <table class="mfr-report-table mfr-weekly-report-table">
+              <thead id="mfrWeeklyHead"></thead>
+              <tbody id="mfrWeeklyBody"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="mfr-report-section" aria-label="Monthly MFR summary by weekday">
+          <h3 id="mfrMonthlyTitle">MONTHLY WEEKDAY SUMMARY</h3>
+          <div class="mfr-table-scroll">
+            <table class="mfr-report-table mfr-monthly-weekday-table">
+              <thead id="mfrMonthlyHead"></thead>
+              <tbody id="mfrMonthlyBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
       <section id="comingSoonView" class="coming-soon-view hidden" aria-labelledby="comingSoonTitle">
         <div class="coming-soon-panel">
           <div class="empty-icon" aria-hidden="true">
@@ -1131,6 +1174,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v254"></script>
+    <script src="app.js?v=pwa-v258"></script>
   </body>
 </html>
