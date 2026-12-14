@@ -184,9 +184,9 @@ body {
 .topbar-actions { display: flex; align-items: center; gap: 10px; }
 .user-greeting {
   margin: 0 0 3px;
-  color: var(--muted);
+  color: var(--blue-dark);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 700;
 }
 
 .eyebrow {

@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v237",
+  "./app.js?v=pwa-v238",
   "./styles.css?v=pwa-v119",
   "./login-background.svg",
   "./login.html",
@@ -1556,11 +1556,17 @@ function updateUserGreeting() {
 
   const hour = new Date().getHours();
   const greeting = hour < 12
-    ? "Good morning"
+    ? "Good Morning"
     : hour < 18
-      ? "Good afternoon"
-      : "Good evening";
-  els.userGreeting.textContent = `${greeting}, ${username}`;
+      ? "Good Afternoon"
+      : "Good Evening";
+  const displayName = username
+    .toLowerCase()
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+  els.userGreeting.textContent = `${greeting}, ${displayName}`;
 }
 
 function getActiveSource() {
