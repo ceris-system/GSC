@@ -12,8 +12,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v258",
-  "./styles.css?v=pwa-v122",
+  "./app.js?v=pwa-v259",
+  "./styles.css?v=pwa-v123",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -937,6 +937,7 @@ const state = {
   mfrLoadToken: 0,
   mfrLoading: false,
   mfrWeeklyLoadToken: 0,
+  mfrReportSlide: 0,
   spreadsheetId: "",
   sheetName: "",
   headerRowNumber: 0,
@@ -1025,6 +1026,12 @@ const els = {
   manningDashboardView: document.querySelector("#manningDashboardView"),
   mfrDashboardView: document.querySelector("#mfrDashboardView"),
   mfrWeeklyDashboardView: document.querySelector("#mfrWeeklyDashboardView"),
+  mfrReportCarouselTrack: document.querySelector("#mfrReportCarouselTrack"),
+  mfrReportPreviousButton: document.querySelector("#mfrReportPreviousButton"),
+  mfrReportNextButton: document.querySelector("#mfrReportNextButton"),
+  mfrReportSlideIndicator: document.querySelector("#mfrReportSlideIndicator"),
+  mfrWeeklyReportPanel: document.querySelector("#mfrWeeklyReportPanel"),
+  mfrMonthlyReportPanel: document.querySelector("#mfrMonthlyReportPanel"),
   mfrWeeklyMonthFilter: document.querySelector("#mfrWeeklyMonthFilter"),
   mfrWeeklyWeekFilter: document.querySelector("#mfrWeeklyWeekFilter"),
   mfrWeeklyRefreshButton: document.querySelector("#mfrWeeklyRefreshButton"),
@@ -1439,6 +1446,15 @@ els.mfrWeeklyRefreshButton.addEventListener("click", () => {
     loadMfrWeeklyDashboard(true);
   }
 });
+els.mfrReportPreviousButton.addEventListener("click", () => {
+  setMfrReportSlide(0);
+  els.mfrReportNextButton.focus();
+});
+els.mfrReportNextButton.addEventListener("click", () => {
+  setMfrReportSlide(1);
+  els.mfrReportPreviousButton.focus();
+});
+setMfrReportSlide(state.mfrReportSlide);
 els.tardinessSummaryButton.addEventListener("click", () => {
   renderTardinessSummary(filteredRows());
   els.tardinessSummaryDialog.showModal();
@@ -9583,6 +9599,23 @@ async function loadMfrAttendanceData() {
       els.mfrRefreshButton.disabled = false;
     }
   }
+}
+
+function setMfrReportSlide(index) {
+  const activeSlide = Math.max(0, Math.min(1, Number(index) || 0));
+  const isWeekly = activeSlide === 0;
+  state.mfrReportSlide = activeSlide;
+  els.mfrReportCarouselTrack.style.transform =
+    `translateX(-${activeSlide * 100}%)`;
+  els.mfrWeeklyReportPanel.setAttribute("aria-hidden", String(!isWeekly));
+  els.mfrMonthlyReportPanel.setAttribute("aria-hidden", String(isWeekly));
+  els.mfrWeeklyReportPanel.inert = !isWeekly;
+  els.mfrMonthlyReportPanel.inert = isWeekly;
+  els.mfrReportPreviousButton.disabled = isWeekly;
+  els.mfrReportNextButton.disabled = !isWeekly;
+  els.mfrReportSlideIndicator.textContent = isWeekly
+    ? "WEEKLY REPORT (1 OF 2)"
+    : "MONTHLY WEEKDAY SUMMARY (2 OF 2)";
 }
 
 async function loadMfrWeeklyDashboard(forceRefresh = false) {

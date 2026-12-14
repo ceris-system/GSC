@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v122" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v123" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -962,7 +962,7 @@
           </div>
         </section>
       </section>
-      <section id="mfrWeeklyDashboardView" class="mfr-dashboard-view hidden" aria-label="MFR weekly attendance report">
+      <section id="mfrWeeklyDashboardView" class="mfr-dashboard-view hidden" aria-label="MFR attendance reports">
         <header class="mfr-dashboard-header">
           <div>
             <p class="eyebrow">MFR WEEKLY REPORT</p>
@@ -982,24 +982,37 @@
           </div>
         </header>
         <p id="mfrWeeklyNotice" class="mfr-notice" role="status" aria-live="polite">LOADING ATTENDANCE DATA...</p>
-        <section class="mfr-report-section" aria-label="Weekly MFR statistics">
-          <h3 id="mfrWeeklyTitle">SELECT MONTH AND WEEK</h3>
-          <div class="mfr-table-scroll">
-            <table class="mfr-report-table mfr-weekly-report-table">
-              <thead id="mfrWeeklyHead"></thead>
-              <tbody id="mfrWeeklyBody"></tbody>
-            </table>
+        <nav class="mfr-report-carousel-controls" aria-label="MFR report navigation">
+          <button id="mfrReportPreviousButton" class="mfr-report-carousel-arrow" type="button" aria-label="Show weekly report" disabled>
+            <span aria-hidden="true">&larr;</span>
+          </button>
+          <span id="mfrReportSlideIndicator" aria-live="polite">WEEKLY REPORT (1 OF 2)</span>
+          <button id="mfrReportNextButton" class="mfr-report-carousel-arrow" type="button" aria-label="Show monthly weekday summary">
+            <span aria-hidden="true">&rarr;</span>
+          </button>
+        </nav>
+        <div class="mfr-report-carousel" aria-roledescription="carousel" aria-label="Weekly and monthly MFR reports">
+          <div id="mfrReportCarouselTrack" class="mfr-report-carousel-track">
+            <section id="mfrWeeklyReportPanel" class="mfr-report-section mfr-report-carousel-slide" aria-label="Weekly MFR statistics" aria-roledescription="slide" aria-hidden="false">
+              <h3 id="mfrWeeklyTitle">SELECT MONTH AND WEEK</h3>
+              <div class="mfr-table-scroll">
+                <table class="mfr-report-table mfr-weekly-report-table">
+                  <thead id="mfrWeeklyHead"></thead>
+                  <tbody id="mfrWeeklyBody"></tbody>
+                </table>
+              </div>
+            </section>
+            <section id="mfrMonthlyReportPanel" class="mfr-report-section mfr-report-carousel-slide" aria-label="Monthly MFR summary by weekday" aria-roledescription="slide" aria-hidden="true" inert>
+              <h3 id="mfrMonthlyTitle">MONTHLY WEEKDAY SUMMARY</h3>
+              <div class="mfr-table-scroll">
+                <table class="mfr-report-table mfr-monthly-weekday-table">
+                  <thead id="mfrMonthlyHead"></thead>
+                  <tbody id="mfrMonthlyBody"></tbody>
+                </table>
+              </div>
+            </section>
           </div>
-        </section>
-        <section class="mfr-report-section" aria-label="Monthly MFR summary by weekday">
-          <h3 id="mfrMonthlyTitle">MONTHLY WEEKDAY SUMMARY</h3>
-          <div class="mfr-table-scroll">
-            <table class="mfr-report-table mfr-monthly-weekday-table">
-              <thead id="mfrMonthlyHead"></thead>
-              <tbody id="mfrMonthlyBody"></tbody>
-            </table>
-          </div>
-        </section>
+        </div>
       </section>
       <section id="comingSoonView" class="coming-soon-view hidden" aria-labelledby="comingSoonTitle">
         <div class="coming-soon-panel">
@@ -1174,6 +1187,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v258"></script>
+    <script src="app.js?v=pwa-v259"></script>
   </body>
 </html>

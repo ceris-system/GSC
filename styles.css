@@ -235,6 +235,60 @@ body {
   vertical-align: middle;
 }
 
+.mfr-report-carousel-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.mfr-report-carousel-controls > span {
+  min-width: 220px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-align: center;
+}
+
+.mfr-report-carousel-arrow {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--blue-dark);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.mfr-report-carousel-arrow:not(:disabled) { cursor: pointer; }
+.mfr-report-carousel-arrow:not(:disabled):hover { background: #eaf0ff; }
+.mfr-report-carousel-arrow:disabled { opacity: .45; }
+
+.mfr-report-carousel {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mfr-report-carousel-track {
+  display: flex;
+  width: 100%;
+  transition: transform .3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mfr-report-carousel-track { transition: none; }
+}
+
+.mfr-report-carousel-slide {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  min-width: 0;
+}
+
 .mfr-weekly-report-table,
 .mfr-monthly-weekday-table { min-width: 1260px; }
 
