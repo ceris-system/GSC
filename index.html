@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v119" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v120" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -48,6 +48,10 @@
         <button class="nav-item" type="button" data-dashboard="dashboard 1" aria-label="M.O.M dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
           <span>M.O.M</span>
+        </button>
+        <button class="nav-item" type="button" data-dashboard="mfr" aria-label="MFR dashboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
+          <span>MFR</span>
         </button>
         <button class="nav-item" type="button" data-dashboard="dashboard 2" aria-label="Tardiness Monitoring dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
@@ -647,6 +651,18 @@
             </section>
           </section>
           <p id="idrSummaryNotice" class="summary-report-notice hidden" role="status" aria-live="polite"></p>
+          <div class="idr-summary-record-filters">
+            <label for="idrSummaryFilterColumn">FILTER BY HEADER
+              <select id="idrSummaryFilterColumn">
+                <option value="">ALL HEADERS</option>
+              </select>
+            </label>
+            <label for="idrSummaryFilterValue">UNIQUE VALUE
+              <select id="idrSummaryFilterValue" disabled>
+                <option value="__ALL__">SELECT A HEADER FIRST</option>
+              </select>
+            </label>
+          </div>
           <div class="summary-report-table-scroll">
             <table class="summary-report-table">
               <thead id="idrSummaryHead"></thead>
@@ -706,6 +722,7 @@
                 <select id="absentEntryFilterBy">
                   <option value="sectionbldg">SECTION-BLDG</option>
                   <option value="typeofleave">TYPE OF LEAVE</option>
+                  <option value="occurrence">OCCURRENCE</option>
                 </select>
               </label>
               <label id="absentEntryFilterValueControl" class="hidden" for="absentEntryFilterValue">
@@ -717,6 +734,12 @@
               <label id="tardinessAreaFilterControl" for="tardinessAreaFilter">AREA
                 <select id="tardinessAreaFilter">
                   <option value="__ALL__">ALL AREAS</option>
+                </select>
+              </label>
+              <label id="tardinessOccurrenceFilterControl" class="hidden" for="tardinessOccurrenceFilter">
+                OCCURRENCE
+                <select id="tardinessOccurrenceFilter">
+                  <option value="__ALL__">ALL OCCURRENCES</option>
                 </select>
               </label>
             </div>
@@ -733,6 +756,7 @@
                     <th scope="col">TIME IN</th>
                     <th scope="col">LATE PER MINUTE</th>
                     <th scope="col">LATE RANGE</th>
+                    <th scope="col">OCCURRENCE</th>
                   </tr>
                 </thead>
                 <tbody id="tardinessAreaDetailBody"></tbody>
@@ -1051,6 +1075,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v243"></script>
+    <script src="app.js?v=pwa-v250"></script>
   </body>
 </html>

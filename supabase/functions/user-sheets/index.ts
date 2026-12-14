@@ -1014,7 +1014,7 @@ function findEmployeeInLookupSheet(
   const position = columns.position === undefined
     ? ""
     : String(employee[columns.position] ?? "").trim();
-  const missingFields = [];
+  const missingFields: string[] = [];
   if (!sectionbldg) missingFields.push("SECTION BLDG");
   if (!position) missingFields.push("POSITION");
   return {
@@ -1556,9 +1556,13 @@ function getLeaveMonitoringColumnIndexes(table: EmployeeTable): Map<string, numb
   return indexes;
 }
 
-async function findLeaveMonitoringEmployee(empCode: string): Promise<{
+async function findLeaveMonitoringEmployee(
+  empCode: string,
+  allowIncomplete = false,
+): Promise<{
   found: boolean;
   employee: { fullname: string; sectionbldg: string; position: string };
+  missingFields?: string[];
 }> {
   const table = await getEmployeeTable(
     mikaUploadSpreadsheetId,
@@ -1622,13 +1626,19 @@ async function findLeaveMonitoringEmployee(empCode: string): Promise<{
     sectionbldg: String(row[sectionIndex] ?? "").trim(),
     position: String(row[positionIndex] ?? "").trim(),
   };
-  if (!employee.fullname || !employee.sectionbldg || !employee.position) {
+  const missingFields: string[] = [];
+  if (!employee.fullname) missingFields.push("FULLNAME");
+  if (!employee.sectionbldg) missingFields.push("SECTION BLDG");
+  if (!employee.position) missingFields.push("POSITION");
+  if (missingFields.length && !allowIncomplete) {
     throw new HttpError(
       400,
       `The MASTERLIST TEMPLATE row for "${empCode}" is missing FULLNAME, SECTION BLDG, or POSITION.`,
     );
   }
-  return { found: true, employee };
+  return allowIncomplete
+    ? { found: true, employee, missingFields }
+    : { found: true, employee };
 }
 
 function masterlistDateSerial(value: string): number {
@@ -3760,7 +3770,29 @@ Deno.serve(async (request: Request) => {
         ? result.values as unknown[][]
         : [];
       if (useMikaSheet) {
-        return jsonResponse(findMikaEmployee(values, empCode));
+        const mikaEmployee = findMikaEmployee(values, empCode);
+        if (dashboardCategory !== "dashboard5" || !mikaEmployee.found) {
+          return jsonResponse(mikaEmployee);
+        }
+        const masterlistEmployee = await findLeaveMonitoringEmployee(
+          empCode,
+          true,
+        );
+        const employee = {
+          fullname: mikaEmployee.employee.fullname,
+          sectionbldg: masterlistEmployee.found
+            ? masterlistEmployee.employee.sectionbldg
+            : "",
+          position: masterlistEmployee.found
+            ? masterlistEmployee.employee.position
+            : "",
+        };
+        const missingFields = [
+          ...(!employee.fullname ? ["FULLNAME"] : []),
+          ...(!employee.sectionbldg ? ["AREA"] : []),
+          ...(!employee.position ? ["POSITION"] : []),
+        ];
+        return jsonResponse({ found: true, employee, missingFields });
       }
       const employee = findEmployeeInLookupSheet(
         values,

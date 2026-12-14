@@ -12,8 +12,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v243",
-  "./styles.css?v=pwa-v119",
+  "./app.js?v=pwa-v250",
+  "./styles.css?v=pwa-v120",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -909,6 +909,7 @@ const BUILT_IN_DASHBOARD_TITLES = {
   attendance: "ATTENDANCE",
   others: "REPORTS",
   "dashboard 1": "M.O.M",
+  mfr: "MFR",
   "dashboard 2": "TARDINESS MONITORING",
   "dashboard 3": "ABSENT MONITORING",
   "leave monitoring": "LEAVE MONITORING",
@@ -1078,6 +1079,8 @@ const els = {
   idrSummaryHead: document.querySelector("#idrSummaryHead"),
   idrSummaryBody: document.querySelector("#idrSummaryBody"),
   idrSummaryNotice: document.querySelector("#idrSummaryNotice"),
+  idrSummaryFilterColumn: document.querySelector("#idrSummaryFilterColumn"),
+  idrSummaryFilterValue: document.querySelector("#idrSummaryFilterValue"),
   idrDashboardSummaries: document.querySelector("#idrDashboardSummaries"),
   idrDashboardSummaryNotice: document.querySelector("#idrDashboardSummaryNotice"),
   idrSummaryAreaFilter: document.querySelector("#idrSummaryAreaFilter"),
@@ -1174,6 +1177,8 @@ const els = {
   tardinessSummaryNotice: document.querySelector("#tardinessSummaryNotice"),
   tardinessAreaFilter: document.querySelector("#tardinessAreaFilter"),
   tardinessAreaFilterControl: document.querySelector("#tardinessAreaFilterControl"),
+  tardinessOccurrenceFilter: document.querySelector("#tardinessOccurrenceFilter"),
+  tardinessOccurrenceFilterControl: document.querySelector("#tardinessOccurrenceFilterControl"),
   absentEntryFilterBy: document.querySelector("#absentEntryFilterBy"),
   absentEntryFilterByControl: document.querySelector("#absentEntryFilterByControl"),
   absentEntryFilterValue: document.querySelector("#absentEntryFilterValue"),
@@ -1389,6 +1394,9 @@ els.tardinessSummaryButton.addEventListener("click", () => {
 els.tardinessAreaFilter.addEventListener("change", () =>
   renderTardinessAreaDetails(state.tardinessSummaryRows)
 );
+els.tardinessOccurrenceFilter.addEventListener("change", () =>
+  renderTardinessAreaDetails(state.tardinessSummaryRows)
+);
 els.absentEntryFilterBy.addEventListener("change", () => {
   els.absentEntryFilterValue.value = "__ALL__";
   renderAbsentEntryList(state.tardinessSummaryRows);
@@ -1488,6 +1496,13 @@ els.silPrintButton.addEventListener("click", () => printSilReport());
 els.silExcelButton.addEventListener("click", downloadSilExcel);
 els.silPdfButton.addEventListener("click", () => printSilReport());
 els.idrSummaryAreaFilter.addEventListener("change", renderIdrDashboardSummaries);
+els.idrSummaryFilterColumn.addEventListener("change", () => {
+  els.idrSummaryFilterValue.value = "__ALL__";
+  renderIdrSummary(filteredRows());
+});
+els.idrSummaryFilterValue.addEventListener("change", () =>
+  renderIdrSummary(filteredRows())
+);
 els.tableAddButton.addEventListener("click", () => openRowDialog());
 els.idrSummaryButton.addEventListener("click", () => {
   if (!isIdrSheet()) return;
@@ -1605,6 +1620,7 @@ function updateDashboardNavigationAccess() {
   const visibleButtons = [];
   els.dashboardNav.querySelectorAll("button[data-dashboard]").forEach((button) => {
     const isAssigned = isMasterAdmin ||
+      dashboardKey(button.dataset.dashboard) === "mfr" ||
       assignedDashboards.has(dashboardKey(button.dataset.dashboard));
     button.classList.toggle("hidden", !isAssigned);
     if (isAssigned) visibleButtons.push(button);
@@ -1728,9 +1744,11 @@ function selectDashboardView(dashboard) {
   cancelScheduledSearchRender();
   const title = dashboardTitle(dashboard);
   if (!title) return;
+  const isMfrNavigation = dashboardKey(dashboard) === "mfr";
   if (
     state.profile &&
     state.profile.role !== "master_admin" &&
+    !isMfrNavigation &&
     !state.sources.some((source) =>
       dashboardKey(source.category) === dashboardKey(dashboard)
     )
@@ -1742,6 +1760,15 @@ function selectDashboardView(dashboard) {
   }
   state.activeDashboard = dashboard;
   updateDashboardView(dashboard);
+  if (isMfrNavigation) {
+    state.activeCategory = "";
+    state.spreadsheetId = "";
+    state.sheetName = "";
+    renderSourceOptions();
+    setSelectPlaceholder(els.sheetSelect, "Select a dashboard");
+    clearTableData();
+    return;
+  }
   if (!isDataDashboard(dashboard)) return;
 
   const dashboardSources = state.sources.filter((item) =>
@@ -1786,6 +1813,7 @@ function updateDashboardView(dashboard) {
   els.dashboardTitle.textContent = title;
   const isAttendance = dashboard === "attendance";
   const isMomDashboard = dashboardKey(dashboard) === "dashboard 1";
+  if (!isMomDashboard) els.momCurrentMeetingSection.classList.add("hidden");
   els.momWeekFilterLabel.classList.toggle("hidden", !isMomDashboard);
   els.attendanceFromDateLabel.classList.toggle("hidden", !isAttendance);
   els.attendanceToDateLabel.classList.toggle("hidden", !isAttendance);
@@ -1933,8 +1961,11 @@ async function loadAssignedDashboard() {
   const visibleDashboardButtons = updateDashboardNavigationAccess();
   const initialDashboard = state.profile.role === "master_admin"
     ? state.activeDashboard
-    : visibleDashboardButtons[0]?.dataset.dashboard ||
-      dashboardKey(state.sources[0].category);
+    : visibleDashboardButtons.find((button) =>
+        dashboardKey(button.dataset.dashboard) !== "mfr"
+      )?.dataset.dashboard ||
+      visibleDashboardButtons[0]?.dataset.dashboard ||
+      dashboardKey(state.sources[0]?.category);
   selectDashboardView(initialDashboard);
 }
 
@@ -3638,6 +3669,7 @@ function renderTardinessSummary(rows) {
   els.tardinessAreaDetailSection.classList.remove("hidden");
   els.tardinessAreaDetailTitle.textContent = "DETAILS BY AREA";
   els.tardinessAreaFilterControl.classList.remove("hidden");
+  els.tardinessOccurrenceFilterControl.classList.remove("hidden");
   els.absentEntryFilterByControl.classList.add("hidden");
   els.absentEntryFilterValueControl.classList.add("hidden");
   const monitoringLabel = getMonitoringLabel();
@@ -3691,6 +3723,25 @@ function renderTardinessSummary(rows) {
   els.tardinessAreaFilter.replaceChildren(new Option("ALL AREAS", "__ALL__"));
   areas.forEach((area) => els.tardinessAreaFilter.add(new Option(area, area)));
   els.tardinessAreaFilter.value = "__ALL__";
+  const occurrenceIndex = getTardinessColumnIndex([
+    "OCCURRENCE",
+    "OCCURENCE",
+    "OCURRENCE",
+  ]);
+  if (occurrenceIndex >= 0) {
+    const occurrences = getMonitoringFilterValues(
+      rows,
+      occurrenceIndex,
+      "OCCURRENCE",
+    );
+    els.tardinessOccurrenceFilter.replaceChildren(
+      new Option("ALL OCCURRENCES", "__ALL__"),
+      ...occurrences.map((value) => new Option(value, value)),
+    );
+  } else {
+    els.tardinessOccurrenceFilterControl.classList.add("hidden");
+  }
+  els.tardinessOccurrenceFilter.value = "__ALL__";
   renderTardinessAreaDetails(rows);
 
   const headerRow = document.createElement("tr");
@@ -3757,6 +3808,7 @@ function renderAbsentMonitoringSummary(rows) {
   els.tardinessAreaDetailSection.classList.remove("hidden");
   els.tardinessAreaDetailTitle.textContent = "ABSENT ENTRY LIST";
   els.tardinessAreaFilterControl.classList.add("hidden");
+  els.tardinessOccurrenceFilterControl.classList.add("hidden");
   els.absentEntryFilterByControl.classList.remove("hidden");
   els.absentEntryFilterValueControl.classList.remove("hidden");
   els.tardinessSummaryHead.replaceChildren();
@@ -3781,8 +3833,11 @@ function renderAbsentMonitoringSummary(rows) {
   const typeOfLeaveSelect = els.tardinessEntryFields.querySelector(
     '[data-monitoring-entry-group="absent"] [data-monitoring-entry-field="typeofleave"]',
   );
+  const excludedTypeKey = normalizeHeader("N/A");
   const typeColumns = Array.from(typeOfLeaveSelect.options)
-    .filter((option) => option.value)
+    .filter((option) =>
+      option.value && normalizeHeader(option.value) !== excludedTypeKey
+    )
     .map((option) => ({
       key: normalizeHeader(option.value),
       label: option.textContent.trim().toUpperCase(),
@@ -3791,7 +3846,7 @@ function renderAbsentMonitoringSummary(rows) {
   rows.forEach((row) => {
     const type = String(row[typeIndex] ?? "").trim();
     const key = normalizeHeader(type);
-    if (key && !typeColumnKeys.has(key)) {
+    if (key && key !== excludedTypeKey && !typeColumnKeys.has(key)) {
       typeColumnKeys.add(key);
       typeColumns.push({ key, label: type.toUpperCase() });
     } else if (!key && !typeColumnKeys.has("__NO_TYPE__")) {
@@ -3804,15 +3859,17 @@ function renderAbsentMonitoringSummary(rows) {
     typeColumns.map(({ key }, index) => [key, index]),
   );
   const groups = new Map();
+  const sectionTotals = new Map();
   rows.forEach((row) => {
     const section = String(row[sectionIndex] ?? "").trim().toUpperCase() ||
       "(NO SECTION-BLDG)";
     const type = normalizeHeader(row[typeIndex]) || "__NO_TYPE__";
     const typeColumnIndex = typeColumnIndexes.get(type);
-    if (typeColumnIndex === undefined) return;
+    sectionTotals.set(section, (sectionTotals.get(section) || 0) + 1);
     if (!groups.has(section)) {
       groups.set(section, new Array(typeColumns.length).fill(0));
     }
+    if (typeColumnIndex === undefined) return;
     groups.get(section)[typeColumnIndex] += 1;
   });
 
@@ -3841,16 +3898,14 @@ function renderAbsentMonitoringSummary(rows) {
       const sectionCell = document.createElement("td");
       sectionCell.textContent = section;
       row.appendChild(sectionCell);
-      let sectionTotal = 0;
       counts.forEach((count, index) => {
         totals[index] += count;
-        sectionTotal += count;
         const cell = document.createElement("td");
         cell.textContent = String(count);
         row.appendChild(cell);
       });
       const totalCell = document.createElement("td");
-      totalCell.textContent = String(sectionTotal);
+      totalCell.textContent = String(sectionTotals.get(section) || 0);
       row.appendChild(totalCell);
       els.tardinessSummaryBody.appendChild(row);
     });
@@ -3860,22 +3915,41 @@ function renderAbsentMonitoringSummary(rows) {
   const totalLabel = document.createElement("td");
   totalLabel.textContent = "TOTAL";
   totalRow.appendChild(totalLabel);
-  let grandTotal = 0;
   totals.forEach((count) => {
-    grandTotal += count;
     const cell = document.createElement("td");
     cell.textContent = String(count);
     totalRow.appendChild(cell);
   });
   const grandTotalCell = document.createElement("td");
-  grandTotalCell.textContent = String(grandTotal);
+  grandTotalCell.textContent = String(rows.length);
   totalRow.appendChild(grandTotalCell);
   els.tardinessSummaryBody.appendChild(totalRow);
 }
 
+function getMonitoringFilterValues(rows, columnIndex, label) {
+  const values = [...new Set(rows.map((row) =>
+    String(row[columnIndex] ?? "").trim().toUpperCase() ||
+      `(NO ${label})`
+  ))];
+  return values.sort((first, second) => {
+    if (label === "OCCURRENCE") {
+      const firstNumber = Number(first);
+      const secondNumber = Number(second);
+      if (Number.isFinite(firstNumber) && Number.isFinite(secondNumber)) {
+        return firstNumber - secondNumber;
+      }
+      if (Number.isFinite(firstNumber)) return -1;
+      if (Number.isFinite(secondNumber)) return 1;
+    }
+    return first.localeCompare(second);
+  });
+}
+
 function renderAbsentEntryList(rows) {
-  const filterBy = els.absentEntryFilterBy.value === "typeofleave"
-    ? "typeofleave"
+  const filterBy = ["sectionbldg", "typeofleave", "occurrence"].includes(
+    els.absentEntryFilterBy.value,
+  )
+    ? els.absentEntryFilterBy.value
     : "sectionbldg";
   const fields = [
     { label: "DATE", aliases: ["DATE"] },
@@ -3895,6 +3969,10 @@ function renderAbsentEntryList(rows) {
       aliases: ["SPECIFIC REASON OF ABSENT"],
     },
     { label: "TYPE OF LEAVE", aliases: ["TYPE OF LEAVE"] },
+    {
+      label: "OCCURRENCE",
+      aliases: ["OCCURRENCE", "OCCURENCE", "OCURRENCE"],
+    },
   ].map((field) => ({
     ...field,
     index: getTardinessColumnIndex(field.aliases),
@@ -3913,16 +3991,18 @@ function renderAbsentEntryList(rows) {
     return;
   }
 
-  const filterField = fields.find((field) => field.label ===
-    (filterBy === "sectionbldg" ? "SECTION-BLDG" : "TYPE OF LEAVE"));
   const filterLabel = filterBy === "sectionbldg"
     ? "SECTION-BLDG"
-    : "TYPE OF LEAVE";
+    : filterBy === "typeofleave"
+    ? "TYPE OF LEAVE"
+    : "OCCURRENCE";
+  const filterField = fields.find((field) => field.label === filterLabel);
   els.absentEntryFilterValueTitle.textContent = filterLabel;
-  const filterValues = [...new Set(rows.map((row) =>
-    String(row[filterField.index] ?? "").trim().toUpperCase() ||
-      `(NO ${filterLabel})`
-  ))].sort((first, second) => first.localeCompare(second));
+  const filterValues = getMonitoringFilterValues(
+    rows,
+    filterField.index,
+    filterLabel,
+  );
   const previousValue = els.absentEntryFilterValue.value;
   els.absentEntryFilterValue.replaceChildren(
     new Option(`ALL ${filterLabel}`, "__ALL__"),
@@ -3990,6 +4070,10 @@ function renderTardinessAreaDetails(rows) {
     { label: "TIME IN", aliases: ["TIME IN"] },
     { label: "LATE PER MINUTE", aliases: ["LATE PER MINUTE"] },
     { label: "LATE RANGE", aliases: ["LATE RANGE"] },
+    {
+      label: "OCCURRENCE",
+      aliases: ["OCCURRENCE", "OCCURENCE", "OCURRENCE"],
+    },
   ].map((field) => ({
     ...field,
     index: getTardinessColumnIndex(field.aliases),
@@ -4016,20 +4100,29 @@ function renderTardinessAreaDetails(rows) {
   }
 
   const selectedArea = els.tardinessAreaFilter.value;
+  const selectedOccurrence = els.tardinessOccurrenceFilter.value;
   const areaIndex = getTardinessColumnIndex([
     "SECTION BLDG",
     "SECTION/BLDG",
     "AREA ASSIGNMENT/SECTION",
     "AREA",
   ]);
+  const occurrenceIndex = fields.find((field) =>
+    field.label === "OCCURRENCE"
+  )?.index ?? -1;
   const detailRows = rows.filter((row) => {
-    if (selectedArea === "__ALL__") return true;
     const area = String(row[areaIndex] ?? "").trim().toUpperCase() || "(NO AREA)";
-    return area === selectedArea;
+    const occurrence = occurrenceIndex >= 0
+      ? String(row[occurrenceIndex] ?? "").trim().toUpperCase() ||
+        "(NO OCCURRENCE)"
+      : "";
+    return (selectedArea === "__ALL__" || area === selectedArea) &&
+      (selectedOccurrence === "__ALL__" ||
+        occurrence === selectedOccurrence);
   });
   if (!detailRows.length) {
     els.tardinessAreaDetailNotice.textContent =
-      `No ${getMonitoringLabel().toLowerCase()} entries for this area.`;
+      `No ${getMonitoringLabel().toLowerCase()} entries match these filters.`;
     els.tardinessAreaDetailNotice.classList.remove("hidden");
     return;
   }
@@ -4139,12 +4232,24 @@ function scheduleRowEmployeeLookup(control) {
     fullNameControl.value = "";
     fullNameControl.placeholder = "";
   }
+  if (isIdrSheet()) {
+    ["area", "position"].forEach((field) => {
+      const fieldControl = els.rowFields.querySelector(
+        `[data-field="${field}"]`,
+      );
+      if (fieldControl instanceof HTMLSelectElement) {
+        fieldControl.value = "";
+      }
+    });
+  }
   els.rowMessage.textContent = "";
   els.rowMessage.classList.remove("error", "success");
   els.rowMessage.classList.add("hidden");
   const empCode = control.value.trim().toUpperCase();
   if (!empCode) return;
-  els.rowMessage.textContent = "Looking up employee in MIKA...";
+  els.rowMessage.textContent = isIdrSheet()
+    ? "Looking up employee in MIKA and MASTERLIST TEMPLATE..."
+    : "Looking up employee in MIKA...";
   els.rowMessage.classList.remove("hidden");
   state.rowEmployeeLookupTimer = setTimeout(
     () => lookupRowEmployee(empCode, requestId, control),
@@ -4165,6 +4270,22 @@ async function lookupRowEmployee(empCode, requestId, control) {
       state.sheetName !== sheetName ||
       control.value.trim().toUpperCase() !== empCode
     ) return;
+    if (isIdrSheet()) {
+      [
+        ["area", result.employee.sectionbldg || ""],
+        ["position", result.employee.position || ""],
+      ].forEach(([field, value]) => {
+        const fieldControl = els.rowFields.querySelector(
+          `[data-field="${field}"]`,
+        );
+        if (!(fieldControl instanceof HTMLSelectElement)) return;
+        if (value) appendDropdownOption(fieldControl, value);
+        const matchingOption = [...fieldControl.options].find((option) =>
+          option.value.trim().toUpperCase() === value.trim().toUpperCase()
+        );
+        fieldControl.value = matchingOption?.value || "";
+      });
+    }
     const fullNameControl = els.rowFields.querySelector('[data-field="fullname"]');
     const fullNamePreview = els.rowFields.querySelector(
       "[data-employee-lookup-name]",
@@ -4219,6 +4340,24 @@ async function lookupRowEmployee(empCode, requestId, control) {
       !fullNameControl.value.trim()
     ) {
       fullNameControl.value = result.employee.fullname || "";
+    }
+    if (isIdrSheet()) {
+      const missingFields = new Set(
+        (result.missingFields || []).filter((field) => field !== "FULLNAME"),
+      );
+      if (!String(result.employee.sectionbldg ?? "").trim()) {
+        missingFields.add("AREA");
+      }
+      if (!String(result.employee.position ?? "").trim()) {
+        missingFields.add("POSITION");
+      }
+      els.rowMessage.textContent = missingFields.size
+        ? `Employee name filled from MIKA. Could not fill ${[...missingFields].join(" and ")} from MASTERLIST TEMPLATE.`
+        : "Employee name, area, and position filled automatically.";
+      els.rowMessage.classList.toggle("error", missingFields.size > 0);
+      els.rowMessage.classList.toggle("success", missingFields.size === 0);
+      els.rowMessage.classList.remove("hidden");
+      return;
     }
     if (fullNamePreview instanceof HTMLSpanElement) {
       fullNamePreview.textContent = result.employee.fullname;
@@ -5595,6 +5734,26 @@ async function saveMomDraftRows() {
   }
 }
 
+function getIdrSummaryDisplayValue(sourceRow, column, offenseDateIndex) {
+  if (column.key === "aging") {
+    return offenseDateIndex < 0
+      ? "N/A"
+      : getIdrAgingValue(sourceRow[offenseDateIndex]);
+  }
+  if (column.index < 0) return "";
+  const value = sourceRow[column.index];
+  if (column.key === "offenseDate") {
+    const date = parseDashboardDate(value, value);
+    return date ? formatDashboardDate(date) : String(value ?? "");
+  }
+  return String(value ?? "");
+}
+
+function getIdrSummaryFilterKey(value) {
+  const text = String(value ?? "").trim();
+  return text ? `value:${text.toLocaleLowerCase()}` : "__BLANK__";
+}
+
 function renderIdrSummary(rows) {
   const columns = IDR_SUMMARY_COLUMNS.map((column) => ({
     ...column,
@@ -5611,6 +5770,65 @@ function renderIdrSummary(rows) {
   const offenseDateIndex = columns.find(({ key }) =>
     key === "offenseDate"
   )?.index ?? -1;
+  const filterColumns = columns.filter((column) =>
+    column.derived || column.index >= 0
+  );
+  const previousFilterColumn = els.idrSummaryFilterColumn.value;
+  els.idrSummaryFilterColumn.replaceChildren(
+    new Option("ALL HEADERS", ""),
+    ...filterColumns.map((column) =>
+      new Option(column.label.toUpperCase(), column.key)
+    ),
+  );
+  const filterColumn = filterColumns.find((column) =>
+    column.key === previousFilterColumn
+  );
+  els.idrSummaryFilterColumn.value = filterColumn?.key || "";
+
+  const previousFilterValue = els.idrSummaryFilterValue.value;
+  const filterValues = new Map();
+  if (filterColumn) {
+    rows.forEach((sourceRow) => {
+      const value = getIdrSummaryDisplayValue(
+        sourceRow,
+        filterColumn,
+        offenseDateIndex,
+      ).trim();
+      const key = getIdrSummaryFilterKey(value);
+      if (!filterValues.has(key)) {
+        filterValues.set(key, value || "(BLANK)");
+      }
+    });
+    const sortedFilterValues = [...filterValues.entries()]
+      .sort(([, first], [, second]) =>
+        first.localeCompare(second, undefined, { sensitivity: "base" })
+      );
+    els.idrSummaryFilterValue.replaceChildren(
+      new Option("ALL VALUES", "__ALL__"),
+      ...sortedFilterValues.map(([key, value]) => new Option(value, key)),
+    );
+    els.idrSummaryFilterValue.disabled = !sortedFilterValues.length;
+    els.idrSummaryFilterValue.value = filterValues.has(previousFilterValue)
+      ? previousFilterValue
+      : "__ALL__";
+  } else {
+    els.idrSummaryFilterValue.replaceChildren(
+      new Option("SELECT A HEADER FIRST", "__ALL__"),
+    );
+    els.idrSummaryFilterValue.disabled = true;
+  }
+  const selectedFilterValue = els.idrSummaryFilterValue.value;
+  const visibleRows = filterColumn && selectedFilterValue !== "__ALL__"
+    ? rows.filter((sourceRow) =>
+      getIdrSummaryFilterKey(
+        getIdrSummaryDisplayValue(
+          sourceRow,
+          filterColumn,
+          offenseDateIndex,
+        ),
+      ) === selectedFilterValue
+    )
+    : rows;
   const missingHeaders = columns
     .filter((column) => !column.derived && column.index < 0)
     .map((column) => column.label);
@@ -5621,6 +5839,11 @@ function renderIdrSummary(rows) {
     );
   }
   if (!rows.length) notices.push("No IDR entries match the current search.");
+  else if (!visibleRows.length) {
+    notices.push(
+      `No IDR records match the selected ${filterColumn.label} value.`,
+    );
+  }
   els.idrSummaryNotice.textContent = notices.join(" ");
   els.idrSummaryNotice.classList.toggle("hidden", !notices.length);
 
@@ -5632,34 +5855,28 @@ function renderIdrSummary(rows) {
     headerRow.appendChild(cell);
   });
   els.idrSummaryHead.replaceChildren(headerRow);
-  if (!rows.length) {
+  if (!visibleRows.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = columns.length;
-    cell.textContent = "No matching IDR records.";
+    cell.textContent = rows.length
+      ? "No IDR records match the selected filter."
+      : "No matching IDR records.";
     row.appendChild(cell);
     els.idrSummaryBody.replaceChildren(row);
     return;
   }
 
   const body = document.createDocumentFragment();
-  rows.forEach((sourceRow) => {
+  visibleRows.forEach((sourceRow) => {
     const row = document.createElement("tr");
     columns.forEach((column) => {
       const cell = document.createElement("td");
-      if (column.key === "aging") {
-        cell.textContent = offenseDateIndex < 0
-          ? "N/A"
-          : getIdrAgingValue(sourceRow[offenseDateIndex]);
-      } else if (column.index >= 0) {
-        const value = sourceRow[column.index];
-        if (column.key === "offenseDate") {
-          const date = parseDashboardDate(value, value);
-          cell.textContent = date ? formatDashboardDate(date) : String(value ?? "");
-        } else {
-          cell.textContent = String(value ?? "");
-        }
-      }
+      cell.textContent = getIdrSummaryDisplayValue(
+        sourceRow,
+        column,
+        offenseDateIndex,
+      );
       row.appendChild(cell);
     });
     body.appendChild(row);
@@ -7137,7 +7354,7 @@ function renderIdrEntryFields(headers = state.headers) {
         control.step = "1";
       }
       if (field.field === "emploc") {
-        control.placeholder = "Enter EMPLOC to find Full Name";
+        control.placeholder = "Enter EMPLOC to fill name, area and position";
       }
       if (field.type === "month") {
         control.readOnly = true;
