@@ -3719,13 +3719,15 @@ Deno.serve(async (request: Request) => {
 
     if (action === "tardinessEmployeeLookup") {
       const empCode = requireEmployeeCode(body.empCode);
+      const dashboardCategory = normalizeHeader(assignment.category);
+      const useMasterlistFallback = ["dashboard2", "dashboard3"].includes(
+        dashboardCategory,
+      );
       const useMikaSheet = [
         "dashboard5",
         "manning",
         "masterlist",
-      ].includes(
-        normalizeHeader(assignment.category),
-      );
+      ].includes(dashboardCategory);
       const lookupSheetLabel = useMikaSheet ? "MIKA" : "Consolidated";
       const lookupSheetAliases = useMikaSheet
         ? ["mika", "mikasheet"]
@@ -3734,6 +3736,9 @@ Deno.serve(async (request: Request) => {
         lookupSheetAliases.includes(normalizeHeader(item.properties?.title))
       );
       if (lookupSheets.length !== 1) {
+        if (useMasterlistFallback) {
+          return jsonResponse(await findLeaveMonitoringEmployee(empCode));
+        }
         throw new HttpError(
           404,
           `Could not uniquely find the "${lookupSheetLabel}" tab in this assigned spreadsheet.`,
@@ -3757,9 +3762,16 @@ Deno.serve(async (request: Request) => {
       if (useMikaSheet) {
         return jsonResponse(findMikaEmployee(values, empCode));
       }
-      return jsonResponse(
-        findEmployeeInLookupSheet(values, empCode, lookupSheetLabel),
+      const employee = findEmployeeInLookupSheet(
+        values,
+        empCode,
+        lookupSheetLabel,
       );
+      if (useMasterlistFallback && (!employee.found || employee.missingFields.length)) {
+        const masterlistEmployee = await findLeaveMonitoringEmployee(empCode);
+        if (masterlistEmployee.found) return jsonResponse(masterlistEmployee);
+      }
+      return jsonResponse(employee);
     }
 
     if (action === "attendanceCellUpdate") {
