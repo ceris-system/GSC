@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v120" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v121" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -902,6 +902,64 @@
           </div>
         </form>
       </dialog>
+      <section id="mfrDashboardView" class="mfr-dashboard-view hidden" aria-labelledby="mfrDashboardTitle">
+        <header class="mfr-dashboard-header">
+          <div>
+            <p class="eyebrow">ATTENDANCE REPORT</p>
+            <h2 id="mfrDashboardTitle">SHIFT MANNING REQUIREMENT</h2>
+          </div>
+          <div class="mfr-filter-controls">
+            <label for="mfrMonthFilter">MONTH
+              <select id="mfrMonthFilter" disabled>
+                <option value="">Loading months...</option>
+              </select>
+            </label>
+            <label for="mfrDayFilter">DAY
+              <select id="mfrDayFilter" disabled>
+                <option value="">Select a month first</option>
+              </select>
+            </label>
+            <button id="mfrRefreshButton" class="secondary-button" type="button">REFRESH</button>
+          </div>
+        </header>
+        <p id="mfrNotice" class="mfr-notice" role="status" aria-live="polite">Loading attendance data...</p>
+        <section class="mfr-overview-grid" aria-label="MFR overall attendance totals">
+          <article class="mfr-overview-card">
+            <span>TOTAL ACTIVE HEADCOUNT INCLUDING BUFFER/CROSS TRAINEE</span>
+            <strong id="mfrActiveHeadcount">0</strong>
+          </article>
+          <article class="mfr-overview-card">
+            <span>OVERALL MANNING REQUIREMENT</span>
+            <strong id="mfrOverallRequirement">0</strong>
+          </article>
+          <article class="mfr-overview-card">
+            <span>OVERALL ACTUAL MANNING</span>
+            <strong id="mfrOverallActual">0</strong>
+          </article>
+          <article class="mfr-overview-card">
+            <span>AVERAGE %</span>
+            <strong id="mfrOverallAverage">0%</strong>
+          </article>
+        </section>
+        <section class="mfr-report-section" aria-label="Shift manning requirement summary">
+          <h3>SHIFT MANNING REQUIREMENT</h3>
+          <div class="mfr-table-scroll">
+            <table class="mfr-report-table">
+              <thead id="mfrSummaryHead"></thead>
+              <tbody id="mfrSummaryBody"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="mfr-report-section" aria-label="Daily shift attendance">
+          <h3 id="mfrDayTitle">DAILY SHIFT ATTENDANCE</h3>
+          <div class="mfr-table-scroll">
+            <table class="mfr-report-table mfr-daily-table">
+              <thead id="mfrDailyHead"></thead>
+              <tbody id="mfrDailyBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
       <section id="comingSoonView" class="coming-soon-view hidden" aria-labelledby="comingSoonTitle">
         <div class="coming-soon-panel">
           <div class="empty-icon" aria-hidden="true">
@@ -1075,6 +1133,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v250"></script>
+    <script src="app.js?v=pwa-v251"></script>
   </body>
 </html>
