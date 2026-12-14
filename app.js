@@ -4,7 +4,7 @@ const STORAGE = {
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v235",
+  "./app.js?v=pwa-v237",
   "./styles.css?v=pwa-v119",
   "./login-background.svg",
   "./login.html",
@@ -1008,6 +1008,7 @@ const els = {
   comingSoonTitle: document.querySelector("#comingSoonTitle"),
   sourceSelect: document.querySelector("#sourceSelect"),
   dashboardNav: document.querySelector(".nav"),
+  userGreeting: document.querySelector("#userGreeting"),
   dashboardTitle: document.querySelector(".topbar h1"),
   sheetSelect: document.querySelector("#sheetSelect"),
   attendanceFromDateLabel: document.querySelector("#attendanceFromDateLabel"),
@@ -1536,6 +1537,7 @@ window.MADAM_AUTH_READY.then(async (auth) => {
   if (!auth) return;
   state.user = auth.user;
   state.profile = auth.profile;
+  updateUserGreeting();
   els.connectionLabel.textContent = `Signed in: ${auth.profile.username}`;
   if (auth.profile.role === "master_admin") els.manageUsersLink.classList.remove("hidden");
   await loadAssignedDashboard();
@@ -1543,6 +1545,23 @@ window.MADAM_AUTH_READY.then(async (auth) => {
   console.error("Dashboard initialization failed:", error);
   toast(error.message || "Could not load your dashboard.");
 });
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) updateUserGreeting();
+});
+
+function updateUserGreeting() {
+  const username = String(state.profile?.username || "").trim();
+  if (!username) return;
+
+  const hour = new Date().getHours();
+  const greeting = hour < 12
+    ? "Good morning"
+    : hour < 18
+      ? "Good afternoon"
+      : "Good evening";
+  els.userGreeting.textContent = `${greeting}, ${username}`;
+}
 
 function getActiveSource() {
   return state.sources.find((source) =>

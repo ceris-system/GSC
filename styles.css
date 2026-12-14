@@ -182,6 +182,12 @@ body {
   justify-content: space-between;
 }
 .topbar-actions { display: flex; align-items: center; gap: 10px; }
+.user-greeting {
+  margin: 0 0 3px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
 
 .eyebrow {
   margin: 0 0 3px;
