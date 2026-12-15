@@ -1118,7 +1118,6 @@ const els = {
   mfrLoadErrorsPanel: document.querySelector("#mfrLoadErrorsPanel"),
   mfrLoadErrorsSummary: document.querySelector("#mfrLoadErrorsSummary"),
   mfrLoadErrorsList: document.querySelector("#mfrLoadErrorsList"),
-  mfrActiveHeadcount: document.querySelector("#mfrActiveHeadcount"),
   mfrWeeklyHeadcount: document.querySelector("#mfrWeeklyHeadcount"),
   mfrOverallRequirement: document.querySelector("#mfrOverallRequirement"),
   mfrOverallActual: document.querySelector("#mfrOverallActual"),
@@ -10926,9 +10925,6 @@ function renderMfrReport() {
     ? `MANNING BY SHIFT - ${dateLabel}`
     : "MANNING BY SHIFT";
   const { rows, total, shifts } = getMfrDailyAttendanceSummary(selectedDate);
-  els.mfrActiveHeadcount.textContent = String(
-    total.actual + total.reliever + total.crossTrainee,
-  );
   els.mfrOverallRequirement.textContent = String(total.requirement);
   els.mfrOverallActual.textContent = String(total.actual);
   els.mfrOverallAverage.textContent = total.requirement
@@ -11079,10 +11075,12 @@ function getMfrDailyAttendanceSummary(date) {
 function renderMfrDailyAttendanceTable(rows, total, hasDate) {
   const columns = [
     "AREA",
-    "SHIFT",
+    "AM REQ.",
+    "AM ACTUAL",
+    "PM REQ.",
+    "PM ACTUAL",
     "TOTAL REQ.",
     "TOTAL MANPOWER",
-    "MANNING REQ.",
     "ACTUAL",
     "RELIEVER",
     "SHIFT %",
@@ -11100,10 +11098,9 @@ function renderMfrDailyAttendanceTable(rows, total, hasDate) {
   });
   els.mfrDailyHead.replaceChildren(header);
   els.mfrDailyBody.replaceChildren();
-  const appendCell = (row, value, isHeader = false, rowSpan = 1) => {
+  const appendCell = (row, value, isHeader = false) => {
     const cell = document.createElement(isHeader ? "th" : "td");
     cell.textContent = String(value).toUpperCase();
-    if (rowSpan > 1) cell.rowSpan = rowSpan;
     row.appendChild(cell);
   };
   const formatPercent = (numerator, denominator) =>
@@ -11128,47 +11125,79 @@ function renderMfrDailyAttendanceTable(rows, total, hasDate) {
     }
     areaGroups.get(key).rows.push(entry);
   });
+  const sumField = (entries, field) => entries.reduce(
+    (sum, entry) => sum + (entry[field] || 0),
+    0,
+  );
+  const emptyShift = (shift) => ({
+    shift,
+    requirement: 0,
+    actual: 0,
+    absent: 0,
+    vacancy: 0,
+    reliever: 0,
+    crossTrainee: 0,
+    coordinatorRequirement: 0,
+    coordinatorActual: 0,
+    totalManpower: 0,
+  });
+  const totalByShift = new Map(["AM", "PM"].map((shift) => {
+    const shiftRows = rows.filter((entry) => entry.shift === shift);
+    return [shift, {
+      requirement: sumField(shiftRows, "requirement"),
+      actual: sumField(shiftRows, "actual"),
+    }];
+  }));
   areaGroups.forEach((group) => {
-    const areaRequirement = group.rows.reduce(
-      (sum, entry) => sum + entry.requirement,
-      0,
-    );
-    const areaManpower = group.rows.reduce(
-      (sum, entry) => sum + entry.totalManpower,
-      0,
-    );
-    group.rows.forEach((entry, index) => {
-      const row = document.createElement("tr");
-      if (index === 0) appendCell(row, group.area, true, group.rows.length);
-      appendCell(row, entry.shift);
-      if (index === 0) {
-        appendCell(row, areaRequirement, false, group.rows.length);
-        appendCell(row, areaManpower, false, group.rows.length);
-      }
-      appendCell(row, entry.requirement);
-      appendCell(row, entry.actual);
-      appendCell(row, entry.reliever);
-      appendCell(row, formatPercent(entry.actual, entry.requirement));
-      appendCell(row, entry.coordinatorRequirement
-        ? formatPercent(
-          entry.coordinatorActual,
-          entry.coordinatorRequirement,
-        )
-        : "—");
-      appendCell(row, entry.crossTrainee);
-      appendCell(row, entry.vacancy);
-      appendCell(row, entry.absent);
-      els.mfrDailyBody.appendChild(row);
-    });
+    const areaTotal = {
+      requirement: sumField(group.rows, "requirement"),
+      totalManpower: sumField(group.rows, "totalManpower"),
+      actual: sumField(group.rows, "actual"),
+      absent: sumField(group.rows, "absent"),
+      vacancy: sumField(group.rows, "vacancy"),
+      reliever: sumField(group.rows, "reliever"),
+      crossTrainee: sumField(group.rows, "crossTrainee"),
+      coordinatorRequirement: sumField(group.rows, "coordinatorRequirement"),
+      coordinatorActual: sumField(group.rows, "coordinatorActual"),
+    };
+    const am = group.rows.find((entry) => entry.shift === "AM") ||
+      emptyShift("AM");
+    const pm = group.rows.find((entry) => entry.shift === "PM") ||
+      emptyShift("PM");
+    const row = document.createElement("tr");
+    appendCell(row, group.area, true);
+    appendCell(row, am.requirement);
+    appendCell(row, am.actual);
+    appendCell(row, pm.requirement);
+    appendCell(row, pm.actual);
+    appendCell(row, areaTotal.requirement);
+    appendCell(row, areaTotal.totalManpower);
+    appendCell(row, areaTotal.actual);
+    appendCell(row, areaTotal.reliever);
+    appendCell(row, formatPercent(areaTotal.actual, areaTotal.requirement));
+    appendCell(row, areaTotal.coordinatorRequirement
+      ? formatPercent(
+        areaTotal.coordinatorActual,
+        areaTotal.coordinatorRequirement,
+      )
+      : "—");
+    appendCell(row, areaTotal.crossTrainee);
+    appendCell(row, areaTotal.vacancy);
+    appendCell(row, areaTotal.absent);
+    els.mfrDailyBody.appendChild(row);
   });
 
   const totalRow = document.createElement("tr");
   totalRow.className = "mfr-total-row";
   appendCell(totalRow, "TOTAL", true);
-  appendCell(totalRow, "");
+  const amTotal = totalByShift.get("AM") || emptyShift("AM");
+  const pmTotal = totalByShift.get("PM") || emptyShift("PM");
+  appendCell(totalRow, amTotal.requirement);
+  appendCell(totalRow, amTotal.actual);
+  appendCell(totalRow, pmTotal.requirement);
+  appendCell(totalRow, pmTotal.actual);
   appendCell(totalRow, total.requirement);
   appendCell(totalRow, total.totalManpower);
-  appendCell(totalRow, total.requirement);
   appendCell(totalRow, total.actual);
   appendCell(totalRow, total.reliever);
   appendCell(totalRow, formatPercent(total.actual, total.requirement));
