@@ -996,6 +996,8 @@ const state = {
   manningSummarySaveCount: 0,
   manningSummaryLoadToken: 0,
   mfrAttendanceSheets: [],
+  mfrTardinessByDate: new Map(),
+  mfrTardinessSourceCount: 0,
   mfrAvailableDates: [],
   mfrLoadToken: 0,
   mfrLoading: false,
@@ -9987,16 +9989,116 @@ function getMfrAttendanceRequests() {
   return requests;
 }
 
+function getMfrTardinessRequests() {
+  const requests = [];
+  const seen = new Set();
+  state.sources.forEach((source) => {
+    if (dashboardKey(source.category) !== "dashboard 2") return;
+    (source.allowedSheets || []).forEach((sheetName) => {
+      const key = `${source.spreadsheetId}\u0000${sheetName}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      requests.push({ source, sheetName });
+    });
+  });
+  return requests;
+}
+
+function parseMfrTardinessSheet(sheetName, payload) {
+  const values = Array.isArray(payload?.values) ? payload.values : [];
+  const rawValues = Array.isArray(payload?.rawValues)
+    ? payload.rawValues
+    : values;
+  const headerRowNumber = detectHeaderRow(values);
+  if (!headerRowNumber) {
+    throw new Error(`Could not find a header row in "${sheetName}".`);
+  }
+
+  const headers = values[headerRowNumber - 1] || [];
+  const dateIndexes = headers.flatMap((header, index) =>
+    normalizeHeader(header) === "date" ? [index] : []
+  );
+  const lateMinutesIndexes = headers.flatMap((header, index) =>
+    normalizeHeader(header) === "lateperminute" ? [index] : []
+  );
+  const dateIndex = dateIndexes[0] ?? -1;
+  const lateMinutesIndex = lateMinutesIndexes[0] ?? -1;
+  const empCodeIndex = headers.findIndex((header) =>
+    ["empcode", "employeecode", "empid"].includes(normalizeHeader(header))
+  );
+  const fullNameIndex = headers.findIndex((header) =>
+    ["fullname", "employeename", "name"].includes(normalizeHeader(header))
+  );
+  if (dateIndexes.length !== 1 || lateMinutesIndexes.length !== 1) {
+    const invalidColumns = [
+      dateIndexes.length !== 1 ? "DATE" : "",
+      lateMinutesIndexes.length !== 1 ? "LATE PER MINUTE" : "",
+    ].filter(Boolean);
+    throw new Error(
+      `"${sheetName}" has missing or duplicate required column(s): ${invalidColumns.join(", ")}.`,
+    );
+  }
+
+  const dailyTotals = new Map();
+  for (let rowIndex = headerRowNumber; rowIndex < values.length; rowIndex += 1) {
+    const row = values[rowIndex] || [];
+    const rawRow = rawValues[rowIndex] || [];
+    const lateMinutesValue = String(row[lateMinutesIndex] ?? "").trim();
+    const hasEmployee = [empCodeIndex, fullNameIndex].some((index) =>
+      index >= 0 && String(row[index] ?? "").trim()
+    );
+    if (!hasEmployee && !lateMinutesValue) continue;
+
+    const date = parseDashboardDate(
+      row[dateIndex],
+      rawRow[dateIndex] ?? row[dateIndex],
+    );
+    if (!date) {
+      throw new Error(
+        `"${sheetName}" row ${rowIndex + 1} has a tardiness record but no valid DATE.`,
+      );
+    }
+    let lateMinutes = 0;
+    if (lateMinutesValue) {
+      const normalizedMinutes = lateMinutesValue.replace(/,/g, "");
+      const directMinutes = Number(normalizedMinutes);
+      const matchedMinutes = normalizedMinutes.match(/-?\d+(?:\.\d+)?/);
+      lateMinutes = Number.isFinite(directMinutes)
+        ? directMinutes
+        : matchedMinutes
+          ? Number(matchedMinutes[0])
+          : NaN;
+      if (!Number.isFinite(lateMinutes) || lateMinutes < 0) {
+        throw new Error(
+          `"${sheetName}" row ${rowIndex + 1} has an invalid LATE PER MINUTE value.`,
+        );
+      }
+    }
+    const isoDate = mfrDateToIso(date);
+    const totals = dailyTotals.get(isoDate) || {
+      manpowerLate: 0,
+      minutesLate: 0,
+    };
+    totals.manpowerLate += 1;
+    totals.minutesLate += lateMinutes;
+    dailyTotals.set(isoDate, totals);
+  }
+  return dailyTotals;
+}
+
 async function loadMfrAttendanceData() {
   const loadToken = ++state.mfrLoadToken;
-  const requests = getMfrAttendanceRequests();
+  const attendanceRequests = getMfrAttendanceRequests();
+  const tardinessRequests = getMfrTardinessRequests();
   state.mfrLoading = true;
   state.mfrAttendanceSheets = [];
+  state.mfrTardinessByDate = new Map();
+  state.mfrTardinessSourceCount = 0;
   state.mfrAvailableDates = [];
   updateMfrWeeklyHeadcount();
-  setMfrNotice(requests.length
-    ? "Loading assigned Attendance tabs..."
-    : "No assigned Attendance tabs were found.");
+  setMfrNotice(attendanceRequests.length || tardinessRequests.length
+    ? "Loading assigned Attendance and Tardiness tabs..."
+    : "No assigned Attendance or Tardiness tabs were found.");
   els.mfrMonthFilter.replaceChildren(new Option("LOADING MONTHS...", ""));
   els.mfrDayFilter.replaceChildren(new Option("SELECT A MONTH FIRST", ""));
   els.mfrMonthFilter.disabled = true;
@@ -10004,16 +10106,12 @@ async function loadMfrAttendanceData() {
   els.mfrRefreshButton.disabled = true;
   renderMfrReport();
 
-  if (!requests.length) {
-    state.mfrLoading = false;
-    els.mfrRefreshButton.disabled = false;
-    return;
-  }
-
   const loadedSheets = [];
+  const tardinessByDate = new Map();
+  let loadedTardinessSheets = 0;
   const loadErrors = [];
   try {
-    for (const { source, sheetName } of requests) {
+    for (const { source, sheetName } of attendanceRequests) {
       if (loadToken !== state.mfrLoadToken) return;
       try {
         const payload = await api("values", {
@@ -10027,7 +10125,7 @@ async function loadMfrAttendanceData() {
           ? error.message
           : String(error);
         loadErrors.push({
-          sourceName: source.spreadsheetName || source.spreadsheetId,
+          sourceName: `${source.spreadsheetName || source.spreadsheetId} (ATTENDANCE)`,
           sheetName,
           message: (errorMessage || "No error message returned.").slice(0, 500),
         });
@@ -10037,24 +10135,67 @@ async function loadMfrAttendanceData() {
         );
       }
     }
+    for (const { source, sheetName } of tardinessRequests) {
+      if (loadToken !== state.mfrLoadToken) return;
+      try {
+        const payload = await api("values", {
+          category: source.category,
+          spreadsheetId: source.spreadsheetId,
+          sheetName,
+        });
+        const dailyTotals = parseMfrTardinessSheet(sheetName, payload);
+        dailyTotals.forEach((dayTotals, date) => {
+          const totals = tardinessByDate.get(date) || {
+            manpowerLate: 0,
+            minutesLate: 0,
+          };
+          totals.manpowerLate += dayTotals.manpowerLate;
+          totals.minutesLate += dayTotals.minutesLate;
+          tardinessByDate.set(date, totals);
+        });
+        loadedTardinessSheets += 1;
+      } catch (error) {
+        const errorMessage = error instanceof Error
+          ? error.message
+          : String(error);
+        loadErrors.push({
+          sourceName: `${source.spreadsheetName || source.spreadsheetId} (TARDINESS)`,
+          sheetName,
+          message: (errorMessage || "No error message returned.").slice(0, 500),
+        });
+        console.error(
+          `MFR Tardiness tab "${sheetName}" in "${source.spreadsheetName || source.spreadsheetId}" failed to load:`,
+          error,
+        );
+      }
+    }
     if (loadToken !== state.mfrLoadToken) return;
 
     state.mfrAttendanceSheets = loadedSheets;
+    state.mfrTardinessByDate = tardinessByDate;
+    state.mfrTardinessSourceCount = loadedTardinessSheets;
     updateMfrWeeklyHeadcount();
     state.mfrAvailableDates = [...new Set(
       loadedSheets.flatMap((sheet) => sheet.dates),
     )].sort();
+    const loadSummary = [
+      `${loadedSheets.length} Attendance tab(s) loaded.`,
+      tardinessRequests.length
+        ? `${loadedTardinessSheets} Tardiness tab(s) loaded.`
+        : "No Tardiness Monitoring tabs are assigned; tardiness metrics are unavailable.",
+    ];
+    if (loadErrors.length) {
+      loadSummary.push(
+        `${loadErrors.length} tab(s) failed to load. Expand failed tab details below.`,
+      );
+    }
     if (state.mfrAvailableDates.length) {
       populateMfrMonthOptions();
-      setMfrNotice(loadErrors.length
-        ? `${loadedSheets.length} Attendance tab(s) loaded. ${loadErrors.length} tab(s) failed to load. Expand failed tab details below.`
-        : `${loadedSheets.length} Attendance tab(s) loaded.`, loadErrors);
+      setMfrNotice(loadSummary.join(" "), loadErrors);
     } else {
       populateMfrMonthOptions();
-      setMfrNotice(loadErrors.length
-        ? `No Attendance dates were found. ${loadErrors.length} tab(s) failed to load. Expand failed tab details below.`
-        : "No date columns were found in the assigned Attendance tabs.",
-      loadErrors);
+      loadSummary.unshift("No Attendance dates were found.");
+      setMfrNotice(loadSummary.join(" "), loadErrors);
     }
     renderMfrReport();
   } catch (error) {
@@ -10107,7 +10248,7 @@ function setMfrReportSlide(index) {
 
 async function loadMfrWeeklyDashboard(forceRefresh = false) {
   const loadToken = ++state.mfrWeeklyLoadToken;
-  els.mfrWeeklyNotice.textContent = "LOADING ATTENDANCE DATA...";
+  els.mfrWeeklyNotice.textContent = "LOADING ATTENDANCE AND TARDINESS DATA...";
   els.mfrWeeklyMonthFilter.replaceChildren(
     new Option("LOADING MONTHS...", ""),
   );
@@ -10138,8 +10279,7 @@ async function loadMfrWeeklyDashboard(forceRefresh = false) {
       els.mfrWeeklyNotice.textContent = els.mfrNotice.textContent ||
         "NO ATTENDANCE DATES FOUND.";
     } else {
-      els.mfrWeeklyNotice.textContent =
-        `${els.mfrNotice.textContent} TARDINESS METRICS ARE PREVIEW-ONLY.`;
+      els.mfrWeeklyNotice.textContent = els.mfrNotice.textContent;
     }
     renderMfrWeeklyReport();
     renderMfrMonthlyReport();
@@ -10288,6 +10428,9 @@ function getMfrAttendanceDayTotals(date) {
     });
   });
   totals.present = totals.regularPost + totals.reliever;
+  const tardinessTotals = state.mfrTardinessByDate.get(date);
+  totals.manpowerLate = tardinessTotals?.manpowerLate || 0;
+  totals.minutesLate = tardinessTotals?.minutesLate || 0;
   return totals;
 }
 
@@ -10367,6 +10510,8 @@ function renderMfrWeeklyReport() {
     total.crossTrainee += day.crossTrainee;
     total.absent += day.absent;
     total.present += day.present;
+    total.manpowerLate += day.manpowerLate;
+    total.minutesLate += day.minutesLate;
     return total;
   }, {
     required: 0,
@@ -10375,6 +10520,8 @@ function renderMfrWeeklyReport() {
     crossTrainee: 0,
     absent: 0,
     present: 0,
+    manpowerLate: 0,
+    minutesLate: 0,
   });
   const percentage = (numerator, denominator) =>
     denominator ? `${(numerator / denominator * 100).toFixed(2)}%` : "—";
@@ -10414,9 +10561,35 @@ function renderMfrWeeklyReport() {
       total: percentage(weekTotal.present, weekTotal.required),
       average: "",
     },
-    { key: "manpowerLate", label: "TOTAL MANPOWER LATE", target: "", total: "—" },
-    { key: "minutesLate", label: "TOTAL MINUTES OF LATE", target: "", total: "—" },
-    { key: "tardinessAverage", label: "TARDINESS AVERAGE", target: "1.5%", total: "—" },
+    {
+      key: "manpowerLate",
+      label: "TOTAL MANPOWER LATE",
+      target: "",
+      dailyValue: (day) => state.mfrTardinessSourceCount
+        ? day.manpowerLate
+        : "—",
+      total: state.mfrTardinessSourceCount ? weekTotal.manpowerLate : "—",
+    },
+    {
+      key: "minutesLate",
+      label: "TOTAL MINUTES OF LATE",
+      target: "",
+      dailyValue: (day) => state.mfrTardinessSourceCount
+        ? day.minutesLate
+        : "—",
+      total: state.mfrTardinessSourceCount ? weekTotal.minutesLate : "—",
+    },
+    {
+      key: "tardinessAverage",
+      label: "TARDINESS AVERAGE",
+      target: "1.5%",
+      dailyValue: (day) => state.mfrTardinessSourceCount
+        ? percentage(day.manpowerLate, day.regularPost)
+        : "—",
+      total: state.mfrTardinessSourceCount
+        ? percentage(weekTotal.manpowerLate, weekTotal.present)
+        : "—",
+    },
     {
       key: "absent",
       label: "TOTAL # OF ABSENCE",
@@ -10474,6 +10647,8 @@ function getMfrMonthWeekdayTotals(month) {
     crossTrainee: 0,
     absent: 0,
     present: 0,
+    manpowerLate: 0,
+    minutesLate: 0,
   });
   const metricKeys = [
     "required",
@@ -10482,6 +10657,8 @@ function getMfrMonthWeekdayTotals(month) {
     "crossTrainee",
     "absent",
     "present",
+    "manpowerLate",
+    "minutesLate",
   ];
   const weekdays = Array.from({ length: 7 }, createTotals);
   state.mfrAvailableDates
@@ -10598,19 +10775,30 @@ function renderMfrMonthlyReport() {
       key: "manpowerLate",
       label: "TOTAL MANPOWER LATE",
       target: "",
-      total: "—",
+      total: state.mfrTardinessSourceCount ? total.manpowerLate : "—",
+      dailyValue: (day) => state.mfrTardinessSourceCount
+        ? day.manpowerLate
+        : "—",
     },
     {
       key: "minutesLate",
       label: "TOTAL MINUTES OF LATE",
       target: "",
-      total: "—",
+      total: state.mfrTardinessSourceCount ? total.minutesLate : "—",
+      dailyValue: (day) => state.mfrTardinessSourceCount
+        ? day.minutesLate
+        : "—",
     },
     {
       key: "tardinessAverage",
       label: "TARDINESS AVERAGE",
       target: "1.5%",
-      total: "—",
+      total: state.mfrTardinessSourceCount
+        ? percentage(total.manpowerLate, total.present)
+        : "—",
+      dailyValue: (day) => state.mfrTardinessSourceCount
+        ? percentage(day.manpowerLate, day.regularPost)
+        : "—",
     },
     {
       key: "absent",
@@ -10675,7 +10863,7 @@ function setMfrNotice(message, errors = []) {
     els.mfrLoadErrorsList.appendChild(item);
   });
   els.mfrLoadErrorsSummary.textContent =
-    `FAILED ATTENDANCE TABS (${errors.length})`;
+    `FAILED MFR SOURCE TABS (${errors.length})`;
   els.mfrLoadErrorsPanel.classList.toggle("hidden", !errors.length);
 }
 
