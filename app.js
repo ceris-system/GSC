@@ -12,8 +12,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v259",
-  "./styles.css?v=pwa-v123",
+  "./app.js?v=pwa-v261",
+  "./styles.css?v=pwa-v124",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -983,6 +983,9 @@ const state = {
   isAttendanceSummaryLoading: false,
   tardinessEditRowIndex: null,
   savingTardinessRow: false,
+  idrDetailsRowIndex: null,
+  idrEditRowIndex: null,
+  savingIdrRow: false,
   savingTardinessEntry: false,
   tardinessEmployeeLookupTimer: null,
   tardinessEmployeeLookupRequest: 0,
@@ -1272,6 +1275,7 @@ const els = {
   detailsTitle: document.querySelector("#detailsTitle"),
   detailsSubtitle: document.querySelector("#detailsSubtitle"),
   detailsFields: document.querySelector("#detailsFields"),
+  editIdrStatusRemarksButton: document.querySelector("#editIdrStatusRemarksButton"),
   detailsEditActions: document.querySelector("#detailsEditActions"),
   cancelDetailsEditButton: document.querySelector("#cancelDetailsEditButton"),
   saveDetailsEditButton: document.querySelector("#saveDetailsEditButton"),
@@ -1337,7 +1341,14 @@ els.tardinessEntryDialog.addEventListener("cancel", (event) => {
 });
 els.detailsDrawer.addEventListener("close", () => {
   state.tardinessEditRowIndex = null;
-  if (!state.savingTardinessRow) applyPendingAppUpdate();
+  state.idrDetailsRowIndex = null;
+  state.idrEditRowIndex = null;
+  if (!state.savingTardinessRow && !state.savingIdrRow) {
+    applyPendingAppUpdate();
+  }
+});
+els.detailsDrawer.addEventListener("cancel", (event) => {
+  if (state.savingTardinessRow || state.savingIdrRow) event.preventDefault();
 });
 els.noticeDialog.addEventListener("close", applyPendingAppUpdate);
 els.dropdownOptionsDialog.addEventListener("close", () => {
@@ -1563,7 +1574,10 @@ els.reportsSilYearSelect.addEventListener("change", renderTable);
 els.silPrintButton.addEventListener("click", () => printSilReport());
 els.silExcelButton.addEventListener("click", downloadSilExcel);
 els.silPdfButton.addEventListener("click", () => printSilReport());
-els.idrSummaryAreaFilter.addEventListener("change", renderIdrDashboardSummaries);
+els.idrSummaryAreaFilter.addEventListener("change", () => {
+  renderIdrDashboardSummaries();
+  renderIdrSummary(filteredRows());
+});
 els.idrSummaryFilterColumn.addEventListener("change", () => {
   els.idrSummaryFilterValue.value = "__ALL__";
   renderIdrSummary(filteredRows());
@@ -1617,7 +1631,16 @@ document.querySelector("#closeRowDialogButton").addEventListener("click", () => 
 document.querySelector("#closeRowEditDialogButton").addEventListener("click", () => els.rowDialog.close());
 els.closeDetailsDrawerButton.addEventListener("click", () => els.detailsDrawer.close());
 els.cancelDetailsEditButton.addEventListener("click", () => els.detailsDrawer.close());
-els.saveDetailsEditButton.addEventListener("click", saveTardinessRow);
+els.editIdrStatusRemarksButton.addEventListener("click", () =>
+  openIdrStatusRemarksEditDrawer()
+);
+els.saveDetailsEditButton.addEventListener("click", () => {
+  if (Number.isInteger(state.idrEditRowIndex)) {
+    saveIdrStatusRemarks();
+  } else {
+    saveTardinessRow();
+  }
+});
 els.changePasswordButton.addEventListener("click", openChangePasswordDialog);
 els.changePasswordForm.addEventListener("submit", changeOwnPassword);
 els.closeChangePasswordButton.addEventListener("click", () =>
@@ -5849,6 +5872,7 @@ function getIdrSummaryFilterKey(value) {
 }
 
 function renderIdrSummary(rows) {
+  const summaryRows = getIdrSummaryRowsForArea(rows);
   const columns = IDR_SUMMARY_COLUMNS.map((column) => ({
     ...column,
     index: column.derived
@@ -5882,7 +5906,7 @@ function renderIdrSummary(rows) {
   const previousFilterValue = els.idrSummaryFilterValue.value;
   const filterValues = new Map();
   if (filterColumn) {
-    rows.forEach((sourceRow) => {
+    summaryRows.forEach((sourceRow) => {
       const value = getIdrSummaryDisplayValue(
         sourceRow,
         filterColumn,
@@ -5913,7 +5937,7 @@ function renderIdrSummary(rows) {
   }
   const selectedFilterValue = els.idrSummaryFilterValue.value;
   const visibleRows = filterColumn && selectedFilterValue !== "__ALL__"
-    ? rows.filter((sourceRow) =>
+    ? summaryRows.filter((sourceRow) =>
       getIdrSummaryFilterKey(
         getIdrSummaryDisplayValue(
           sourceRow,
@@ -5922,7 +5946,7 @@ function renderIdrSummary(rows) {
         ),
       ) === selectedFilterValue
     )
-    : rows;
+    : summaryRows;
   const missingHeaders = columns
     .filter((column) => !column.derived && column.index < 0)
     .map((column) => column.label);
@@ -5932,8 +5956,11 @@ function renderIdrSummary(rows) {
       `Could not find these IDR columns: ${missingHeaders.join(", ")}.`,
     );
   }
-  if (!rows.length) notices.push("No IDR entries match the current search.");
-  else if (!visibleRows.length) {
+  if (!rows.length) {
+    notices.push("No IDR entries match the current search.");
+  } else if (!summaryRows.length) {
+    notices.push("No IDR records match the selected area.");
+  } else if (!visibleRows.length) {
     notices.push(
       `No IDR records match the selected ${filterColumn.label} value.`,
     );
@@ -5953,9 +5980,11 @@ function renderIdrSummary(rows) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = columns.length;
-    cell.textContent = rows.length
-      ? "No IDR records match the selected filter."
-      : "No matching IDR records.";
+    cell.textContent = !rows.length
+      ? "No matching IDR records."
+      : !summaryRows.length
+        ? "No IDR records match the selected area."
+        : "No IDR records match the selected filter.";
     row.appendChild(cell);
     els.idrSummaryBody.replaceChildren(row);
     return;
@@ -6000,14 +6029,7 @@ function getIdrAgingValue(rawDate) {
 }
 
 function renderIdrDashboardSummaries() {
-  const areaIndex = getIdrSummaryColumnIndex([
-    "AREA",
-    "AREA ASSIGNMENT",
-    "AREA ASSIGNMENT/SECTION",
-    "SECTION",
-    "SECTION-BLDG",
-    "SECTION/BLDG",
-  ]);
+  const areaIndex = getIdrSummaryAreaColumnIndex();
   const caseIndex = getIdrSummaryColumnIndex(["INFRACTIONS"]);
   const remarksIndex = getIdrSummaryColumnIndex(["REMARKS"]);
   const missingHeaders = [
@@ -6108,6 +6130,28 @@ function renderIdrDashboardSummaries() {
     els.idrAreaSummaryBody,
     [...areaGroups.values()],
     "No IDR area records.",
+  );
+}
+
+function getIdrSummaryAreaColumnIndex() {
+  return getIdrSummaryColumnIndex([
+    "AREA",
+    "AREA ASSIGNMENT",
+    "AREA ASSIGNMENT/SECTION",
+    "SECTION",
+    "SECTION-BLDG",
+    "SECTION/BLDG",
+  ]);
+}
+
+function getIdrSummaryRowsForArea(rows) {
+  const selectedArea = els.idrSummaryAreaFilter.value;
+  if (!selectedArea || selectedArea === "__ALL_AREAS__") return rows;
+  const areaIndex = getIdrSummaryAreaColumnIndex();
+  if (areaIndex < 0) return [];
+  return rows.filter((sourceRow) =>
+    getIdrSummaryGroup(sourceRow[areaIndex], "UNSPECIFIED").key ===
+      selectedArea
   );
 }
 
@@ -11232,9 +11276,12 @@ function openDetailsDrawer(rowIndex) {
   if (!row) return;
 
   state.tardinessEditRowIndex = null;
+  state.idrEditRowIndex = null;
+  state.idrDetailsRowIndex = isIdr ? rowIndex : null;
   els.detailsEditActions.classList.add("hidden");
   els.cancelDetailsEditButton.classList.add("hidden");
   els.saveDetailsEditButton.classList.add("hidden");
+  els.editIdrStatusRemarksButton.classList.toggle("hidden", !isIdr);
   const masterlistColumns = isMasterlistDashboard() ? getMasterlistColumns() : [];
   const tardinessColumns = isTardinessSummary
     ? getTardinessSummaryColumns()
@@ -11309,6 +11356,7 @@ function openDetailsDrawer(rowIndex) {
     if (hiddenColumns.has(normalizedHeader) || /^no\d*$/.test(normalizedHeader) || String(header).trim() === "%") return;
     const item = document.createElement("div");
     item.className = "detail-item";
+    item.dataset.detailField = normalizedHeader;
     const label = document.createElement("dt");
     label.textContent = formatDetailLabel(header || `Column ${index + 1}`);
     const value = document.createElement("dd");
@@ -11329,6 +11377,164 @@ function openDetailsDrawer(rowIndex) {
     els.detailsFields.appendChild(emptyMessage);
   }
   els.detailsDrawer.showModal();
+}
+
+function getIdrFieldColumnIndex(fieldName) {
+  const field = IDR_ENTRY_FIELDS.find(({ field: name }) => name === fieldName);
+  if (!field) return -1;
+  const matches = state.headers.flatMap((header, index) =>
+    field.aliases.some((alias) =>
+      normalizeHeader(alias) === normalizeHeader(header)
+    )
+      ? [index]
+      : []
+  );
+  return matches.length === 1 ? matches[0] : -1;
+}
+
+function openIdrStatusRemarksEditDrawer() {
+  if (!isIdrSheet()) return;
+  const rowIndex = state.idrDetailsRowIndex;
+  const row = Number.isInteger(rowIndex) ? state.rows[rowIndex] : null;
+  const rowNumber = Number.isInteger(rowIndex)
+    ? state.rowNumbers[rowIndex]
+    : null;
+  const emplocIndex = getIdrFieldColumnIndex("emploc");
+  const fields = ["status", "remarks"].map((field) => ({
+    field,
+    index: getIdrFieldColumnIndex(field),
+    item: els.detailsFields.querySelector(
+      `[data-detail-field="${field}"]`,
+    ),
+  }));
+  if (
+    !row ||
+    !Number.isInteger(rowNumber) ||
+    emplocIndex < 0 ||
+    fields.some(({ index, item }) => index < 0 || !item?.querySelector("dd"))
+  ) {
+    toast("Cannot edit this IDR record. Refresh and verify that EMPLOC, STATUS, and REMARKS columns are present.");
+    return;
+  }
+  const emploc = String(row[emplocIndex] ?? "").trim();
+  if (!emploc) {
+    toast("This IDR record has no EMPLOC. Refresh the table and try again.");
+    return;
+  }
+
+  state.idrEditRowIndex = rowIndex;
+  document.querySelector("#detailsSectionTitle").textContent =
+    "Edit incident status and remarks";
+  fields.forEach(({ field, index, item }) => {
+    const originalValue = String(row[index] ?? "").trim().toUpperCase();
+    const values = [...(IDR_DROPDOWN_OPTIONS[field] || [])];
+    if (
+      originalValue &&
+      !values.some((value) => value.toUpperCase() === originalValue)
+    ) {
+      values.unshift(originalValue);
+    }
+    const select = document.createElement("select");
+    select.className = "detail-edit-input";
+    select.dataset.idrEditField = field;
+    select.dataset.originalValue = originalValue;
+    select.setAttribute("aria-label", field === "status" ? "Status" : "Remarks");
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = `SELECT ${field.toUpperCase()}`;
+    select.appendChild(placeholder);
+    values.forEach((value) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = value;
+      select.appendChild(option);
+    });
+    select.value = originalValue;
+    item.querySelector("dd").replaceChildren(select);
+  });
+  els.editIdrStatusRemarksButton.classList.add("hidden");
+  els.detailsEditActions.classList.remove("hidden");
+  els.cancelDetailsEditButton.classList.remove("hidden");
+  els.saveDetailsEditButton.classList.remove("hidden");
+  els.saveDetailsEditButton.disabled = false;
+  els.saveDetailsEditButton.textContent = "Save changes";
+  fields[0].item.querySelector("select")?.focus();
+}
+
+async function saveIdrStatusRemarks() {
+  if (state.savingIdrRow) return;
+  const rowIndex = state.idrEditRowIndex;
+  const row = Number.isInteger(rowIndex) ? state.rows[rowIndex] : null;
+  const rowNumber = Number.isInteger(rowIndex)
+    ? state.rowNumbers[rowIndex]
+    : null;
+  const emplocIndex = getIdrFieldColumnIndex("emploc");
+  const emploc = row && emplocIndex >= 0
+    ? String(row[emplocIndex] ?? "").trim()
+    : "";
+  if (!row || !Number.isInteger(rowNumber) || !emploc) {
+    toast("The selected IDR record is no longer available. Refresh and try again.");
+    return;
+  }
+
+  const changes = Array.from(
+    els.detailsFields.querySelectorAll("[data-idr-edit-field]"),
+  ).flatMap((control) => {
+    const value = control.value.trim().toUpperCase();
+    return value !== control.dataset.originalValue
+      ? [{ field: control.dataset.idrEditField, value }]
+      : [];
+  });
+  if (!changes.length) {
+    els.detailsDrawer.close();
+    toast("No changes to save.");
+    return;
+  }
+
+  const spreadsheetId = state.spreadsheetId;
+  const sheetName = state.sheetName;
+  const dataLoadId = state.dataLoadId;
+  state.savingIdrRow = true;
+  els.saveDetailsEditButton.disabled = true;
+  els.saveDetailsEditButton.textContent = "Saving...";
+  els.cancelDetailsEditButton.disabled = true;
+  els.closeDetailsDrawerButton.disabled = true;
+  try {
+    const result = await api("idrRowUpdate", {
+      sheetName,
+      rowNumber,
+      emploc,
+      changes,
+    });
+    if (result?.unchanged) {
+      els.detailsDrawer.close();
+      toast("No changes to save.");
+      return;
+    }
+    if (
+      state.spreadsheetId !== spreadsheetId ||
+      state.sheetName !== sheetName ||
+      state.dataLoadId !== dataLoadId
+    ) {
+      els.detailsDrawer.close();
+      toast("IDR status and remarks saved.");
+      return;
+    }
+    const refreshed = await loadSheetData(dataLoadId);
+    els.detailsDrawer.close();
+    toast(refreshed
+      ? "IDR status and remarks updated."
+      : "IDR status and remarks saved, but the table could not refresh. Use Refresh to reload it.");
+  } catch (error) {
+    toast(error.message || "Could not update the IDR status and remarks.");
+  } finally {
+    state.savingIdrRow = false;
+    els.saveDetailsEditButton.disabled = false;
+    els.saveDetailsEditButton.textContent = "Save changes";
+    els.cancelDetailsEditButton.disabled = false;
+    els.closeDetailsDrawerButton.disabled = false;
+    applyPendingAppUpdate();
+  }
 }
 
 function getTardinessLateRange(label) {

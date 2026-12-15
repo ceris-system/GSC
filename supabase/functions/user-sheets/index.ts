@@ -326,6 +326,11 @@ const idrEntryColumnAliases: Record<string, string[]> = {
 const idrEntryFields = new Set(
   Object.keys(idrEntryColumnAliases),
 );
+const idrEditableFields = new Set(["status", "remarks"]);
+const idrEditableValues: Record<string, Set<string>> = {
+  status: new Set(["OPEN", "CLOSED"]),
+  remarks: new Set(["SERVED/CLOSED", "ON GOING", "PENDING", "RESIGNED"]),
+};
 const absentEntryFields = new Set([
   "week",
   "date",
@@ -2178,6 +2183,7 @@ Deno.serve(async (request: Request) => {
         "tardinessRowAppend",
         "absentRowAppend",
         "idrRowAppend",
+        "idrRowUpdate",
         "momCellUpdate",
         "momAppend",
         "momAdvance",
@@ -2298,12 +2304,12 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
-      action === "idrRowAppend" &&
+      ["idrRowAppend", "idrRowUpdate"].includes(action) &&
       normalizeHeader(assignment.category) !== "dashboard5"
     ) {
       throw new HttpError(
         403,
-        "IDR entries can only be added in the INCIDENT DEVIATION REPORT dashboard.",
+        "IDR entries can only be added or updated in the INCIDENT DEVIATION REPORT dashboard.",
       );
     }
     if (
@@ -4357,6 +4363,89 @@ Deno.serve(async (request: Request) => {
         },
       );
       return jsonResponse({ updated: true, rowNumber, lateRange });
+    }
+
+    if (action === "idrRowUpdate") {
+      if (normalizeHeader(sheetName) !== "idr") {
+        throw new HttpError(
+          403,
+          "IDR records can only be updated in the IDR sheet.",
+        );
+      }
+      const rowNumber = body.rowNumber;
+      if (
+        typeof rowNumber !== "number" || !Number.isInteger(rowNumber) ||
+        rowNumber < 1
+      ) {
+        throw new HttpError(400, "Choose a valid IDR data row.");
+      }
+      const emploc = typeof body.emploc === "string"
+        ? body.emploc.trim().toUpperCase()
+        : "";
+      if (!emploc || emploc.length > 100) {
+        throw new HttpError(400, "Enter a valid EMPLOC for this IDR record.");
+      }
+      const changes = parseChanges(body.changes, idrEditableFields);
+      changes.forEach(({ field, value }) => {
+        if (value && !idrEditableValues[field]?.has(value)) {
+          throw new HttpError(400, `Choose a valid ${field.toUpperCase()} value.`);
+        }
+      });
+      const valuesResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+          sheetRange(sheetName, "A1:ZZ10000")
+        }`,
+      );
+      const values = Array.isArray(valuesResult.values)
+        ? valuesResult.values as unknown[][]
+        : [];
+      const idrTable = findIdrHeader(values);
+      if (
+        rowNumber <= idrTable.headerRowNumber ||
+        rowNumber > values.length
+      ) {
+        throw new HttpError(400, "Choose a valid IDR data row.");
+      }
+      const targetRow = values[rowNumber - 1] || [];
+      const currentEmploc = String(
+        targetRow[idrTable.columnIndexes.emploc] ?? "",
+      ).trim().toUpperCase();
+      if (currentEmploc !== emploc) {
+        throw new HttpError(
+          409,
+          "This IDR row no longer matches the selected EMPLOC. Refresh and try again.",
+        );
+      }
+      if (!changes.length) return jsonResponse({ unchanged: true });
+
+      const requests = changes.map(({ field, value }) => {
+        const columnIndex = idrTable.columnIndexes[field];
+        return {
+          updateCells: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: rowNumber - 1,
+              endRowIndex: rowNumber,
+              startColumnIndex: columnIndex,
+              endColumnIndex: columnIndex + 1,
+            },
+            rows: [{
+              values: [value
+                ? { userEnteredValue: { stringValue: value } }
+                : {}],
+            }],
+            fields: "userEnteredValue",
+          },
+        };
+      });
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests }),
+        },
+      );
+      return jsonResponse({ updated: true, rowNumber });
     }
 
     if (action === "idrRowAppend") {
