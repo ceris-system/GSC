@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v124" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v133" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -140,15 +140,19 @@
       </section>
 
       <section class="stats-grid">
-        <article class="stat-card">
+        <article id="totalCountCard" class="stat-card">
           <span id="totalCountLabel">Total apps</span>
           <strong id="totalCount">0</strong>
         </article>
-        <article class="stat-card">
+        <article id="visibleCountCard" class="stat-card">
           <span id="visibleCountLabel">Visible rows</span>
           <strong id="visibleCount">0</strong>
         </article>
-        <article class="stat-card">
+        <article id="dashboardHeadcountCard" class="stat-card dashboard-headcount-card">
+          <span>TOTAL HEADCOUNT</span>
+          <strong id="dashboardHeadcount">0</strong>
+        </article>
+        <article id="lastUpdatedCard" class="stat-card">
           <span>Last updated</span>
           <strong id="lastUpdated">—</strong>
         </article>
@@ -183,6 +187,10 @@
         <div class="sil-report-total">
           <span>Total Amount</span>
           <strong id="silTotalAmount">0.00</strong>
+        </div>
+        <div class="sil-report-total sil-report-headcount">
+          <span>Total HC</span>
+          <strong id="silReportHeadcount">0</strong>
         </div>
         <div class="sil-report-actions">
           <button id="silPrintButton" class="secondary-button compact" type="button">Print</button>
@@ -385,6 +393,10 @@
                 <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-12.8A7.5 7.5 0 0 1 10.5 18zm0-13a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm5.5 10.6 5.7 5.7-1.4 1.4-5.7-5.7 1.4-1.4z" /></svg>
                 <input id="searchInput" type="search" placeholder="Search apps..." disabled />
               </div>
+              <div id="attendanceToolbarHeadcount" class="dashboard-headcount-inline hidden" aria-live="polite">
+                <span>TOTAL HC</span>
+                <strong id="attendanceToolbarHeadcountValue">0</strong>
+              </div>
               <button id="attendanceSummaryButton" class="primary-button compact attendance-summary-button hidden" type="button" aria-haspopup="dialog">
                 SUMMARY
               </button>
@@ -425,6 +437,10 @@
               <div class="mom-summary-stat mom-summary-accomplishment">
                 <span>Accomplishment</span>
                 <strong id="momSummaryAccomplishment">0%</strong>
+              </div>
+              <div class="mom-summary-stat mom-summary-headcount">
+                <span>Total HC</span>
+                <strong id="momSummaryHeadcount">0</strong>
               </div>
             </div>
             <button id="summaryReportButton" class="primary-button compact summary-report-open-button hidden" type="button" aria-haspopup="dialog">
@@ -666,6 +682,10 @@
                 <option value="__ALL__">SELECT A HEADER FIRST</option>
               </select>
             </label>
+            <div class="idr-summary-headcount" aria-live="polite">
+              <span>TOTAL HC</span>
+              <strong id="idrSummaryHeadcount">0</strong>
+            </div>
           </div>
           <div class="summary-report-table-scroll">
             <table class="summary-report-table">
@@ -682,26 +702,41 @@
         </header>
         <section class="summary-report-panel" aria-label="Attendance status counts">
           <div class="attendance-summary-date-filter">
-            <label for="attendanceSummaryDate">DATE
-              <input id="attendanceSummaryDate" type="date" />
+            <label for="attendanceSummaryFromDate">FROM
+              <input id="attendanceSummaryFromDate" type="date" />
+            </label>
+            <label for="attendanceSummaryToDate">TO
+              <input id="attendanceSummaryToDate" type="date" />
             </label>
           </div>
           <p id="attendanceSummaryNotice" class="summary-report-notice" role="status" aria-live="polite" hidden></p>
-          <div class="summary-report-table-scroll">
-            <table class="summary-report-table">
-              <thead><tr><th scope="col">STATUS</th><th scope="col">TOTAL HC</th></tr></thead>
-              <tbody id="attendanceSummaryBody"></tbody>
-              <tfoot>
-                <tr class="summary-report-grand-total">
-                  <th scope="row">TOTAL OF LISTED DAILY STATUSES</th>
-                  <td id="attendanceSummaryTotal">0</td>
-                </tr>
-                <tr class="summary-report-grand-total">
-                  <th scope="row">PRESENT COUNT DIFFERENCE (0 = BALANCED)</th>
-                  <td id="attendanceSummaryDifference">—</td>
-                </tr>
-              </tfoot>
-            </table>
+          <div class="attendance-summary-layout">
+            <div class="attendance-summary-table-panel">
+              <div class="summary-report-table-scroll">
+                <table class="summary-report-table">
+                  <thead><tr><th scope="col">STATUS</th><th scope="col">TOTAL HC</th></tr></thead>
+                  <tbody id="attendanceSummaryBody"></tbody>
+                  <tfoot>
+                    <tr class="summary-report-grand-total">
+                      <th scope="row">TOTAL OF LISTED DAILY STATUSES</th>
+                      <td id="attendanceSummaryTotal">0</td>
+                    </tr>
+                    <tr class="summary-report-grand-total">
+                      <th scope="row">PRESENT COUNT DIFFERENCE (0 = BALANCED)</th>
+                      <td id="attendanceSummaryDifference">—</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+            <section class="attendance-summary-chart-panel" aria-labelledby="attendanceSummaryChartTitle">
+              <h3 id="attendanceSummaryChartTitle">ATTENDANCE STATUS BREAKDOWN</h3>
+              <p class="attendance-summary-chart-subtitle">3D pie | totals across the selected date range</p>
+              <div class="attendance-summary-chart-scroll">
+                <svg id="attendanceSummaryChart" role="img" aria-label="Three-dimensional daily attendance status chart"></svg>
+              </div>
+              <ul id="attendanceSummaryChartLegend" class="attendance-summary-chart-legend"></ul>
+            </section>
           </div>
         </section>
       </dialog>
@@ -982,6 +1017,12 @@
           </div>
         </header>
         <p id="mfrWeeklyNotice" class="mfr-notice" role="status" aria-live="polite">LOADING ATTENDANCE DATA...</p>
+        <section class="mfr-overview-grid mfr-weekly-overview-grid" aria-label="MFR weekly headcount">
+          <article class="mfr-overview-card">
+            <span>TOTAL HEADCOUNT</span>
+            <strong id="mfrWeeklyHeadcount">0</strong>
+          </article>
+        </section>
         <nav class="mfr-report-carousel-controls" aria-label="MFR report navigation">
           <button id="mfrReportPreviousButton" class="mfr-report-carousel-arrow" type="button" aria-label="Show weekly report" disabled>
             <span aria-hidden="true">&larr;</span>
@@ -1189,6 +1230,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v262"></script>
+    <script src="app.js?v=pwa-v273"></script>
   </body>
 </html>

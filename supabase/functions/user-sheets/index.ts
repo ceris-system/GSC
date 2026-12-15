@@ -62,6 +62,12 @@ const attendanceCrossTrainingLegacyFields = [
   { field: "remarks", label: "REMARKS", offset: 2 },
 ];
 const attendanceRelieverFields = [
+  { field: "shift", label: "SHIFT", offset: 0 },
+  { field: "astat", label: "A.STAT", offset: 1 },
+  { field: "areaofreliever", label: "AREA OF RELIEVER", offset: 2 },
+  { field: "nameofreliever", label: "NAME OF RELIEVER", offset: 3 },
+];
+const attendanceRelieverLegacyFields = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofreliever", label: "AREA OF RELIEVER", offset: 1 },
   { field: "nameofreliever", label: "NAME OF RELIEVER", offset: 2 },
@@ -3831,11 +3837,14 @@ Deno.serve(async (request: Request) => {
       const attendanceFields = isAttendanceRelieverSheet
         ? attendanceRelieverFields
         : attendanceCrossTrainingFields;
-      const attendanceFieldLayouts = isAttendanceCrossTrainingSheet
-        ? [attendanceFields, attendanceCrossTrainingLegacyFields]
+      const attendanceLegacyFields = isAttendanceRelieverSheet
+        ? attendanceRelieverLegacyFields
+        : attendanceCrossTrainingLegacyFields;
+      const attendanceFieldLayouts = isGroupedAttendanceSheet
+        ? [attendanceFields, attendanceLegacyFields]
         : [attendanceFields];
       const attendanceDateColumnStartIndex =
-        isAttendanceCrossTrainingSheet ? 22 : 23;
+        isGroupedAttendanceSheet ? 22 : 23;
       const sheetColumnCount = sheet.gridProperties?.columnCount;
       const attendanceColumnMaxIndex = isGroupedAttendanceSheet &&
           typeof sheetColumnCount === "number"

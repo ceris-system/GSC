@@ -12,8 +12,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v261",
-  "./styles.css?v=pwa-v124",
+  "./app.js?v=pwa-v273",
+  "./styles.css?v=pwa-v133",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -366,7 +366,7 @@ const REPORT_DATE_COLUMN_END_INDEX = 377;
 const MEMBER_REPORT_SEPARATED_SHEET_NAME = "SEPARATED*";
 const ATTENDANCE_MAX_COLUMN_INDEX = 701;
 const ATTENDANCE_DATE_COLUMN_START_INDEX = 23;
-const ATTENDANCE_CROSS_TRAINING_DATE_COLUMN_START_INDEX = 22;
+const ATTENDANCE_GROUPED_DATE_COLUMN_START_INDEX = 22;
 const ATTENDANCE_MASTERLIST_COLUMNS = [
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"] },
   { label: "FULL NAME", aliases: ["FULL NAME", "EMPLOYEE NAME", "NAME"] },
@@ -386,6 +386,12 @@ const ATTENDANCE_CROSS_TRAINING_LEGACY_FIELDS = [
   { field: "remarks", label: "REMARKS", offset: 2 },
 ];
 const ATTENDANCE_RELIEVER_FIELDS = [
+  { field: "shift", label: "SHIFT", offset: 0 },
+  { field: "astat", label: "A.STAT", offset: 1 },
+  { field: "areaofreliever", label: "AREA OF RELIEVER", offset: 2 },
+  { field: "nameofreliever", label: "NAME OF RELIEVER", offset: 3 },
+];
+const ATTENDANCE_RELIEVER_LEGACY_FIELDS = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofreliever", label: "AREA OF RELIEVER", offset: 1 },
   { field: "nameofreliever", label: "NAME OF RELIEVER", offset: 2 },
@@ -988,6 +994,7 @@ const state = {
   deletingRow: false,
   isRefreshing: false,
   isAttendanceSummaryLoading: false,
+  attendanceSummaryRangeInitialized: false,
   tardinessEditRowIndex: null,
   savingTardinessRow: false,
   idrDetailsRowIndex: null,
@@ -1057,6 +1064,7 @@ const els = {
   mfrRefreshButton: document.querySelector("#mfrRefreshButton"),
   mfrNotice: document.querySelector("#mfrNotice"),
   mfrActiveHeadcount: document.querySelector("#mfrActiveHeadcount"),
+  mfrWeeklyHeadcount: document.querySelector("#mfrWeeklyHeadcount"),
   mfrOverallRequirement: document.querySelector("#mfrOverallRequirement"),
   mfrOverallActual: document.querySelector("#mfrOverallActual"),
   mfrOverallAverage: document.querySelector("#mfrOverallAverage"),
@@ -1126,6 +1134,7 @@ const els = {
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
   idrSummaryHead: document.querySelector("#idrSummaryHead"),
   idrSummaryBody: document.querySelector("#idrSummaryBody"),
+  idrSummaryHeadcount: document.querySelector("#idrSummaryHeadcount"),
   idrSummaryNotice: document.querySelector("#idrSummaryNotice"),
   idrSummaryFilterColumn: document.querySelector("#idrSummaryFilterColumn"),
   idrSummaryFilterValue: document.querySelector("#idrSummaryFilterValue"),
@@ -1165,12 +1174,15 @@ const els = {
   searchInput: document.querySelector("#searchInput"),
   attendanceSummaryButton: document.querySelector("#attendanceSummaryButton"),
   attendanceSummaryDialog: document.querySelector("#attendanceSummaryDialog"),
-  attendanceSummaryDate: document.querySelector("#attendanceSummaryDate"),
+  attendanceSummaryFromDate: document.querySelector("#attendanceSummaryFromDate"),
+  attendanceSummaryToDate: document.querySelector("#attendanceSummaryToDate"),
   closeAttendanceSummaryButton: document.querySelector("#closeAttendanceSummaryButton"),
   attendanceSummaryNotice: document.querySelector("#attendanceSummaryNotice"),
   attendanceSummaryBody: document.querySelector("#attendanceSummaryBody"),
   attendanceSummaryTotal: document.querySelector("#attendanceSummaryTotal"),
   attendanceSummaryDifference: document.querySelector("#attendanceSummaryDifference"),
+  attendanceSummaryChart: document.querySelector("#attendanceSummaryChart"),
+  attendanceSummaryChartLegend: document.querySelector("#attendanceSummaryChartLegend"),
   tableAddButton: document.querySelector("#tableAddButton"),
   mikaUploadButton: document.querySelector("#mikaUploadButton"),
   momCurrentMeetingSection: document.querySelector("#momCurrentMeetingSection"),
@@ -1209,6 +1221,11 @@ const els = {
   visibleCount: document.querySelector("#visibleCount"),
   totalCountLabel: document.querySelector("#totalCountLabel"),
   visibleCountLabel: document.querySelector("#visibleCountLabel"),
+  totalCountCard: document.querySelector("#totalCountCard"),
+  visibleCountCard: document.querySelector("#visibleCountCard"),
+  dashboardHeadcount: document.querySelector("#dashboardHeadcount"),
+  dashboardHeadcountCard: document.querySelector("#dashboardHeadcountCard"),
+  lastUpdatedCard: document.querySelector("#lastUpdatedCard"),
   lastUpdated: document.querySelector("#lastUpdated"),
   statsGrid: document.querySelector(".stats-grid"),
   statsGridAnchor: document.querySelector("#statsGridAnchor"),
@@ -1252,12 +1269,15 @@ const els = {
   silMonthSelect: document.querySelector("#silMonthSelect"),
   silYearSelect: document.querySelector("#silYearSelect"),
   silTotalAmount: document.querySelector("#silTotalAmount"),
+  silReportHeadcount: document.querySelector("#silReportHeadcount"),
   reportsSilChartPanel: document.querySelector("#reportsSilChartPanel"),
   reportsSilMonthSelect: document.querySelector("#reportsSilMonthSelect"),
   reportsSilYearSelect: document.querySelector("#reportsSilYearSelect"),
   reportsSilChartNotice: document.querySelector("#reportsSilChartNotice"),
   reportsSilChart: document.querySelector("#reportsSilChart"),
   tableSearchWrap: document.querySelector("#tableSearchWrap"),
+  attendanceToolbarHeadcount: document.querySelector("#attendanceToolbarHeadcount"),
+  attendanceToolbarHeadcountValue: document.querySelector("#attendanceToolbarHeadcountValue"),
   momSummaryStats: document.querySelector("#momSummaryStats"),
   momSummaryTotal: document.querySelector("#momSummaryTotal"),
   momSummaryPending: document.querySelector("#momSummaryPending"),
@@ -1266,6 +1286,7 @@ const els = {
   momSummaryOngoingPercent: document.querySelector("#momSummaryOngoingPercent"),
   momSummaryDone: document.querySelector("#momSummaryDone"),
   momSummaryAccomplishment: document.querySelector("#momSummaryAccomplishment"),
+  momSummaryHeadcount: document.querySelector("#momSummaryHeadcount"),
   summaryReportButton: document.querySelector("#summaryReportButton"),
   summaryReportDialog: document.querySelector("#summaryReportDialog"),
   closeSummaryReportButton: document.querySelector("#closeSummaryReportButton"),
@@ -1434,15 +1455,19 @@ els.closeSummaryReportButton.addEventListener("click", () =>
 );
 els.attendanceSummaryButton.addEventListener("click", () => {
   if (!isAttendanceDashboard() || state.isAttendanceSummaryLoading) return;
+  initializeAttendanceSummaryDateRange();
   els.attendanceSummaryDialog.showModal();
   loadAttendanceSummary();
 });
 els.closeAttendanceSummaryButton.addEventListener("click", () =>
   els.attendanceSummaryDialog.close()
 );
-els.attendanceSummaryDate.addEventListener("change", () => {
+[
+  els.attendanceSummaryFromDate,
+  els.attendanceSummaryToDate,
+].forEach((input) => input.addEventListener("change", () => {
   if (els.attendanceSummaryDialog.open) loadAttendanceSummary();
-});
+}));
 els.mfrMonthFilter.addEventListener("change", () => {
   updateMfrDayOptions();
   renderMfrReport();
@@ -2850,6 +2875,45 @@ function detectHeaderRow(values) {
   return bestRowNumber;
 }
 
+function countDashboardHeadcount(rows, headers = state.headers) {
+  const normalizedHeaders = headers.map(normalizeHeader);
+  const employeeCodeIndex = normalizedHeaders.findIndex((header) =>
+    ["empcode", "employeecode", "employeeid", "employeeidno", "empid"]
+      .includes(header)
+  );
+  const employeeNameIndex = normalizedHeaders.findIndex((header) =>
+    [
+      "fullname",
+      "employeename",
+      "employeesname",
+      "staffname",
+      "personnelname",
+      "responsible",
+      "personincharge",
+      "assignedto",
+      "name",
+    ].includes(header)
+  );
+  if (employeeCodeIndex < 0 && employeeNameIndex < 0) return null;
+
+  const employees = new Set();
+  rows.forEach((row) => {
+    const employeeCode = employeeCodeIndex >= 0
+      ? String(row[employeeCodeIndex] ?? "").trim().toUpperCase()
+      : "";
+    const employeeName = employeeNameIndex >= 0
+      ? String(row[employeeNameIndex] ?? "").trim().toUpperCase()
+      : "";
+    const key = employeeCode
+      ? `CODE:${employeeCode}`
+      : employeeName
+        ? `NAME:${employeeName}`
+        : "";
+    if (key) employees.add(key);
+  });
+  return employees.size;
+}
+
 function updateDashboardStats(visibleRows = filteredRows()) {
   const isSilReport = isSilMasterlistSheet();
   const isReportsSil = isReportsSilSheet();
@@ -2861,6 +2925,10 @@ function updateDashboardStats(visibleRows = filteredRows()) {
     dashboardKey(state.activeDashboard) === "reports";
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
   const isTardinessDashboard = isTardinessSummaryDashboard();
+  const hasDashboardHeadcount = isDataDashboard(state.activeDashboard);
+  const showHeadcountOnly = isSilReport || isAttendance || isMomDashboard ||
+    isTardinessDashboard;
+  const hasInlineHeadcount = showHeadcountOnly;
   els.tableToolbar.classList.toggle(
     "tardiness-table-toolbar",
     isTardinessDashboard,
@@ -2879,8 +2947,27 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   if (isMomDashboard) updateMomSummary(visibleRows);
   els.statsGrid.classList.toggle(
     "hidden",
-    isSilReport || isReportsDashboard || isAttendance || isMomDashboard ||
-      isTardinessDashboard,
+    isReportsDashboard || !hasDashboardHeadcount || hasInlineHeadcount,
+  );
+  els.statsGrid.classList.toggle("headcount-only", showHeadcountOnly);
+  els.dashboardHeadcountCard.classList.toggle(
+    "hidden",
+    !hasDashboardHeadcount || hasInlineHeadcount,
+  );
+  els.totalCountCard.classList.toggle("hidden", showHeadcountOnly);
+  els.visibleCountCard.classList.toggle("hidden", showHeadcountOnly);
+  els.lastUpdatedCard.classList.toggle("hidden", showHeadcountOnly);
+  const headcount = countDashboardHeadcount(visibleRows);
+  const headcountValue = headcount === null
+    ? "—"
+    : String(headcount);
+  els.dashboardHeadcount.textContent = headcountValue;
+  els.silReportHeadcount.textContent = headcountValue;
+  els.attendanceToolbarHeadcountValue.textContent = headcountValue;
+  els.momSummaryHeadcount.textContent = headcountValue;
+  els.attendanceToolbarHeadcount.classList.toggle(
+    "hidden",
+    !isAttendance && !isTardinessDashboard,
   );
   els.tableCard.classList.toggle("attendance-table", isAttendance);
   els.tableCard.classList.toggle("mom-table", isMomDashboard);
@@ -5959,6 +6046,10 @@ function renderIdrSummary(rows) {
       ) === selectedFilterValue
     )
     : summaryRows;
+  const headcount = countDashboardHeadcount(visibleRows);
+  els.idrSummaryHeadcount.textContent = headcount === null
+    ? "—"
+    : String(headcount);
   const missingHeaders = columns
     .filter((column) => !column.derived && column.index < 0)
     .map((column) => column.label);
@@ -9213,7 +9304,7 @@ function getTardinessColumnIndex(aliases) {
 
 function getAttendanceMasterlistColumns() {
   const mappedColumns = getMappedColumns(ATTENDANCE_MASTERLIST_COLUMNS);
-  const baseColumns = isAttendanceCrossTrainingSheet()
+  const baseColumns = isAttendanceGroupedDateSheet()
     ? mappedColumns.filter((column) => column.label !== "SHIFT")
     : mappedColumns;
   return [...baseColumns, ...getAttendanceVisibleDateColumns()];
@@ -9238,18 +9329,17 @@ function getAttendanceDateFields() {
 }
 
 function getAttendanceDateColumnStartIndex() {
-  return isAttendanceCrossTrainingSheet()
-    ? ATTENDANCE_CROSS_TRAINING_DATE_COLUMN_START_INDEX
+  return isAttendanceGroupedDateSheet()
+    ? ATTENDANCE_GROUPED_DATE_COLUMN_START_INDEX
     : ATTENDANCE_DATE_COLUMN_START_INDEX;
 }
 
 function getAttendanceDateFieldLayouts() {
-  return isAttendanceCrossTrainingSheet()
-    ? [
-      ATTENDANCE_CROSS_TRAINING_FIELDS,
-      ATTENDANCE_CROSS_TRAINING_LEGACY_FIELDS,
-    ]
-    : [getAttendanceDateFields()];
+  if (!isAttendanceGroupedDateSheet()) return [getAttendanceDateFields()];
+  const legacyFields = normalizeHeader(state.sheetName) === "attendancereliever"
+    ? ATTENDANCE_RELIEVER_LEGACY_FIELDS
+    : ATTENDANCE_CROSS_TRAINING_LEGACY_FIELDS;
+  return [getAttendanceDateFields(), legacyFields];
 }
 
 function getAttendanceDateFieldsForGroup(index, subheaderRow) {
@@ -9611,6 +9701,7 @@ async function loadMfrAttendanceData() {
   state.mfrLoading = true;
   state.mfrAttendanceSheets = [];
   state.mfrAvailableDates = [];
+  updateMfrWeeklyHeadcount();
   setMfrNotice(requests.length
     ? "Loading assigned Attendance tabs..."
     : "No assigned Attendance tabs were found.");
@@ -9647,6 +9738,7 @@ async function loadMfrAttendanceData() {
     if (loadToken !== state.mfrLoadToken) return;
 
     state.mfrAttendanceSheets = loadedSheets;
+    updateMfrWeeklyHeadcount();
     state.mfrAvailableDates = [...new Set(
       loadedSheets.flatMap((sheet) => sheet.dates),
     )].sort();
@@ -9674,6 +9766,23 @@ async function loadMfrAttendanceData() {
       els.mfrRefreshButton.disabled = false;
     }
   }
+}
+
+function updateMfrWeeklyHeadcount() {
+  const employees = new Set();
+  state.mfrAttendanceSheets.forEach((sheet) => {
+    sheet.rows.forEach((employee) => {
+      const code = String(employee.empCode ?? "").trim().toUpperCase();
+      const name = String(employee.name ?? "").trim().toUpperCase();
+      const key = code
+        ? `CODE:${code}`
+        : name
+          ? `NAME:${name}`
+          : "";
+      if (key) employees.add(key);
+    });
+  });
+  els.mfrWeeklyHeadcount.textContent = String(employees.size);
 }
 
 function setMfrReportSlide(index) {
@@ -10618,6 +10727,32 @@ function renderAttendanceSummaryCounts(counts, canReconcile = false) {
   );
 }
 
+function getAttendanceSummaryDateColumns(shiftIndex) {
+  if (!isAttendanceGroupedDateSheet()) {
+    return getAttendanceDateColumns().map((column) => ({
+      ...column,
+      shiftIndex,
+    }));
+  }
+  return getAttendanceDateGroups()
+    .map((group) => {
+      const statusColumn = group.columns.find((column) =>
+        column.field === "astat"
+      );
+      if (!statusColumn) return null;
+      const dateShiftColumn = group.columns.find((column) =>
+        column.field === "shift"
+      );
+      return {
+        date: group.date,
+        index: statusColumn.index,
+        shiftIndex: dateShiftColumn?.index ?? shiftIndex,
+      };
+    })
+    .filter((column) => column !== null)
+    .sort((first, second) => first.date - second.date);
+}
+
 function countAttendanceSummaryRows(
   rows,
   dateColumns,
@@ -10629,7 +10764,7 @@ function countAttendanceSummaryRows(
   const counts = new Map(ATTENDANCE_SUMMARY_ROWS.map(({ label }) => [label, 0]));
   const matchingDateColumns = dateColumns.filter(({ date }) =>
     (!fromDate || date >= fromDate) && (!toDate || date <= toDate)
-  );
+  ).sort((first, second) => first.date - second.date);
   const recognizedStatuses = new Set(
     REPORT_STATUS_LEGEND.map(({ code }) =>
       code.replace(/\s+/g, " ").trim().toUpperCase()
@@ -10641,19 +10776,23 @@ function countAttendanceSummaryRows(
     ),
   );
 
-  rows.forEach((row) => {
-    const shift = shiftIndex >= 0
-      ? String(row[shiftIndex] ?? "").trim().toUpperCase()
-      : "";
-    const hasEmployee = employeeIndexes.some((index) =>
-      String(row[index] ?? "").trim()
+  const dailyCounts = matchingDateColumns.map((dateColumn) => {
+    const dateCounts = new Map(
+      ATTENDANCE_SUMMARY_ROWS.map(({ label }) => [label, 0]),
     );
-    if (counts.has(shift) && hasEmployee) {
-      counts.set(shift, counts.get(shift) + 1);
-    }
-    if (!hasEmployee) return;
-    matchingDateColumns.forEach(({ index }) => {
-      const rawStatus = String(row[index] ?? "")
+    rows.forEach((row) => {
+      const hasEmployee = employeeIndexes.some((index) =>
+        String(row[index] ?? "").trim()
+      );
+      if (!hasEmployee) return;
+      const rowShiftIndex = dateColumn.shiftIndex ?? shiftIndex;
+      const shift = rowShiftIndex >= 0
+        ? String(row[rowShiftIndex] ?? "").trim().toUpperCase()
+        : "";
+      if (dateCounts.has(shift)) {
+        dateCounts.set(shift, dateCounts.get(shift) + 1);
+      }
+      const rawStatus = String(row[dateColumn.index] ?? "")
         .trim()
         .replace(/\s+/g, " ")
         .toUpperCase();
@@ -10661,11 +10800,214 @@ function countAttendanceSummaryRows(
       if (!recognizedStatuses.has(status)) return;
       const dailyTotal = dailyTotalsByStatus.get(status);
       if (dailyTotal) {
-        counts.set(dailyTotal, counts.get(dailyTotal) + 1);
+        dateCounts.set(dailyTotal, dateCounts.get(dailyTotal) + 1);
       }
     });
+    dateCounts.forEach((count, label) => {
+      counts.set(label, counts.get(label) + count);
+    });
+    return { date: dateColumn.date, counts: dateCounts };
   });
-  return { counts, matchingDateColumnCount: matchingDateColumns.length };
+  return {
+    counts,
+    matchingDateColumnCount: matchingDateColumns.length,
+    dailyCounts,
+  };
+}
+
+function renderAttendanceSummaryChart(dailyCounts) {
+  const chart = els.attendanceSummaryChart;
+  const legend = els.attendanceSummaryChartLegend;
+  chart.replaceChildren();
+  legend.replaceChildren();
+  const statusRows = ATTENDANCE_SUMMARY_ROWS.filter(({ status }) => status);
+  const colors = [
+    "#2563eb",
+    "#dc2626",
+    "#d97706",
+    "#7c3aed",
+    "#059669",
+    "#0891b2",
+    "#db2777",
+    "#4f46e5",
+    "#65a30d",
+    "#475569",
+  ];
+  const colorByStatus = new Map(
+    statusRows.map(({ label }, index) => [label, colors[index % colors.length]]),
+  );
+  const totalsByStatus = new Map(statusRows.map(({ label }) => [label, 0]));
+  dailyCounts.forEach(({ counts }) => {
+    statusRows.forEach(({ label }) => {
+      totalsByStatus.set(
+        label,
+        totalsByStatus.get(label) + (counts.get(label) || 0),
+      );
+    });
+  });
+  const slices = statusRows
+    .map(({ label }) => ({ label, value: totalsByStatus.get(label) }))
+    .filter(({ value }) => value > 0);
+  const total = slices.reduce((sum, { value }) => sum + value, 0);
+  const svgNamespace = "http://www.w3.org/2000/svg";
+  const createSvgElement = (name, attributes, text) => {
+    const element = document.createElementNS(svgNamespace, name);
+    Object.entries(attributes).forEach(([key, value]) => {
+      element.setAttribute(key, String(value));
+    });
+    if (text !== undefined) element.textContent = text;
+    return element;
+  };
+  const shadeColor = (color, amount) => {
+    const channels = color.slice(1).match(/.{2}/g) || [];
+    return `#${channels.map((channel) =>
+      Math.max(0, parseInt(channel, 16) - amount)
+        .toString(16)
+        .padStart(2, "0")
+    ).join("")}`;
+  };
+  slices.forEach(({ label, value }) => {
+    const item = document.createElement("li");
+    const swatch = document.createElement("span");
+    swatch.style.backgroundColor = colorByStatus.get(label);
+    const statusLabel = document.createElement("span");
+    statusLabel.className = "attendance-summary-chart-legend-label";
+    statusLabel.textContent = label;
+    const statusCount = document.createElement("strong");
+    statusCount.textContent = String(value);
+    item.append(
+      swatch,
+      statusLabel,
+      statusCount,
+    );
+    legend.appendChild(item);
+  });
+  if (!slices.length) {
+    chart.setAttribute("viewBox", "0 0 520 360");
+    chart.setAttribute("width", "520");
+    chart.setAttribute("height", "360");
+    chart.setAttribute(
+      "aria-label",
+      "No attendance status data for the selected date range",
+    );
+    chart.appendChild(createSvgElement("text", {
+      x: 260,
+      y: 180,
+      "text-anchor": "middle",
+      class: "attendance-summary-chart-empty",
+    }, "NO ATTENDANCE DATA FOR THIS DATE RANGE"));
+    return;
+  }
+
+  const width = 520;
+  const height = 360;
+  const centerX = 260;
+  const centerY = 155;
+  const radiusX = 208;
+  const radiusY = 132;
+  const depth = 34;
+  const pointAt = (angle, verticalOffset = 0) => {
+    const radians = (angle * Math.PI) / 180;
+    return {
+    x: centerX + radiusX * Math.cos(radians),
+    y: centerY + radiusY * Math.sin(radians) + verticalOffset,
+    };
+  };
+  chart.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  chart.setAttribute("width", String(width));
+  chart.setAttribute("height", String(height));
+  chart.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  chart.setAttribute(
+    "aria-label",
+    `Three-dimensional pie chart of attendance statuses, total ${total}`,
+  );
+
+  const arcPath = (startAngle, endAngle, offset = 0) => {
+    const start = pointAt(startAngle, offset);
+    const end = pointAt(endAngle, offset);
+    const largeArc = endAngle - startAngle > 180 ? 1 : 0;
+    return {
+    start,
+    end,
+    largeArc,
+    path: `M ${start.x} ${start.y} A ${radiusX} ${radiusY} 0 ${largeArc} 1 ${end.x} ${end.y}`,
+    };
+  };
+  const segments = [];
+  let angle = -90;
+  slices.forEach((slice) => {
+    const endAngle = angle + (slice.value / total) * 360;
+    segments.push({ ...slice, startAngle: angle, endAngle });
+    angle = endAngle;
+  });
+
+  segments.forEach(({ startAngle, endAngle, label }) => {
+    const frontStart = Math.max(startAngle, 0);
+    const frontEnd = Math.min(endAngle, 180);
+    if (frontEnd <= frontStart) return;
+    const side = arcPath(frontStart, frontEnd, depth);
+    const top = arcPath(frontStart, frontEnd);
+    chart.appendChild(createSvgElement("path", {
+    d: `M ${top.start.x} ${top.start.y} L ${side.start.x} ${side.start.y} ${side.path.slice(side.path.indexOf("A"))} L ${top.end.x} ${top.end.y} Z`,
+    fill: shadeColor(colorByStatus.get(label), 35),
+    stroke: shadeColor(colorByStatus.get(label), 45),
+    }));
+  });
+
+  if (segments.length === 1) {
+    const color = colorByStatus.get(segments[0].label);
+    chart.appendChild(createSvgElement("path", {
+    d: `M ${centerX - radiusX} ${centerY} A ${radiusX} ${radiusY} 0 1 0 ${centerX + radiusX} ${centerY} A ${radiusX} ${radiusY} 0 1 0 ${centerX - radiusX} ${centerY} Z`,
+    fill: color,
+    stroke: "#ffffff",
+    "stroke-width": 1.5,
+    }));
+  } else {
+    segments.forEach(({ startAngle, endAngle, label }) => {
+    const start = pointAt(startAngle);
+    const end = pointAt(endAngle);
+    const largeArc = endAngle - startAngle > 180 ? 1 : 0;
+    chart.appendChild(createSvgElement("path", {
+      d: `M ${centerX} ${centerY} L ${start.x} ${start.y} A ${radiusX} ${radiusY} 0 ${largeArc} 1 ${end.x} ${end.y} Z`,
+      fill: colorByStatus.get(label),
+      stroke: "#ffffff",
+      "stroke-width": 1.5,
+    }));
+    });
+  }
+
+  segments.forEach(({ label, value, startAngle, endAngle }) => {
+    const percentage = Math.round((value / total) * 100);
+    if (percentage < 8) return;
+    const middleAngle = (startAngle + endAngle) / 2;
+    const radians = (middleAngle * Math.PI) / 180;
+    const labelPoint = {
+      x: centerX + radiusX * 0.62 * Math.cos(radians),
+      y: centerY + radiusY * 0.62 * Math.sin(radians),
+    };
+    chart.appendChild(createSvgElement("text", {
+    x: labelPoint.x,
+    y: labelPoint.y,
+    "text-anchor": "middle",
+    "dominant-baseline": "middle",
+    class: "attendance-summary-pie-label",
+    }, `${percentage}%`));
+  });
+}
+
+function initializeAttendanceSummaryDateRange() {
+  if (state.attendanceSummaryRangeInitialized) return;
+  state.attendanceSummaryRangeInitialized = true;
+  if (
+    els.attendanceSummaryFromDate.value ||
+    els.attendanceSummaryToDate.value
+  ) {
+    return;
+  }
+  els.attendanceSummaryFromDate.value = els.attendanceFromDate.value;
+  els.attendanceSummaryToDate.value = els.attendanceToDate.value;
+  syncFormattedDatePicker(els.attendanceSummaryFromDate);
+  syncFormattedDatePicker(els.attendanceSummaryToDate);
 }
 
 function loadAttendanceSummary() {
@@ -10673,29 +11015,24 @@ function loadAttendanceSummary() {
   els.attendanceSummaryButton.disabled = true;
   els.attendanceSummaryNotice.textContent = "";
   els.attendanceSummaryNotice.hidden = true;
+  renderAttendanceSummaryChart([]);
   renderAttendanceSummaryCounts(
     new Map(ATTENDANCE_SUMMARY_ROWS.map(({ label }) => [label, 0])),
   );
 
   try {
-    const selectedDate = parseDashboardDate(
-      els.attendanceSummaryDate.value,
-      els.attendanceSummaryDate.value,
+    const fromDate = parseDashboardDate(
+      els.attendanceSummaryFromDate.value,
+      els.attendanceSummaryFromDate.value,
     );
-    const fromDate = selectedDate || parseDashboardDate(
-      els.attendanceFromDate.value,
-      els.attendanceFromDate.value,
-    );
-    const toDate = selectedDate || parseDashboardDate(
-      els.attendanceToDate.value,
-      els.attendanceToDate.value,
+    const toDate = parseDashboardDate(
+      els.attendanceSummaryToDate.value,
+      els.attendanceSummaryToDate.value,
     );
     let rangeLabel = "all available dates";
-    if (selectedDate) {
-      rangeLabel = formatDashboardDate(selectedDate);
-    } else if (fromDate || toDate) {
-      rangeLabel = `${els.attendanceFromDate.value || "earliest"} to ${
-        els.attendanceToDate.value || "latest"
+    if (fromDate || toDate) {
+      rangeLabel = `${fromDate ? formatDashboardDate(fromDate) : "EARLIEST"} TO ${
+        toDate ? formatDashboardDate(toDate) : "LATEST"
       }`;
     }
 
@@ -10720,18 +11057,25 @@ function loadAttendanceSummary() {
       .filter((index, position, indexes) =>
         index >= 0 && indexes.indexOf(index) === position
       );
-    const { counts, matchingDateColumnCount } = countAttendanceSummaryRows(
+    const summaryDateColumns = getAttendanceSummaryDateColumns(shiftIndex);
+    const {
+      counts,
+      matchingDateColumnCount,
+      dailyCounts,
+    } = countAttendanceSummaryRows(
       state.rows,
-      getAttendanceDateColumns(),
+      summaryDateColumns,
       fromDate,
       toDate,
       shiftIndex,
       employeeIndexes,
     );
+    const hasShiftColumn = shiftIndex >= 0 ||
+      summaryDateColumns.some(({ shiftIndex: index }) => index >= 0);
+    renderAttendanceSummaryChart(dailyCounts);
     const canReconcile = Boolean(
-      selectedDate &&
-        matchingDateColumnCount &&
-        shiftIndex >= 0 &&
+      matchingDateColumnCount &&
+        hasShiftColumn &&
         employeeIndexes.length,
     );
     renderAttendanceSummaryCounts(counts, canReconcile);
@@ -10744,13 +11088,9 @@ function loadAttendanceSummary() {
       els.attendanceSummaryNotice.textContent =
         `No attendance date columns found for ${rangeLabel} on ${sourceLabel}.`;
       els.attendanceSummaryNotice.hidden = false;
-    } else if (shiftIndex < 0 || !employeeIndexes.length) {
+    } else if (!hasShiftColumn || !employeeIndexes.length) {
       els.attendanceSummaryNotice.textContent =
         "SHIFT or employee column not found; AM/PM counts are zero.";
-      els.attendanceSummaryNotice.hidden = false;
-    } else if (!selectedDate) {
-      els.attendanceSummaryNotice.textContent =
-        "Select a date above to calculate the present-count difference.";
       els.attendanceSummaryNotice.hidden = false;
     }
   } finally {
