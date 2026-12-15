@@ -56,6 +56,16 @@ const attendanceCrossTrainingFields = [
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 2 },
   { field: "remarks", label: "REMARKS", offset: 3 },
 ];
+const attendanceManningFields = [
+  { field: "shift", label: "SHIFT", offset: 0 },
+  { field: "astat", label: "A.STAT", offset: 1 },
+];
+const attendanceManningShiftOnlyFields = [
+  { field: "shift", label: "SHIFT", offset: 0 },
+];
+const attendanceManningStatusOnlyFields = [
+  { field: "astat", label: "A.STAT", offset: 0 },
+];
 const attendanceCrossTrainingLegacyFields = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
@@ -3869,15 +3879,26 @@ Deno.serve(async (request: Request) => {
         normalizedSheetName === "attendancereliever";
       const isAttendanceCrossTrainingSheet =
         normalizedSheetName === "attendancecrosstraining";
+      const isAttendanceManningSheet = ["manning", "manningsheet"].includes(
+        normalizedSheetName,
+      );
       const isGroupedAttendanceSheet = isAttendanceRelieverSheet ||
-        isAttendanceCrossTrainingSheet;
-      const attendanceFields = isAttendanceRelieverSheet
+        isAttendanceCrossTrainingSheet || isAttendanceManningSheet;
+      const attendanceFields = isAttendanceManningSheet
+        ? attendanceManningFields
+        : isAttendanceRelieverSheet
         ? attendanceRelieverFields
         : attendanceCrossTrainingFields;
       const attendanceLegacyFields = isAttendanceRelieverSheet
         ? attendanceRelieverLegacyFields
         : attendanceCrossTrainingLegacyFields;
-      const attendanceFieldLayouts = isGroupedAttendanceSheet
+      const attendanceFieldLayouts = isAttendanceManningSheet
+        ? [
+          attendanceManningFields,
+          attendanceManningShiftOnlyFields,
+          attendanceManningStatusOnlyFields,
+        ]
+        : isGroupedAttendanceSheet
         ? [attendanceFields, attendanceLegacyFields]
         : [attendanceFields];
       const attendanceDateColumnStartIndex =

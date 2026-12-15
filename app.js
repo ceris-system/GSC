@@ -383,6 +383,16 @@ const ATTENDANCE_CROSS_TRAINING_FIELDS = [
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 2 },
   { field: "remarks", label: "REMARKS", offset: 3 },
 ];
+const ATTENDANCE_MANNING_FIELDS = [
+  { field: "shift", label: "SHIFT", offset: 0 },
+  { field: "astat", label: "A.STAT", offset: 1 },
+];
+const ATTENDANCE_MANNING_SHIFT_ONLY_FIELDS = [
+  { field: "shift", label: "SHIFT", offset: 0 },
+];
+const ATTENDANCE_MANNING_STATUS_ONLY_FIELDS = [
+  { field: "astat", label: "A.STAT", offset: 0 },
+];
 const ATTENDANCE_CROSS_TRAINING_LEGACY_FIELDS = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
@@ -1185,6 +1195,7 @@ const els = {
   attendanceSummaryTotal: document.querySelector("#attendanceSummaryTotal"),
   attendanceSummaryDifference: document.querySelector("#attendanceSummaryDifference"),
   attendanceSummaryChart: document.querySelector("#attendanceSummaryChart"),
+  attendanceSummaryMfr: document.querySelector("#attendanceSummaryMfr"),
   attendanceSummaryChartLegend: document.querySelector("#attendanceSummaryChartLegend"),
   tableAddButton: document.querySelector("#tableAddButton"),
   mikaUploadButton: document.querySelector("#mikaUploadButton"),
@@ -9388,14 +9399,25 @@ function isAttendanceCrossTrainingSheet() {
     normalizeHeader(state.sheetName) === "attendancecrosstraining";
 }
 
+function isAttendanceManningSheet() {
+  return isAttendanceDashboard() &&
+    ["manning", "manningsheet"].includes(normalizeHeader(state.sheetName));
+}
+
 function isAttendanceGroupedDateSheet() {
   return isAttendanceDashboard() &&
-    ["attendancecrosstraining", "attendancereliever"].includes(
+    [
+      "attendancecrosstraining",
+      "attendancereliever",
+      "manning",
+      "manningsheet",
+    ].includes(
       normalizeHeader(state.sheetName),
     );
 }
 
 function getAttendanceDateFields() {
+  if (isAttendanceManningSheet()) return ATTENDANCE_MANNING_FIELDS;
   return normalizeHeader(state.sheetName) === "attendancereliever"
     ? ATTENDANCE_RELIEVER_FIELDS
     : ATTENDANCE_CROSS_TRAINING_FIELDS;
@@ -9409,6 +9431,13 @@ function getAttendanceDateColumnStartIndex() {
 
 function getAttendanceDateFieldLayouts() {
   if (!isAttendanceGroupedDateSheet()) return [getAttendanceDateFields()];
+  if (isAttendanceManningSheet()) {
+    return [
+      ATTENDANCE_MANNING_FIELDS,
+      ATTENDANCE_MANNING_SHIFT_ONLY_FIELDS,
+      ATTENDANCE_MANNING_STATUS_ONLY_FIELDS,
+    ];
+  }
   const legacyFields = normalizeHeader(state.sheetName) === "attendancereliever"
     ? ATTENDANCE_RELIEVER_LEGACY_FIELDS
     : ATTENDANCE_CROSS_TRAINING_LEGACY_FIELDS;
@@ -10978,7 +11007,7 @@ function renderAttendanceSummaryChart(dailyCounts) {
   legend.replaceChildren();
   const statusRows = ATTENDANCE_SUMMARY_ROWS.filter(({ status }) => status);
   const colors = [
-    "#2563eb",
+    "#86efac",
     "#dc2626",
     "#d97706",
     "#7c3aed",
@@ -11005,6 +11034,21 @@ function renderAttendanceSummaryChart(dailyCounts) {
     .map(({ label }) => ({ label, value: totalsByStatus.get(label) }))
     .filter(({ value }) => value > 0);
   const total = slices.reduce((sum, { value }) => sum + value, 0);
+  const rosterTotal = dailyCounts.reduce(
+    (sum, { counts }) =>
+      sum + (counts.get("AM") || 0) + (counts.get("PM") || 0),
+    0,
+  );
+  const mfrCount = [
+    "TOTAL PRESENT",
+    "DAILY TOTAL NON OPS",
+    "DAILY TOTAL RDOD",
+  ].reduce((sum, label) => sum + (totalsByStatus.get(label) || 0), 0);
+  const mfrPercentage = rosterTotal
+    ? `${((mfrCount / rosterTotal) * 100).toFixed(2)}%`
+    : "—";
+  els.attendanceSummaryMfr.textContent =
+    `TOTAL AVERAGE MFR - ${mfrPercentage}`;
   const svgNamespace = "http://www.w3.org/2000/svg";
   const createSvgElement = (name, attributes, text) => {
     const element = document.createElementNS(svgNamespace, name);
