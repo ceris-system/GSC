@@ -51,6 +51,12 @@ const dashboardDateNumberFormat = "mmmm d, yyyy";
 const attendanceMaxColumnIndex = 701;
 const googleSheetsMaxColumnIndex = 18277;
 const attendanceCrossTrainingFields = [
+  { field: "shift", label: "SHIFT", offset: 0 },
+  { field: "astat", label: "A.STAT", offset: 1 },
+  { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 2 },
+  { field: "remarks", label: "REMARKS", offset: 3 },
+];
+const attendanceCrossTrainingLegacyFields = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
   { field: "remarks", label: "REMARKS", offset: 2 },
@@ -3818,11 +3824,18 @@ Deno.serve(async (request: Request) => {
       const normalizedSheetName = normalizeHeader(sheetName);
       const isAttendanceRelieverSheet =
         normalizedSheetName === "attendancereliever";
-      const isGroupedAttendanceSheet = isAttendanceRelieverSheet ||
+      const isAttendanceCrossTrainingSheet =
         normalizedSheetName === "attendancecrosstraining";
+      const isGroupedAttendanceSheet = isAttendanceRelieverSheet ||
+        isAttendanceCrossTrainingSheet;
       const attendanceFields = isAttendanceRelieverSheet
         ? attendanceRelieverFields
         : attendanceCrossTrainingFields;
+      const attendanceFieldLayouts = isAttendanceCrossTrainingSheet
+        ? [attendanceFields, attendanceCrossTrainingLegacyFields]
+        : [attendanceFields];
+      const attendanceDateColumnStartIndex =
+        isAttendanceCrossTrainingSheet ? 22 : 23;
       const sheetColumnCount = sheet.gridProperties?.columnCount;
       const attendanceColumnMaxIndex = isGroupedAttendanceSheet &&
           typeof sheetColumnCount === "number"
@@ -3873,7 +3886,8 @@ Deno.serve(async (request: Request) => {
         : isShiftColumn
         ? "shift"
         : "astat";
-      const fieldConfig = attendanceFields.find(({ field }) =>
+      let attendanceFieldLayout = attendanceFields;
+      let fieldConfig = attendanceFieldLayout.find(({ field }) =>
         field === attendanceField
       );
       const subheaderRow = headerValues[attendanceHeader.rowNumber] || [];
@@ -3881,37 +3895,48 @@ Deno.serve(async (request: Request) => {
         ? masterlistDateSerial(attendanceDate)
         : null;
       if (
-        fieldConfig &&
         isGroupedAttendanceSheet &&
         requestedDateSerial !== null
       ) {
-        for (
-          let dateStartIndex = 23;
-          dateStartIndex <= Math.min(
-            attendanceColumnMaxIndex - 2,
-            headerRow.length - 1,
-            subheaderRow.length - 3,
+        let matchedDateFieldLayout = false;
+        for (const fieldLayout of attendanceFieldLayouts) {
+          const layoutFieldConfig = fieldLayout.find(({ field }) =>
+            field === attendanceField
           );
-          dateStartIndex += 1
-        ) {
-          if (
-            attendanceHeaderDateSerial(headerRow[dateStartIndex]) ===
-              requestedDateSerial &&
-            normalizeHeader(subheaderRow[
-              dateStartIndex + fieldConfig.offset
-            ]) === normalizeHeader(fieldConfig.label)
+          if (!layoutFieldConfig) continue;
+          for (
+            let dateStartIndex = attendanceDateColumnStartIndex;
+            dateStartIndex <= Math.min(
+              attendanceColumnMaxIndex - fieldLayout.length + 1,
+              headerRow.length - 1,
+              subheaderRow.length - fieldLayout.length,
+            );
+            dateStartIndex += 1
           ) {
-            columnIndex = dateStartIndex + fieldConfig.offset;
-            break;
+            if (
+              attendanceHeaderDateSerial(headerRow[dateStartIndex]) ===
+                requestedDateSerial &&
+              normalizeHeader(subheaderRow[
+                dateStartIndex + layoutFieldConfig.offset
+              ]) === normalizeHeader(layoutFieldConfig.label)
+            ) {
+              attendanceFieldLayout = fieldLayout;
+              fieldConfig = layoutFieldConfig;
+              columnIndex = dateStartIndex + layoutFieldConfig.offset;
+              matchedDateFieldLayout = true;
+              break;
+            }
           }
+          if (matchedDateFieldLayout) break;
         }
       }
       const groupStartColumnIndex = fieldConfig
         ? columnIndex - fieldConfig.offset
         : -1;
       const hasDateHeader = groupStartColumnIndex >=
-        (isGroupedAttendanceSheet ? 23 : 5) &&
-        groupStartColumnIndex + 2 <= attendanceColumnMaxIndex &&
+        (isGroupedAttendanceSheet ? attendanceDateColumnStartIndex : 5) &&
+        groupStartColumnIndex + attendanceFieldLayout.length - 1 <=
+          attendanceColumnMaxIndex &&
         hasDateValue(headerRow[groupStartColumnIndex]);
       const hasMatchingSubheader = Boolean(fieldConfig) &&
         normalizeHeader(subheaderRow[columnIndex]) ===
@@ -3919,13 +3944,15 @@ Deno.serve(async (request: Request) => {
       const isStructuredDateColumn = hasDateHeader && hasMatchingSubheader;
       const hasStructuredHeaderTemplate =
         isGroupedAttendanceSheet &&
-        headerRow.some((header, index) =>
-          index >= 23 &&
-          index + 2 <= attendanceColumnMaxIndex &&
-          hasDateValue(header) &&
-          attendanceFields.every(({ label, offset }) =>
-            normalizeHeader(subheaderRow[index + offset]) ===
-              normalizeHeader(label)
+        attendanceFieldLayouts.some((fieldLayout) =>
+          headerRow.some((header, index) =>
+            index >= attendanceDateColumnStartIndex &&
+            index + fieldLayout.length - 1 <= attendanceColumnMaxIndex &&
+            hasDateValue(header) &&
+            fieldLayout.every(({ label, offset }) =>
+              normalizeHeader(subheaderRow[index + offset]) ===
+                normalizeHeader(label)
+            )
           )
         );
       let hasAttendanceSubheaderRow = hasStructuredHeaderTemplate;
@@ -3933,27 +3960,31 @@ Deno.serve(async (request: Request) => {
         !hasAttendanceSubheaderRow &&
         isGroupedAttendanceSheet
       ) {
-        for (
-          let index = 23;
-          index <= Math.min(
-            attendanceColumnMaxIndex - 2,
-            subheaderRow.length - 3,
-          );
-          index += 1
-        ) {
-          if (
-            attendanceFields.every(({ label, offset }) =>
-              normalizeHeader(subheaderRow[index + offset]) ===
-                normalizeHeader(label)
-            )
+        for (const fieldLayout of attendanceFieldLayouts) {
+          for (
+            let index = attendanceDateColumnStartIndex;
+            index <= Math.min(
+              attendanceColumnMaxIndex - fieldLayout.length + 1,
+              subheaderRow.length - fieldLayout.length,
+            );
+            index += 1
           ) {
-            hasAttendanceSubheaderRow = true;
-            break;
+            if (
+              fieldLayout.every(({ label, offset }) =>
+                normalizeHeader(subheaderRow[index + offset]) ===
+                  normalizeHeader(label)
+              )
+            ) {
+              hasAttendanceSubheaderRow = true;
+              break;
+            }
           }
+          if (hasAttendanceSubheaderRow) break;
         }
       }
       const isLegacyDateColumn = attendanceField === "astat" &&
-        columnIndex >= (isGroupedAttendanceSheet ? 23 : 5) &&
+        columnIndex >=
+          (isGroupedAttendanceSheet ? attendanceDateColumnStartIndex : 5) &&
         columnIndex <= attendanceColumnMaxIndex &&
         hasDateValue(headerRow[columnIndex]);
       const isDateColumn = Boolean(fieldConfig) &&
@@ -3962,17 +3993,18 @@ Deno.serve(async (request: Request) => {
         (hasAttendanceSubheaderRow ? 2 : 1);
       const createDateHeader = !isShiftColumn && !isDateColumn &&
         Boolean(fieldConfig) &&
-        groupStartColumnIndex >= 23 &&
-        groupStartColumnIndex + 2 <= attendanceColumnMaxIndex &&
+        groupStartColumnIndex >= attendanceDateColumnStartIndex &&
+        groupStartColumnIndex + attendanceFieldLayout.length - 1 <=
+          attendanceColumnMaxIndex &&
         !hasCellData(headerRow[groupStartColumnIndex]) &&
         Boolean(attendanceDate) &&
         isGroupedAttendanceSheet;
       const insertSubheaderRow = createDateHeader &&
         !hasAttendanceSubheaderRow;
-      if (
-        (attendanceField === "shift") !== isShiftColumn ||
-        (!isShiftColumn && !isDateColumn && !createDateHeader)
-      ) {
+      const isValidShiftColumn = attendanceField === "shift" &&
+        (isShiftColumn || isDateColumn);
+      const isValidDateField = attendanceField !== "shift" && isDateColumn;
+      if (!isValidShiftColumn && !isValidDateField && !createDateHeader) {
         throw new HttpError(
           400,
           "Only SHIFT and the date fields defined on this attendance sheet can be edited.",
@@ -4000,7 +4032,7 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(assignment.category),
         spreadsheetId,
       );
-      const allowedCellValues = isShiftColumn
+      const allowedCellValues = attendanceField === "shift"
         ? getActiveDropdownValues(
           "shift",
           ["AM", "PM"],
@@ -4024,7 +4056,7 @@ Deno.serve(async (request: Request) => {
       ) {
         throw new HttpError(
           400,
-          isShiftColumn
+          attendanceField === "shift"
             ? "Choose AM or PM for SHIFT."
             : attendanceField === "astat"
             ? "Choose a category from the attendance list."
@@ -4062,7 +4094,8 @@ Deno.serve(async (request: Request) => {
             "Could not determine the attendance sheet dimensions.",
           );
         }
-        const groupEndColumnIndex = groupStartColumnIndex + 2;
+        const groupEndColumnIndex = groupStartColumnIndex +
+          attendanceFieldLayout.length - 1;
         if (
           headerRow.slice(groupStartColumnIndex, groupEndColumnIndex + 1)
             .some(hasCellData)
@@ -4072,7 +4105,7 @@ Deno.serve(async (request: Request) => {
             "Cannot create this date group because its header columns already contain data.",
           );
         }
-        const conflictingSubheader = attendanceFields.some(
+        const conflictingSubheader = attendanceFieldLayout.some(
           ({ label, offset }) => {
             const existing = subheaderRow[groupStartColumnIndex + offset];
             return hasCellData(existing) &&
@@ -4185,7 +4218,8 @@ Deno.serve(async (request: Request) => {
             },
           });
         }
-        const groupEndColumnIndex = groupStartColumnIndex + 2;
+        const groupEndColumnIndex = groupStartColumnIndex +
+          attendanceFieldLayout.length - 1;
         if (columnCount < groupEndColumnIndex + 1) {
           requests.push({
             appendDimension: {
@@ -4232,7 +4266,7 @@ Deno.serve(async (request: Request) => {
               endColumnIndex: groupEndColumnIndex + 1,
             },
             rows: [{
-              values: attendanceFields.map(({ label }) => ({
+              values: attendanceFieldLayout.map(({ label }) => ({
                 userEnteredValue: { stringValue: label },
               })),
             }],
