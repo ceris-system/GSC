@@ -12,7 +12,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v273",
+  "./app.js?v=pwa-v276",
   "./styles.css?v=pwa-v133",
   "./login-background.svg",
   "./login.html",
@@ -60,7 +60,7 @@ const MASTERLIST_SUMMARY_COLUMNS = [
   { label: "AREA", aliases: ["AREA", "AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "SECTION"] },
   { label: "POSITION", aliases: ["POSITION"] },
   { label: "DATE HIRED", aliases: ["DATE HIRED", "DATE OF HIRE", "HIRING DATE"] },
-  { label: "EMP STATUS", aliases: ["EMP STATUS", "EMPLOYEE STATUS", "EMPLOYMENT STATUS", "STATUS"] }
+  { label: "EMP STATUS", aliases: ["EMP STATUS", "EMPLOYEE STATUS", "EMPLOYMENT STATUS"] }
 ];
 const MASTERLIST_READ_ONLY_EDIT_FIELDS = [
   "AGING",
@@ -81,7 +81,7 @@ const MASTERLIST_NEW_ENTRY_FIELDS = [
   { label: "DATE OF INTERNAL ORIENTATION", aliases: ["dateofinternalorientation"] },
   { label: "DATE OF PRE-EMPLOYMENT ORIENTATION", aliases: ["dateofpreemploymentorientation"] },
   { label: "DATE HIRED", aliases: ["datehired", "dateofhire", "hiringdate"] },
-  { label: "EMP STATUS", aliases: ["empstatus", "employeestatus", "employmentstatus", "status"] },
+  { label: "EMP STATUS", aliases: ["empstatus", "employeestatus", "employmentstatus"] },
 ];
 const MASTERLIST_EMP_STATUS_OPTIONS = [
   "PROBATIONARY",
@@ -95,6 +95,8 @@ const MASTERLIST_EMP_STATUS_OPTIONS = [
   "MARKETING EVENT",
   "SALES",
 ];
+const MASTERLIST_RECORD_STATUS_OPTIONS = ["ACTIVE", "SEPARATED"];
+const MASTERLIST_RECORD_STATUS_FIELDS = new Set(["status"]);
 const LEAVE_MONITORING_STATUS_OPTIONS = [
   "APPROVED",
   "PENDING",
@@ -141,7 +143,8 @@ const MASTERLIST_EDIT_FIELDS = [
   ["DATE OF INTERNAL ORIENTATION"],
   ["DATE OF PRE-EMPLOYMENT ORIENTATION"],
   ["DATE HIRED", "DATE OF HIRE", "HIRING DATE"],
-  ["EMP STATUS", "EMPLOYEE STATUS", "EMPLOYMENT STATUS", "STATUS"],
+  ["EMP STATUS", "EMPLOYEE STATUS", "EMPLOYMENT STATUS"],
+  ["STATUS"],
   ["DATE OF INTERNAL REFRESHER (1ST) INCLUDE MMC TRAINING (OSH, BCR,GMP, BFS,WM,HM & ALLERGEN)"],
   ["DATE OF INTERNAL REFRESHER (2ND) INCLUDE MMC TRAINING"],
   ["DATE OF MMC REFRESHER (1ST)"],
@@ -7672,8 +7675,9 @@ function renderEmployeeFields(
     const readOnlyFields = new Set(
       MASTERLIST_READ_ONLY_EDIT_FIELDS.map(normalizeHeader),
     );
-    formColumns = formColumns.filter(({ header }) =>
+    formColumns = formColumns.filter(({ header, index }) =>
       editableFields.has(normalizeHeader(header)) ||
+      index === MASTERLIST_STATUS_COLUMN_INDEX ||
       readOnlyFields.has(normalizeHeader(header))
     );
   } else if (isMasterlistInactiveEdit) {
@@ -7750,7 +7754,27 @@ function renderEmployeeFields(
       );
     } else if (
       isMasterlistForm &&
-      ["empstatus", "employeestatus", "employmentstatus", "status"].includes(field)
+      (
+        MASTERLIST_RECORD_STATUS_FIELDS.has(field) ||
+        (isMasterlistEdit && index === MASTERLIST_STATUS_COLUMN_INDEX)
+      )
+    ) {
+      const currentStatus = currentValue.trim().toUpperCase();
+      const selectedStatus = MASTERLIST_RECORD_STATUS_OPTIONS.includes(
+        currentStatus,
+      )
+        ? currentStatus
+        : "";
+      control = createSelectControl(
+        MASTERLIST_RECORD_STATUS_OPTIONS,
+        selectedStatus,
+        "Select status",
+        true,
+      );
+      control.required = isMasterlistEdit;
+    } else if (
+      isMasterlistForm &&
+      ["empstatus", "employeestatus", "employmentstatus"].includes(field)
     ) {
       const currentStatus = currentValue.trim().toUpperCase();
       const statusOptions = getDashboardDropdownOptionValues(
@@ -7853,11 +7877,21 @@ function renderEmployeeFields(
       control instanceof HTMLSelectElement ||
       (control instanceof HTMLInputElement && control.list)
     ) {
-      label.appendChild(addDropdownOptionEditor(
-        control,
-        dropdownOptionField,
-        header,
-      ));
+      if (
+        isMasterlistForm &&
+        (
+          MASTERLIST_RECORD_STATUS_FIELDS.has(field) ||
+          (isMasterlistEdit && index === MASTERLIST_STATUS_COLUMN_INDEX)
+        )
+      ) {
+        label.appendChild(control);
+      } else {
+        label.appendChild(addDropdownOptionEditor(
+          control,
+          dropdownOptionField,
+          header,
+        ));
+      }
     } else {
       label.appendChild(control);
     }

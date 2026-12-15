@@ -126,7 +126,7 @@ const masterlistNewEntryFieldAliases: Record<string, string[]> = {
   dateofinternalorientation: ["dateofinternalorientation"],
   dateofpreemploymentorientation: ["dateofpreemploymentorientation"],
   datehired: ["datehired", "dateofhire", "hiringdate"],
-  empstatus: ["empstatus", "employeestatus", "employmentstatus", "status"],
+  empstatus: ["empstatus", "employeestatus", "employmentstatus"],
 };
 const masterlistNewEntryFields = new Set(
   Object.values(masterlistNewEntryFieldAliases).flat(),
@@ -177,6 +177,10 @@ const masterlistStatusFields = new Set([
   "EMPLOYMENT STATUS",
   "STATUS",
 ].map(normalizeHeader));
+const masterlistRecordStatusFields = new Set([
+  "STATUS",
+].map(normalizeHeader));
+const masterlistRecordStatusColumnIndex = 42;
 const masterlistStatusOptions = new Set([
   "PROBATIONARY",
   "REGULAR",
@@ -189,6 +193,7 @@ const masterlistStatusOptions = new Set([
   "MARKETING EVENT",
   "SALES",
 ]);
+const masterlistRecordStatusOptions = new Set(["ACTIVE", "SEPARATED"]);
 const leaveMonitoringHeaders = [
   "NO",
   "EMPCODE",
@@ -251,8 +256,8 @@ const dashboardDropdownFields: Record<string, Set<string>> = {
     "position",
     "empstatus",
     "employeestatus",
-    "employmentstatus",
-    "status",
+    "EMPLOYMENT STATUS",
+    "STATUS",
   ]),
   dashboard1: new Set(["statusremarks"]),
   dashboard2: new Set(["statusidr", "transfertoidr"]),
@@ -3412,7 +3417,7 @@ Deno.serve(async (request: Request) => {
           "DATE HIRED",
         );
         const statusColumn = findColumn(
-          ["empstatus", "employeestatus", "employmentstatus", "status"],
+          ["empstatus", "employeestatus", "employmentstatus"],
           "EMP STATUS",
         );
         const requests: Record<string, unknown>[] = [];
@@ -3498,6 +3503,7 @@ Deno.serve(async (request: Request) => {
           ? "area"
           : field;
         if (
+          !masterlistRecordStatusFields.has(field) &&
           dashboardDropdownOptions.hiddenOptions[dropdownField]?.includes(
             value.toUpperCase(),
           )
@@ -3507,14 +3513,23 @@ Deno.serve(async (request: Request) => {
         if (
           masterlistStatusFields.has(field) &&
           (
-            !masterlistStatusOptions.has(value.toUpperCase()) &&
-            !sharedDropdownOptions[field]?.includes(value.toUpperCase()) ||
-            dashboardDropdownOptions.hiddenOptions[field]?.includes(
-              value.toUpperCase(),
-            )
+            masterlistRecordStatusFields.has(field)
+              ? !masterlistRecordStatusOptions.has(value.toUpperCase())
+              : (
+                !masterlistStatusOptions.has(value.toUpperCase()) &&
+                !sharedDropdownOptions[field]?.includes(value.toUpperCase()) ||
+                dashboardDropdownOptions.hiddenOptions[field]?.includes(
+                  value.toUpperCase(),
+                )
+              )
           )
         ) {
-          throw new HttpError(400, "Choose a valid EMP STATUS option.");
+          throw new HttpError(
+            400,
+            masterlistRecordStatusFields.has(field)
+              ? "Choose ACTIVE or SEPARATED for STATUS."
+              : "Choose a valid EMP STATUS option.",
+          );
         }
         changes.push({
           field,
@@ -3639,7 +3654,13 @@ Deno.serve(async (request: Request) => {
         const columnIndex = headerIndexes.get(field);
         if (
           !field ||
-          !editableFields.has(field) ||
+          (
+            !editableFields.has(field) &&
+            !(
+              action === "masterlistRowUpdate" &&
+              columnIndex === masterlistRecordStatusColumnIndex
+            )
+          ) ||
           field === "no" ||
           field === "empcode" ||
           columnIndex === undefined ||
@@ -3652,6 +3673,9 @@ Deno.serve(async (request: Request) => {
         }
         seenFields.add(field);
         const value = change.value.trim();
+        const isRecordStatusField =
+          masterlistRecordStatusFields.has(field) ||
+          columnIndex === masterlistRecordStatusColumnIndex;
         const dropdownField = field === "position"
           ? "position"
           : ["area", "areaassignmentsection", "areaassignment", "section"]
@@ -3660,6 +3684,7 @@ Deno.serve(async (request: Request) => {
           : field;
         if (
           action === "masterlistRowUpdate" &&
+          !isRecordStatusField &&
           dashboardDropdownOptions.hiddenOptions[dropdownField]?.includes(
             value.toUpperCase(),
           )
@@ -3668,16 +3693,28 @@ Deno.serve(async (request: Request) => {
         }
         if (
           action === "masterlistRowUpdate" &&
-          masterlistStatusFields.has(field) &&
           (
-            !masterlistStatusOptions.has(value.toUpperCase()) &&
-            !sharedDropdownOptions[field]?.includes(value.toUpperCase()) ||
-            dashboardDropdownOptions.hiddenOptions[field]?.includes(
-              value.toUpperCase(),
-            )
+            masterlistStatusFields.has(field) ||
+            columnIndex === masterlistRecordStatusColumnIndex
+          ) &&
+          (
+            isRecordStatusField
+              ? !masterlistRecordStatusOptions.has(value.toUpperCase())
+              : (
+                !masterlistStatusOptions.has(value.toUpperCase()) &&
+                !sharedDropdownOptions[field]?.includes(value.toUpperCase()) ||
+                dashboardDropdownOptions.hiddenOptions[field]?.includes(
+                  value.toUpperCase(),
+                )
+              )
           )
         ) {
-          throw new HttpError(400, "Choose a valid EMP STATUS option.");
+          throw new HttpError(
+            400,
+            isRecordStatusField
+              ? "Choose ACTIVE or SEPARATED for STATUS."
+              : "Choose a valid EMP STATUS option.",
+          );
         }
         changes.push({
           field,
