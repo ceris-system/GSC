@@ -12,8 +12,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v276",
-  "./styles.css?v=pwa-v133",
+  "./app.js?v=pwa-v284",
+  "./styles.css?v=pwa-v284",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -891,7 +891,19 @@ const TARDINESS_LATE_RANGES = {
 };
 const TARDINESS_SUMMARY_RANGES = ["0", "1", "2", "3", "4", "5", "6"]
   .map((label) => TARDINESS_LATE_RANGES[label]);
-const ATTENDANCE_CELL_CATEGORIES = ["√", "AB", "LV", "SPD", "NON OPS", "UA", "SL", "EL", "NS", "RDOD"];
+const ATTENDANCE_CELL_CATEGORIES = [
+  "√",
+  "AB",
+  "LV",
+  "SPD",
+  "NON OPS",
+  "UA",
+  "SL",
+  "EL",
+  "NS",
+  "RD",
+  "RDOD",
+];
 const ATTENDANCE_SUMMARY_ROWS = [
   { label: "AM" },
   { label: "PM" },
@@ -904,6 +916,7 @@ const ATTENDANCE_SUMMARY_ROWS = [
   { label: "DAILY TOTAL SUSPENDED", status: "SPD" },
   { label: "DAILY TOTAL NO SCHEDULE", status: "NS" },
   { label: "DAILY TOTAL NON OPS", status: "NON OPS" },
+  { label: "DAILY TOTAL RD", status: "RD" },
   { label: "DAILY TOTAL RDOD", status: "RDOD" },
 ];
 const ATTENDANCE_SHIFT_OPTIONS = ["AM", "PM"];
@@ -917,6 +930,7 @@ const REPORT_STATUS_LEGEND = [
   { label: "SUSPENDED", code: "SPD" },
   { label: "NO SCHEDULE", code: "NS" },
   { label: "NON OPS", code: "NON OPS" },
+  { label: "REST DAY", code: "RD" },
   { label: "RDOD", code: "RDOD" }
 ];
 const SIL_SUMMARY_COLUMNS = [
@@ -1076,16 +1090,20 @@ const els = {
   mfrDayFilter: document.querySelector("#mfrDayFilter"),
   mfrRefreshButton: document.querySelector("#mfrRefreshButton"),
   mfrNotice: document.querySelector("#mfrNotice"),
+  mfrLoadErrorsPanel: document.querySelector("#mfrLoadErrorsPanel"),
+  mfrLoadErrorsSummary: document.querySelector("#mfrLoadErrorsSummary"),
+  mfrLoadErrorsList: document.querySelector("#mfrLoadErrorsList"),
   mfrActiveHeadcount: document.querySelector("#mfrActiveHeadcount"),
   mfrWeeklyHeadcount: document.querySelector("#mfrWeeklyHeadcount"),
   mfrOverallRequirement: document.querySelector("#mfrOverallRequirement"),
   mfrOverallActual: document.querySelector("#mfrOverallActual"),
   mfrOverallAverage: document.querySelector("#mfrOverallAverage"),
-  mfrSummaryHead: document.querySelector("#mfrSummaryHead"),
-  mfrSummaryBody: document.querySelector("#mfrSummaryBody"),
-  mfrDayTitle: document.querySelector("#mfrDayTitle"),
-  mfrDailyHead: document.querySelector("#mfrDailyHead"),
-  mfrDailyBody: document.querySelector("#mfrDailyBody"),
+  mfrCrossTraineeTitle: document.querySelector("#mfrCrossTraineeTitle"),
+  mfrCrossTraineeHead: document.querySelector("#mfrCrossTraineeHead"),
+  mfrCrossTraineeBody: document.querySelector("#mfrCrossTraineeBody"),
+  mfrRelieverTitle: document.querySelector("#mfrRelieverTitle"),
+  mfrRelieverHead: document.querySelector("#mfrRelieverHead"),
+  mfrRelieverBody: document.querySelector("#mfrRelieverBody"),
   comingSoonView: document.querySelector("#comingSoonView"),
   comingSoonTitle: document.querySelector("#comingSoonTitle"),
   sourceSelect: document.querySelector("#sourceSelect"),
@@ -1118,6 +1136,8 @@ const els = {
   leaveTypeSummaryBody: document.querySelector("#leaveTypeSummaryBody"),
   leaveStatusSummaryHead: document.querySelector("#leaveStatusSummaryHead"),
   leaveStatusSummaryBody: document.querySelector("#leaveStatusSummaryBody"),
+  leaveSummaryChart: document.querySelector("#leaveSummaryChart"),
+  leaveSummaryChartLegend: document.querySelector("#leaveSummaryChartLegend"),
   manningSectionSummaryPage: document.querySelector("#manningSectionSummaryPage"),
   manningSectionSummaryChartButton: document.querySelector("#manningSectionSummaryChartButton"),
   closeManningSectionSummaryButton: document.querySelector("#closeManningSectionSummaryButton"),
@@ -3029,6 +3049,14 @@ function renderLeaveMonitoringSummary() {
   els.leaveTypeSummaryBody.replaceChildren();
   els.leaveStatusSummaryHead.replaceChildren();
   els.leaveStatusSummaryBody.replaceChildren();
+  render3dPieChart(
+    els.leaveSummaryChart,
+    els.leaveSummaryChartLegend,
+    [],
+    new Map(),
+    "NO LEAVE REQUEST DATA",
+    "Three-dimensional pie chart of leave statuses",
+  );
 
   const getIndex = (aliases) => state.headers.findIndex((header) =>
     aliases.includes(normalizeHeader(header))
@@ -3199,6 +3227,30 @@ function renderLeaveMonitoringSummary() {
     totalLeaveRequests,
     "",
   ]);
+  const leaveStatusColors = new Map([
+    ["APPROVED", "#86efac"],
+    ["PENDING", "#fbbf24"],
+    ["CANCELLED", "#94a3b8"],
+    ["DISAPPROVED", "#ef4444"],
+  ]);
+  const leaveStatusSlices = statuses
+    .map((label) => ({
+      label,
+      value: statusTotals.get(normalizeHeader(label)),
+    }))
+    .filter(({ value }) => value > 0);
+  const leaveStatusTotal = leaveStatusSlices.reduce(
+    (sum, { value }) => sum + value,
+    0,
+  );
+  render3dPieChart(
+    els.leaveSummaryChart,
+    els.leaveSummaryChartLegend,
+    leaveStatusSlices,
+    leaveStatusColors,
+    "NO LEAVE REQUEST DATA",
+    `Three-dimensional pie chart of leave statuses, total ${leaveStatusTotal}`,
+  );
 }
 
 function renderManningSectionSummary() {
@@ -9822,6 +9874,9 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
           normalizeHeader(column.field) === "astat"
         );
         if (!statusColumn) return;
+        const shiftColumn = group.columns.find((column) =>
+          normalizeHeader(column.field) === "shift"
+        );
         const areaField = kind === "cross"
           ? "areaofcrosstrain"
           : kind === "reliever"
@@ -9834,6 +9889,9 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
           : null;
         byDate.set(group.isoDate, {
           status: normalizeMfrStatus(row[statusColumn.index]),
+          shift: shiftColumn
+            ? String(row[shiftColumn.index] ?? "").trim()
+            : "",
           area: assignedAreaColumn
             ? String(row[assignedAreaColumn.index] ?? "").trim()
             : "",
@@ -9916,8 +9974,18 @@ async function loadMfrAttendanceData() {
         });
         loadedSheets.push(parseMfrAttendanceSheet(source, sheetName, payload));
       } catch (error) {
-        loadErrors.push(sheetName);
-        console.error(`MFR Attendance tab "${sheetName}" failed to load:`, error);
+        const errorMessage = error instanceof Error
+          ? error.message
+          : String(error);
+        loadErrors.push({
+          sourceName: source.spreadsheetName || source.spreadsheetId,
+          sheetName,
+          message: (errorMessage || "No error message returned.").slice(0, 500),
+        });
+        console.error(
+          `MFR Attendance tab "${sheetName}" in "${source.spreadsheetName || source.spreadsheetId}" failed to load:`,
+          error,
+        );
       }
     }
     if (loadToken !== state.mfrLoadToken) return;
@@ -9930,13 +9998,14 @@ async function loadMfrAttendanceData() {
     if (state.mfrAvailableDates.length) {
       populateMfrMonthOptions();
       setMfrNotice(loadErrors.length
-        ? `${loadedSheets.length} Attendance tab(s) loaded. ${loadErrors.length} tab(s) failed to load. Try refreshing later.`
-        : `${loadedSheets.length} Attendance tab(s) loaded.`);
+        ? `${loadedSheets.length} Attendance tab(s) loaded. ${loadErrors.length} tab(s) failed to load. Expand failed tab details below.`
+        : `${loadedSheets.length} Attendance tab(s) loaded.`, loadErrors);
     } else {
       populateMfrMonthOptions();
       setMfrNotice(loadErrors.length
-        ? `No Attendance dates were found. ${loadErrors.length} tab(s) failed to load. Try refreshing later.`
-        : "No date columns were found in the assigned Attendance tabs.");
+        ? `No Attendance dates were found. ${loadErrors.length} tab(s) failed to load. Expand failed tab details below.`
+        : "No date columns were found in the assigned Attendance tabs.",
+      loadErrors);
     }
     renderMfrReport();
   } catch (error) {
@@ -10155,8 +10224,8 @@ function getMfrAttendanceDayTotals(date) {
   };
   state.mfrAttendanceSheets.forEach((sheet) => {
     sheet.rows.forEach((employee) => {
-      if (!normalizeMfrShift(employee.shift)) return;
       const attendance = employee.byDate.get(date);
+      if (!normalizeMfrShift(attendance?.shift || employee.shift)) return;
       if (sheet.kind === "roster") {
         if (!["RDOD", "NS", "NON OPS"].includes(attendance?.status)) {
           totals.required += 1;
@@ -10547,8 +10616,18 @@ function renderMfrMonthlyReport() {
   });
 }
 
-function setMfrNotice(message) {
+function setMfrNotice(message, errors = []) {
   els.mfrNotice.textContent = String(message ?? "").toUpperCase();
+  els.mfrLoadErrorsList.replaceChildren();
+  errors.forEach(({ sourceName, sheetName, message: errorMessage }) => {
+    const item = document.createElement("li");
+    item.textContent =
+      `${sourceName} / ${sheetName}: ${errorMessage}`;
+    els.mfrLoadErrorsList.appendChild(item);
+  });
+  els.mfrLoadErrorsSummary.textContent =
+    `FAILED ATTENDANCE TABS (${errors.length})`;
+  els.mfrLoadErrorsPanel.classList.toggle("hidden", !errors.length);
 }
 
 function populateMfrMonthOptions() {
@@ -10598,52 +10677,34 @@ function updateMfrDayOptions() {
 }
 
 function renderMfrReport() {
-  const summaryColumns = [
-    "SHIFT MANNING REQUIREMENT",
-    "REQUIREMENT",
-    "TOTAL ACTUAL MANNING",
-    "TOTAL VACANCY",
-    "TOTAL ABSENT",
-    "TOTAL RELIEVER",
-    "AVERAGE %",
-    "TOTAL CROSS TRAINEE",
-  ];
-  const dailyColumns = [
-    "AREA",
-    "SHIFT",
-    "TOTAL REQ.",
-    "TOTAL MANPOWER",
-    "MANNING REQ",
-    "ACTUAL",
-    "RELIEVER",
-    "SHIFT %",
-    "COOR %",
-    "CROSS TRAINEE",
-    "VACANCY",
-    "ABSENT",
-  ];
-  const setHeader = (element, labels) => {
-    const row = document.createElement("tr");
-    labels.forEach((label) => {
-      const cell = document.createElement("th");
-      cell.scope = "col";
-      cell.textContent = label;
-      row.appendChild(cell);
-    });
-    element.replaceChildren(row);
-  };
-  setHeader(els.mfrSummaryHead, summaryColumns);
-  setHeader(els.mfrDailyHead, dailyColumns);
-  els.mfrSummaryBody.replaceChildren();
-  els.mfrDailyBody.replaceChildren();
-
   const selectedDate = els.mfrDayFilter.value;
+  const selectedDateValue = parseDashboardDate(selectedDate, selectedDate);
+  const dateLabel = selectedDateValue
+    ? formatDashboardDate(selectedDateValue)
+    : "";
+  els.mfrCrossTraineeTitle.textContent = dateLabel
+    ? `CROSS TRAINEE ATTENDANCE - ${dateLabel}`
+    : "CROSS TRAINEE ATTENDANCE";
+  els.mfrRelieverTitle.textContent = dateLabel
+    ? `RELIEVER ATTENDANCE - ${dateLabel}`
+    : "RELIEVER ATTENDANCE";
+  renderMfrCategoryAttendanceTable(
+    "cross",
+    els.mfrCrossTraineeHead,
+    els.mfrCrossTraineeBody,
+    selectedDate,
+  );
+  renderMfrCategoryAttendanceTable(
+    "reliever",
+    els.mfrRelieverHead,
+    els.mfrRelieverBody,
+    selectedDate,
+  );
   if (!selectedDate) {
     els.mfrActiveHeadcount.textContent = "0";
     els.mfrOverallRequirement.textContent = "0";
     els.mfrOverallActual.textContent = "0";
     els.mfrOverallAverage.textContent = "0%";
-    els.mfrDayTitle.textContent = "SELECT A DAY";
     return;
   }
   const aggregates = new Map();
@@ -10671,7 +10732,7 @@ function renderMfrReport() {
     sheet.rows.forEach((employee) => {
       const attendance = employee.byDate.get(selectedDate);
       if (sheet.kind === "roster") {
-        const shift = normalizeMfrShift(employee.shift);
+        const shift = normalizeMfrShift(attendance?.shift || employee.shift);
         if (!shift) return;
         const aggregate = getAggregate(employee.area, shift);
         aggregate.requirement += 1;
@@ -10687,7 +10748,7 @@ function renderMfrReport() {
       }
 
       if (attendance?.status !== "√") return;
-      const shift = normalizeMfrShift(employee.shift);
+      const shift = normalizeMfrShift(attendance.shift || employee.shift);
       if (!shift) return;
       const area = attendance.area || employee.area;
       const aggregate = getAggregate(area, shift);
@@ -10696,49 +10757,12 @@ function renderMfrReport() {
     });
   });
 
-  const shiftOrder = (shift) => shift === "AM" ? 0 : 1;
-  const dailyRows = [...aggregates.values()].sort((first, second) =>
-    first.area.localeCompare(second.area) ||
-    shiftOrder(first.shift) - shiftOrder(second.shift) ||
-    first.shift.localeCompare(second.shift)
-  );
-  const shiftAggregates = new Map(["AM", "PM"].map((shift) => [
-    shift,
-    {
-      shift,
-      requirement: 0,
-      actual: 0,
-      absent: 0,
-      reliever: 0,
-      crossTrainee: 0,
-      vacancy: 0,
-      coordinatorRequirement: 0,
-      coordinatorActual: 0,
-    },
-  ]));
-  dailyRows.forEach((row) => {
-    const shift = shiftAggregates.get(row.shift);
-    const covered = row.actual + row.absent + row.reliever + row.crossTrainee;
-    row.vacancy = Math.max(0, row.requirement - covered);
-    shift.requirement += row.requirement;
-    shift.actual += row.actual;
-    shift.absent += row.absent;
-    shift.reliever += row.reliever;
-    shift.crossTrainee += row.crossTrainee;
-    shift.vacancy += row.vacancy;
-    shift.coordinatorRequirement += row.coordinatorRequirement;
-    shift.coordinatorActual += row.coordinatorActual;
-  });
-
-  const total = dailyRows.reduce((result, row) => {
+  const total = [...aggregates.values()].reduce((result, row) => {
     result.requirement += row.requirement;
     result.actual += row.actual;
     result.absent += row.absent;
     result.reliever += row.reliever;
     result.crossTrainee += row.crossTrainee;
-    result.vacancy += row.vacancy;
-    result.coordinatorRequirement += row.coordinatorRequirement;
-    result.coordinatorActual += row.coordinatorActual;
     return result;
   }, {
     requirement: 0,
@@ -10746,118 +10770,8 @@ function renderMfrReport() {
     absent: 0,
     reliever: 0,
     crossTrainee: 0,
-    vacancy: 0,
-    coordinatorRequirement: 0,
-    coordinatorActual: 0,
   });
-  const formatPercent = (value, precision = 2) =>
-    `${value.toFixed(precision)}%`;
-  const addCell = (row, value, isHeader = false, rowSpan = 1) => {
-    const cell = document.createElement(isHeader ? "th" : "td");
-    cell.textContent = String(value).toUpperCase();
-    if (rowSpan > 1) cell.rowSpan = rowSpan;
-    row.appendChild(cell);
-  };
-
-  ["AM", "PM"].forEach((shiftName) => {
-    const shift = shiftAggregates.get(shiftName);
-    const row = document.createElement("tr");
-    const actualManning = shift.actual + shift.reliever;
-    addCell(row, shift.shift, true);
-    addCell(row, shift.requirement);
-    addCell(row, actualManning);
-    addCell(row, shift.vacancy);
-    addCell(row, shift.absent);
-    addCell(row, shift.reliever);
-    addCell(row, formatPercent(
-      shift.requirement ? actualManning / shift.requirement * 100 : 0,
-    ));
-    addCell(row, shift.crossTrainee);
-    els.mfrSummaryBody.appendChild(row);
-  });
-
-  const areaGroups = new Map();
-  dailyRows.forEach((entry) => {
-    const key = normalizeHeader(entry.area);
-    if (!areaGroups.has(key)) {
-      areaGroups.set(key, { area: entry.area, rows: [] });
-    }
-    areaGroups.get(key).rows.push(entry);
-  });
-  areaGroups.forEach((group) => {
-    const areaRequirement = group.rows.reduce(
-      (sum, entry) => sum + entry.requirement,
-      0,
-    );
-    const areaManpower = group.rows.reduce(
-      (sum, entry) =>
-        sum + entry.actual + entry.reliever + entry.crossTrainee,
-      0,
-    );
-    group.rows.forEach((entry, index) => {
-      const row = document.createElement("tr");
-      if (index === 0) addCell(row, group.area, true, group.rows.length);
-      addCell(row, entry.shift);
-      if (index === 0) {
-        addCell(row, areaRequirement, false, group.rows.length);
-        addCell(row, areaManpower, false, group.rows.length);
-      }
-      addCell(row, entry.requirement);
-      addCell(row, entry.actual);
-      addCell(row, entry.reliever);
-      addCell(row, formatPercent(
-        entry.requirement
-          ? (entry.actual + entry.reliever) / entry.requirement * 100
-          : 0,
-      ));
-      addCell(row, entry.coordinatorRequirement
-        ? formatPercent(
-          entry.coordinatorActual / entry.coordinatorRequirement * 100,
-        )
-        : "—");
-      addCell(row, entry.crossTrainee);
-      addCell(row, entry.vacancy);
-      addCell(row, entry.absent);
-      els.mfrDailyBody.appendChild(row);
-    });
-  });
-
-  if (dailyRows.length) {
-    const summaryRow = document.createElement("tr");
-    summaryRow.className = "mfr-total-row";
-    addCell(summaryRow, "TOTAL", true);
-    addCell(summaryRow, "");
-    addCell(summaryRow, total.requirement);
-    addCell(
-      summaryRow,
-      total.actual + total.reliever + total.crossTrainee,
-    );
-    addCell(summaryRow, total.requirement);
-    addCell(summaryRow, total.actual);
-    addCell(summaryRow, total.reliever);
-    addCell(summaryRow, formatPercent(
-      total.requirement
-        ? (total.actual + total.reliever) / total.requirement * 100
-        : 0,
-    ));
-    addCell(summaryRow, total.coordinatorRequirement
-      ? formatPercent(
-        total.coordinatorActual / total.coordinatorRequirement * 100,
-      )
-      : "—");
-    addCell(summaryRow, total.crossTrainee);
-    addCell(summaryRow, total.vacancy);
-    addCell(summaryRow, total.absent);
-    els.mfrDailyBody.appendChild(summaryRow);
-  } else {
-    const emptyRow = document.createElement("tr");
-    const emptyCell = document.createElement("td");
-    emptyCell.colSpan = dailyColumns.length;
-    emptyCell.textContent = "NO ROSTER ROWS FOUND FOR THIS DATE.";
-    emptyRow.appendChild(emptyCell);
-    els.mfrDailyBody.appendChild(emptyRow);
-  }
-
+  const formatPercent = (value) => `${value.toFixed(2)}%`;
   const overallActual = total.actual + total.reliever;
   els.mfrActiveHeadcount.textContent = String(
     total.actual + total.reliever + total.crossTrainee,
@@ -10867,16 +10781,175 @@ function renderMfrReport() {
   els.mfrOverallAverage.textContent = formatPercent(
     total.requirement ? overallActual / total.requirement * 100 : 0,
   );
-  const selectedDateValue = parseDashboardDate(selectedDate, selectedDate);
-  els.mfrDayTitle.textContent = selectedDateValue
-    ? new Intl.DateTimeFormat("en-US", {
-      weekday: "long",
-      month: "long",
-      day: "2-digit",
-      year: "numeric",
-      timeZone: "UTC",
-    }).format(selectedDateValue).toUpperCase()
-    : "";
+}
+
+function renderMfrCategoryAttendanceTable(kind, tableHead, tableBody, selectedDate) {
+  const categoryLabel = kind === "reliever" ? "RELIEVER" : "CROSS TRAINEE";
+  const columns = [
+    "AREA",
+    "SHIFT",
+    "TOTAL REQ.",
+    "TOTAL MANPOWER",
+    `${categoryLabel} REQ.`,
+    "ACTUAL",
+    "SHIFT %",
+    "COOR %",
+    "VACANCY",
+    "ABSENT",
+  ];
+  const header = document.createElement("tr");
+  columns.forEach((label) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    header.appendChild(cell);
+  });
+  tableHead.replaceChildren(header);
+  tableBody.replaceChildren();
+
+  const appendCell = (row, value, isHeader = false, rowSpan = 1) => {
+    const cell = document.createElement(isHeader ? "th" : "td");
+    cell.textContent = String(value).toUpperCase();
+    if (rowSpan > 1) cell.rowSpan = rowSpan;
+    row.appendChild(cell);
+  };
+  const formatPercent = (value, precision = 2) =>
+    `${value.toFixed(precision)}%`;
+  const appendEmptyRow = (message) => {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = columns.length;
+    cell.textContent = message;
+    row.appendChild(cell);
+    tableBody.appendChild(row);
+  };
+  if (!selectedDate) {
+    appendEmptyRow("SELECT A DAY TO VIEW ATTENDANCE.");
+    return;
+  }
+
+  const aggregates = new Map();
+  state.mfrAttendanceSheets
+    .filter((sheet) => sheet.kind === kind)
+    .forEach((sheet) => {
+      sheet.rows.forEach((employee) => {
+        const attendance = employee.byDate.get(selectedDate);
+        const shift = normalizeMfrShift(attendance?.shift || employee.shift);
+        if (!shift) return;
+        const area = attendance?.area || employee.area || "UNASSIGNED AREA";
+        const key = `${normalizeHeader(area)}\u0000${shift}`;
+        if (!aggregates.has(key)) {
+          aggregates.set(key, {
+            area,
+            shift,
+            requirement: 0,
+            actual: 0,
+            absent: 0,
+            coordinatorRequirement: 0,
+            coordinatorActual: 0,
+          });
+        }
+        const aggregate = aggregates.get(key);
+        aggregate.requirement += 1;
+        const isCoordinator = normalizeHeader(employee.position).includes("coor");
+        if (isCoordinator) aggregate.coordinatorRequirement += 1;
+        if (attendance?.status === "√") {
+          aggregate.actual += 1;
+          if (isCoordinator) aggregate.coordinatorActual += 1;
+        } else if (attendance?.status === "AB") {
+          aggregate.absent += 1;
+        }
+      });
+    });
+
+  const shiftOrder = (shift) => shift === "AM" ? 0 : 1;
+  const rows = [...aggregates.values()].sort((first, second) =>
+    first.area.localeCompare(second.area) ||
+    shiftOrder(first.shift) - shiftOrder(second.shift) ||
+    first.shift.localeCompare(second.shift)
+  );
+  if (!rows.length) {
+    appendEmptyRow(`NO ${categoryLabel} ROWS FOUND FOR THIS DATE.`);
+    return;
+  }
+
+  const areaGroups = new Map();
+  rows.forEach((entry) => {
+    const key = normalizeHeader(entry.area);
+    if (!areaGroups.has(key)) areaGroups.set(key, { area: entry.area, rows: [] });
+    areaGroups.get(key).rows.push(entry);
+  });
+  const total = {
+    requirement: 0,
+    actual: 0,
+    absent: 0,
+    vacancy: 0,
+    coordinatorRequirement: 0,
+    coordinatorActual: 0,
+  };
+  areaGroups.forEach((group) => {
+    const areaRequirement = group.rows.reduce(
+      (sum, entry) => sum + entry.requirement,
+      0,
+    );
+    const areaManpower = group.rows.reduce(
+      (sum, entry) => sum + entry.actual,
+      0,
+    );
+    group.rows.forEach((entry, index) => {
+      const vacancy = Math.max(
+        0,
+        entry.requirement - entry.actual - entry.absent,
+      );
+      total.requirement += entry.requirement;
+      total.actual += entry.actual;
+      total.absent += entry.absent;
+      total.vacancy += vacancy;
+      total.coordinatorRequirement += entry.coordinatorRequirement;
+      total.coordinatorActual += entry.coordinatorActual;
+
+      const row = document.createElement("tr");
+      if (index === 0) appendCell(row, group.area, true, group.rows.length);
+      appendCell(row, entry.shift);
+      if (index === 0) {
+        appendCell(row, areaRequirement, false, group.rows.length);
+        appendCell(row, areaManpower, false, group.rows.length);
+      }
+      appendCell(row, entry.requirement);
+      appendCell(row, entry.actual);
+      appendCell(row, formatPercent(
+        entry.requirement ? entry.actual / entry.requirement * 100 : 0,
+      ));
+      appendCell(row, entry.coordinatorRequirement
+        ? formatPercent(
+          entry.coordinatorActual / entry.coordinatorRequirement * 100,
+        )
+        : "—");
+      appendCell(row, vacancy);
+      appendCell(row, entry.absent);
+      tableBody.appendChild(row);
+    });
+  });
+
+  const totalRow = document.createElement("tr");
+  totalRow.className = "mfr-total-row";
+  appendCell(totalRow, "TOTAL", true);
+  appendCell(totalRow, "");
+  appendCell(totalRow, total.requirement);
+  appendCell(totalRow, total.actual);
+  appendCell(totalRow, total.requirement);
+  appendCell(totalRow, total.actual);
+  appendCell(totalRow, formatPercent(
+    total.requirement ? total.actual / total.requirement * 100 : 0,
+  ));
+  appendCell(totalRow, total.coordinatorRequirement
+    ? formatPercent(
+      total.coordinatorActual / total.coordinatorRequirement * 100,
+    )
+    : "—");
+  appendCell(totalRow, total.vacancy);
+  appendCell(totalRow, total.absent);
+  tableBody.appendChild(totalRow);
 }
 
 function renderAttendanceSummaryCounts(counts, canReconcile = false) {
@@ -11001,10 +11074,6 @@ function countAttendanceSummaryRows(
 }
 
 function renderAttendanceSummaryChart(dailyCounts) {
-  const chart = els.attendanceSummaryChart;
-  const legend = els.attendanceSummaryChartLegend;
-  chart.replaceChildren();
-  legend.replaceChildren();
   const statusRows = ATTENDANCE_SUMMARY_ROWS.filter(({ status }) => status);
   const colors = [
     "#86efac",
@@ -11049,6 +11118,30 @@ function renderAttendanceSummaryChart(dailyCounts) {
     : "—";
   els.attendanceSummaryMfr.textContent =
     `TOTAL AVERAGE MFR - ${mfrPercentage}`;
+  render3dPieChart(
+    els.attendanceSummaryChart,
+    els.attendanceSummaryChartLegend,
+    slices,
+    colorByStatus,
+    "NO ATTENDANCE DATA FOR THIS DATE RANGE",
+    `Three-dimensional pie chart of attendance statuses, total ${total}`,
+  );
+}
+
+function render3dPieChart(
+  chart,
+  legend,
+  slices,
+  colorByLabel,
+  emptyMessage,
+  ariaLabel,
+) {
+  chart.replaceChildren();
+  legend.replaceChildren();
+  const validSlices = slices.filter(({ value }) =>
+    Number.isFinite(value) && value > 0
+  );
+  const total = validSlices.reduce((sum, { value }) => sum + value, 0);
   const svgNamespace = "http://www.w3.org/2000/svg";
   const createSvgElement = (name, attributes, text) => {
     const element = document.createElementNS(svgNamespace, name);
@@ -11066,10 +11159,10 @@ function renderAttendanceSummaryChart(dailyCounts) {
         .padStart(2, "0")
     ).join("")}`;
   };
-  slices.forEach(({ label, value }) => {
+  validSlices.forEach(({ label, value }) => {
     const item = document.createElement("li");
     const swatch = document.createElement("span");
-    swatch.style.backgroundColor = colorByStatus.get(label);
+    swatch.style.backgroundColor = colorByLabel.get(label);
     const statusLabel = document.createElement("span");
     statusLabel.className = "attendance-summary-chart-legend-label";
     statusLabel.textContent = label;
@@ -11082,20 +11175,17 @@ function renderAttendanceSummaryChart(dailyCounts) {
     );
     legend.appendChild(item);
   });
-  if (!slices.length) {
+  if (!validSlices.length) {
     chart.setAttribute("viewBox", "0 0 520 360");
     chart.setAttribute("width", "520");
     chart.setAttribute("height", "360");
-    chart.setAttribute(
-      "aria-label",
-      "No attendance status data for the selected date range",
-    );
+    chart.setAttribute("aria-label", emptyMessage);
     chart.appendChild(createSvgElement("text", {
       x: 260,
       y: 180,
       "text-anchor": "middle",
       class: "attendance-summary-chart-empty",
-    }, "NO ATTENDANCE DATA FOR THIS DATE RANGE"));
+    }, emptyMessage));
     return;
   }
 
@@ -11117,10 +11207,7 @@ function renderAttendanceSummaryChart(dailyCounts) {
   chart.setAttribute("width", String(width));
   chart.setAttribute("height", String(height));
   chart.setAttribute("preserveAspectRatio", "xMidYMid meet");
-  chart.setAttribute(
-    "aria-label",
-    `Three-dimensional pie chart of attendance statuses, total ${total}`,
-  );
+  chart.setAttribute("aria-label", ariaLabel);
 
   const arcPath = (startAngle, endAngle, offset = 0) => {
     const start = pointAt(startAngle, offset);
@@ -11135,44 +11222,55 @@ function renderAttendanceSummaryChart(dailyCounts) {
   };
   const segments = [];
   let angle = -90;
-  slices.forEach((slice) => {
+  validSlices.forEach((slice) => {
     const endAngle = angle + (slice.value / total) * 360;
     segments.push({ ...slice, startAngle: angle, endAngle });
     angle = endAngle;
   });
 
-  segments.forEach(({ startAngle, endAngle, label }) => {
+  segments.forEach(({ startAngle, endAngle, label, value }) => {
     const frontStart = Math.max(startAngle, 0);
     const frontEnd = Math.min(endAngle, 180);
     if (frontEnd <= frontStart) return;
     const side = arcPath(frontStart, frontEnd, depth);
     const top = arcPath(frontStart, frontEnd);
-    chart.appendChild(createSvgElement("path", {
-    d: `M ${top.start.x} ${top.start.y} L ${side.start.x} ${side.start.y} ${side.path.slice(side.path.indexOf("A"))} L ${top.end.x} ${top.end.y} Z`,
-    fill: shadeColor(colorByStatus.get(label), 35),
-    stroke: shadeColor(colorByStatus.get(label), 45),
-    }));
+    const color = colorByLabel.get(label);
+    const sideSlice = createSvgElement("path", {
+      d: `M ${top.start.x} ${top.start.y} L ${side.start.x} ${side.start.y} ${side.path.slice(side.path.indexOf("A"))} L ${top.end.x} ${top.end.y} Z`,
+      fill: shadeColor(color, 35),
+      stroke: shadeColor(color, 45),
+    });
+    sideSlice.appendChild(createSvgElement("title", {}, `${label}: ${value}`));
+    chart.appendChild(sideSlice);
   });
 
   if (segments.length === 1) {
-    const color = colorByStatus.get(segments[0].label);
-    chart.appendChild(createSvgElement("path", {
-    d: `M ${centerX - radiusX} ${centerY} A ${radiusX} ${radiusY} 0 1 0 ${centerX + radiusX} ${centerY} A ${radiusX} ${radiusY} 0 1 0 ${centerX - radiusX} ${centerY} Z`,
-    fill: color,
-    stroke: "#ffffff",
-    "stroke-width": 1.5,
-    }));
-  } else {
-    segments.forEach(({ startAngle, endAngle, label }) => {
-    const start = pointAt(startAngle);
-    const end = pointAt(endAngle);
-    const largeArc = endAngle - startAngle > 180 ? 1 : 0;
-    chart.appendChild(createSvgElement("path", {
-      d: `M ${centerX} ${centerY} L ${start.x} ${start.y} A ${radiusX} ${radiusY} 0 ${largeArc} 1 ${end.x} ${end.y} Z`,
-      fill: colorByStatus.get(label),
+    const color = colorByLabel.get(segments[0].label);
+    const slice = createSvgElement("path", {
+      d: `M ${centerX - radiusX} ${centerY} A ${radiusX} ${radiusY} 0 1 0 ${centerX + radiusX} ${centerY} A ${radiusX} ${radiusY} 0 1 0 ${centerX - radiusX} ${centerY} Z`,
+      fill: color,
       stroke: "#ffffff",
       "stroke-width": 1.5,
-    }));
+    });
+    slice.appendChild(createSvgElement(
+      "title",
+      {},
+      `${segments[0].label}: ${segments[0].value}`,
+    ));
+    chart.appendChild(slice);
+  } else {
+    segments.forEach(({ startAngle, endAngle, label, value }) => {
+      const start = pointAt(startAngle);
+      const end = pointAt(endAngle);
+      const largeArc = endAngle - startAngle > 180 ? 1 : 0;
+      const slice = createSvgElement("path", {
+        d: `M ${centerX} ${centerY} L ${start.x} ${start.y} A ${radiusX} ${radiusY} 0 ${largeArc} 1 ${end.x} ${end.y} Z`,
+        fill: colorByLabel.get(label),
+        stroke: "#ffffff",
+        "stroke-width": 1.5,
+      });
+      slice.appendChild(createSvgElement("title", {}, `${label}: ${value}`));
+      chart.appendChild(slice);
     });
   }
 

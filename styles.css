@@ -159,6 +159,29 @@ body {
 
 .mfr-notice:empty { display: none; }
 
+.mfr-load-errors {
+  max-width: 100%;
+  color: #8f1d2c;
+  font-size: 12px;
+}
+.mfr-load-errors summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 700;
+}
+.mfr-load-errors ul {
+  display: grid;
+  gap: 5px;
+  max-height: 180px;
+  margin: 8px 0 0;
+  padding-left: 22px;
+  overflow: auto;
+  text-transform: none;
+}
+.mfr-load-errors li {
+  overflow-wrap: anywhere;
+}
+
 .mfr-overview-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1242,7 +1265,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   justify-content: center;
   overflow: hidden;
 }
-#attendanceSummaryChart {
+.summary-3d-pie-chart {
   display: block;
   width: 100%;
   height: auto;
@@ -1271,6 +1294,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   fill: #fff;
   font-size: 11px;
   font-weight: 700;
+  pointer-events: none;
   paint-order: stroke;
   stroke: rgba(15, 23, 42, .42);
   stroke-width: 2px;
@@ -1742,6 +1766,9 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   gap: 18px;
   overflow: auto;
   background: #f3f5f8;
+}
+.leave-summary-chart-panel {
+  min-height: 430px;
 }
 .leave-summary-section {
   min-width: 0;
