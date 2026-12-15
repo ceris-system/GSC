@@ -5219,10 +5219,23 @@ function renderTable() {
         group.label,
         group.rawValue,
       );
+      const groupHoliday = getPhilippineHoliday(group.isoDate);
+      if (groupHoliday) {
+        th.classList.add(
+          "attendance-holiday-date-label",
+          `attendance-holiday-${groupHoliday.type}`,
+        );
+        th.title = groupHoliday.name;
+      }
       headRow.appendChild(th);
       group.columns.forEach((column, subcolumnIndex) => {
         const subheader = document.createElement("th");
         subheader.className = "attendance-date-subheader";
+        const holiday = getPhilippineHoliday(column.isoDate);
+        if (holiday) {
+          subheader.classList.add(`attendance-holiday-${holiday.type}`);
+          subheader.title = holiday.name;
+        }
         if (subcolumnIndex === 0) {
           subheader.classList.add("attendance-date-subheader-start");
         } else if (subcolumnIndex === group.columns.length - 1) {
@@ -5248,6 +5261,16 @@ function renderTable() {
     visibleColumns.forEach(({ index, label }) => {
       const th = document.createElement("th");
       th.textContent = formatDashboardDateLabel(label, rawHeaderRow[index]);
+      const holiday = getPhilippineHoliday(
+        attendanceDateColumnsByIndex.get(index)?.isoDate,
+      );
+      if (holiday) {
+        th.classList.add(
+          "attendance-holiday-date-label",
+          `attendance-holiday-${holiday.type}`,
+        );
+        th.title = holiday.name;
+      }
       headRow.appendChild(th);
     });
     if (showActions) {
@@ -5288,6 +5311,14 @@ function renderTable() {
         attendanceField === "astat";
       if (isAttendanceDateCell) {
         td.classList.add("attendance-date-cell");
+        const holiday = getPhilippineHoliday(attendanceDateColumn?.isoDate);
+        if (holiday) {
+          td.classList.add(
+            "attendance-holiday-cell",
+            `attendance-holiday-${holiday.type}`,
+          );
+          td.title = holiday.name;
+        }
         if (isAttendanceDateShiftCell || attendanceField === "astat") {
           td.classList.add("attendance-date-cell-start");
         } else if (attendanceField === "remarks") {
@@ -5318,6 +5349,10 @@ function renderTable() {
         select.title = isUniqueEmpCode
           ? `${employeeName ? `${employeeName} — ` : ""}${isShiftCell ? "SHIFT" : `${dateLabel} — ${fieldLabel}`}`
           : "Cannot edit: EMPCODE is missing or not unique.";
+        const cellHoliday = getPhilippineHoliday(
+          attendanceDateColumn?.isoDate,
+        );
+        if (cellHoliday) select.title += ` — ${cellHoliday.name}`;
         select.dataset.savedValue = value;
         const emptyOption = document.createElement("option");
         emptyOption.value = "";
@@ -5391,6 +5426,10 @@ function renderTable() {
         input.title = isUniqueEmpCode
           ? `${employeeName ? `${employeeName} — ` : ""}${dateLabel} — ${fieldLabel}`
           : "Cannot edit: EMPCODE is missing or not unique.";
+        const cellHoliday = getPhilippineHoliday(
+          attendanceDateColumn.isoDate,
+        );
+        if (cellHoliday) input.title += ` — ${cellHoliday.name}`;
         td.classList.add("attendance-editable-cell");
         input.addEventListener("change", () =>
           saveAttendanceCell(
@@ -9457,6 +9496,89 @@ function getAttendanceDateColumns() {
       isoDate: date.toISOString().slice(0, 10),
     }];
   });
+}
+
+const PHILIPPINE_FIXED_HOLIDAYS = {
+  "01-01": { name: "New Year's Day", type: "regular" },
+  "04-09": { name: "Araw ng Kagitingan", type: "regular" },
+  "05-01": { name: "Labor Day", type: "regular" },
+  "06-12": { name: "Independence Day", type: "regular" },
+  "08-21": { name: "Ninoy Aquino Day", type: "special" },
+  "11-01": { name: "All Saints' Day", type: "special" },
+  "11-30": { name: "Bonifacio Day", type: "regular" },
+  "12-08": {
+    name: "Feast of the Immaculate Conception",
+    type: "special",
+  },
+  "12-25": { name: "Christmas Day", type: "regular" },
+  "12-30": { name: "Rizal Day", type: "regular" },
+};
+
+const PHILIPPINE_HOLIDAY_DATE_OVERRIDES = {
+  "2026-02-17": { name: "Chinese New Year", type: "special" },
+  "2026-03-20": { name: "Eid'l Fitr", type: "regular" },
+  "2026-05-27": { name: "Eid'l Adha", type: "regular" },
+  "2026-11-02": { name: "All Souls' Day", type: "special" },
+  "2026-12-24": { name: "Christmas Eve", type: "special" },
+  "2026-12-31": { name: "Last Day of the Year", type: "special" },
+  "2027-02-06": { name: "Chinese New Year", type: "special" },
+  "2027-11-02": { name: "All Souls' Day", type: "special" },
+  "2027-12-24": { name: "Christmas Eve", type: "special" },
+  "2027-12-31": { name: "Last Day of the Year", type: "special" },
+};
+
+function getEasterSundayUtc(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+function getPhilippineHoliday(isoDate) {
+  if (!isoDate) return null;
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+
+  const exactHoliday = PHILIPPINE_HOLIDAY_DATE_OVERRIDES[isoDate];
+  if (exactHoliday) return exactHoliday;
+
+  const fixedHoliday = PHILIPPINE_FIXED_HOLIDAYS[isoDate.slice(5)];
+  if (fixedHoliday) return fixedHoliday;
+
+  if (
+    date.getUTCMonth() === 7 &&
+    date.getUTCDay() === 1 &&
+    date.getUTCDate() > 24
+  ) {
+    return { name: "National Heroes Day", type: "regular" };
+  }
+
+  const easterSunday = getEasterSundayUtc(date.getUTCFullYear());
+  const daysBeforeEaster = Math.round(
+    (easterSunday.getTime() - date.getTime()) / 86400000,
+  );
+  if (daysBeforeEaster === 3) {
+    return { name: "Maundy Thursday", type: "regular" };
+  }
+  if (daysBeforeEaster === 2) {
+    return { name: "Good Friday", type: "regular" };
+  }
+  if (daysBeforeEaster === 1) {
+    return { name: "Black Saturday", type: "special" };
+  }
+
+  return null;
 }
 
 function getStructuredAttendanceDateGroups() {

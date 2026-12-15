@@ -2070,6 +2070,27 @@ tbody tr:hover { background: #fafcff; }
   border-right: 2px solid #cdd7e8;
   border-bottom: 2px solid #cdd7e8;
 }
+.table-card.attendance-table th.attendance-holiday-regular,
+.table-card.attendance-table td.attendance-holiday-regular {
+  background-color: #fee2e2;
+  color: #b42318;
+}
+.table-card.attendance-table th.attendance-holiday-special,
+.table-card.attendance-table td.attendance-holiday-special {
+  background-color: #fff1f2;
+  color: #b42318;
+}
+.table-card.attendance-table th.attendance-holiday-date-label.attendance-holiday-regular {
+  animation: attendance-holiday-blink 1.2s steps(2, start) infinite;
+}
+@keyframes attendance-holiday-blink {
+  50% { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .table-card.attendance-table th.attendance-holiday-date-label.attendance-holiday-regular {
+    animation: none;
+  }
+}
 .table-card.reports-summary-table-card th,
 .table-card.reports-summary-table-card td {
   border: 1px solid var(--line);
