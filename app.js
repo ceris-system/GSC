@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v286",
+  "./app.js?v=pwa-v287",
   "./styles.css?v=pwa-v284",
   "./login-background.svg",
   "./login.html",
@@ -5248,6 +5248,8 @@ function renderTable() {
     isIdrSheet() || isLeaveMonitoring;
   const showActions = canEdit || showDetails;
   const isAttendance = isAttendanceDashboard();
+  const canEditAttendanceCells =
+    isAttendance && !isMainFileConsolidatedAttendanceSheet();
   const attendanceDateGroups = isAttendanceGroupedDateSheet()
     ? getAttendanceVisibleDateGroups()
     : [];
@@ -5411,7 +5413,10 @@ function renderTable() {
           td.classList.add("attendance-date-cell-end");
         }
       }
-      if (isAttendanceShiftCell || isAttendanceStatusCell) {
+      if (
+        canEditAttendanceCells &&
+        (isAttendanceShiftCell || isAttendanceStatusCell)
+      ) {
         const select = document.createElement("select");
         const value = String(row[index] ?? "");
         const employeeName = String(row[fullNameIndex] ?? "").trim();
@@ -5483,7 +5488,7 @@ function renderTable() {
           dropdownField,
           isAttendanceShiftCell ? "SHIFT" : fieldLabel,
         ));
-      } else if (isAttendanceDateCell) {
+      } else if (canEditAttendanceCells && isAttendanceDateCell) {
         const input = document.createElement("input");
         const value = String(row[index] ?? "");
         const employeeName = String(row[fullNameIndex] ?? "").trim();
@@ -9479,20 +9484,28 @@ function isAttendanceManningSheet() {
     ["manning", "manningsheet"].includes(normalizeHeader(state.sheetName));
 }
 
+function isMainFileConsolidatedAttendanceSheet() {
+  return isAttendanceDashboard() && isMainFileSource() &&
+    normalizeHeader(state.sheetName) === "attendance";
+}
+
 function isAttendanceGroupedDateSheet() {
-  return isAttendanceDashboard() &&
+  const sheetName = normalizeHeader(state.sheetName);
+  return isAttendanceDashboard() && (
     [
       "attendancecrosstraining",
       "attendancereliever",
       "manning",
       "manningsheet",
-    ].includes(
-      normalizeHeader(state.sheetName),
-    );
+    ].includes(sheetName) || isMainFileConsolidatedAttendanceSheet()
+  );
 }
 
 function getAttendanceDateFields() {
-  if (isAttendanceManningSheet()) return ATTENDANCE_MANNING_FIELDS;
+  if (
+    isAttendanceManningSheet() ||
+    isMainFileConsolidatedAttendanceSheet()
+  ) return ATTENDANCE_MANNING_FIELDS;
   return normalizeHeader(state.sheetName) === "attendancereliever"
     ? ATTENDANCE_RELIEVER_FIELDS
     : ATTENDANCE_CROSS_TRAINING_FIELDS;
@@ -9506,7 +9519,10 @@ function getAttendanceDateColumnStartIndex() {
 
 function getAttendanceDateFieldLayouts() {
   if (!isAttendanceGroupedDateSheet()) return [getAttendanceDateFields()];
-  if (isAttendanceManningSheet()) {
+  if (
+    isAttendanceManningSheet() ||
+    isMainFileConsolidatedAttendanceSheet()
+  ) {
     return [
       ATTENDANCE_MANNING_FIELDS,
       ATTENDANCE_MANNING_SHIFT_ONLY_FIELDS,
