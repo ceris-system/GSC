@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v285",
+  "./app.js?v=pwa-v286",
   "./styles.css?v=pwa-v284",
   "./login-background.svg",
   "./login.html",
@@ -37,6 +37,28 @@ const MAX_MIKA_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
 let mikaXlsxLibraryPromise = null;
 
 const EMPLOYEE_SUMMARY_HEADERS = ["NO", "EMPCODE", "FULL NAME", "AREA ASSIGNMENT/SECTION", "POSITION"];
+const MIKA_TABLE_COLUMNS = [
+  {
+    label: "EMPLOC",
+    aliases: [
+      "EMPLOC",
+      "EMP LOC",
+      "EMPLOYEE LOCATION",
+      "EMPLOYEE NO.",
+      "EMPLOYEE NO",
+      "EMPLOYEE NUMBER",
+      "EMP NO.",
+      "EMP NO",
+      "EMPCODE",
+      "EMPLOYEE CODE",
+      "EMPLOYEE ID",
+    ],
+  },
+  {
+    label: "FULL NAME",
+    aliases: ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"],
+  },
+];
 const DASHBOARD_MONTH_FORMATTER = new Intl.DateTimeFormat("en-US", {
   month: "long",
   timeZone: "UTC"
@@ -11604,6 +11626,11 @@ function getVisibleColumns() {
     state.activeDashboard === "manning" &&
     !isManningConsolidatedSheet()
   ) {
+    if (isManningMikaSheet()) {
+      return getMappedColumns(MIKA_TABLE_COLUMNS).filter((column) =>
+        column.index >= 0
+      );
+    }
     return getEmployeeSummaryColumns();
   }
   if (!isEmployeeSummarySheet()) {
@@ -11616,6 +11643,11 @@ function isManningSheet() {
   const sheetName = normalizeHeader(state.sheetName);
   return state.activeDashboard === "manning" &&
     (sheetName === "manning" || sheetName === "manningsheet");
+}
+
+function isManningMikaSheet() {
+  return state.activeDashboard === "manning" &&
+    ["mika", "mikasheet"].includes(normalizeHeader(state.sheetName));
 }
 
 function isManningCrossTrainingSheet() {
