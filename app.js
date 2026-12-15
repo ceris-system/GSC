@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v287",
-  "./styles.css?v=pwa-v284",
+  "./app.js?v=pwa-v289",
+  "./styles.css?v=pwa-v285",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1121,12 +1121,14 @@ const els = {
   mfrOverallRequirement: document.querySelector("#mfrOverallRequirement"),
   mfrOverallActual: document.querySelector("#mfrOverallActual"),
   mfrOverallAverage: document.querySelector("#mfrOverallAverage"),
-  mfrCrossTraineeTitle: document.querySelector("#mfrCrossTraineeTitle"),
-  mfrCrossTraineeHead: document.querySelector("#mfrCrossTraineeHead"),
-  mfrCrossTraineeBody: document.querySelector("#mfrCrossTraineeBody"),
-  mfrRelieverTitle: document.querySelector("#mfrRelieverTitle"),
-  mfrRelieverHead: document.querySelector("#mfrRelieverHead"),
-  mfrRelieverBody: document.querySelector("#mfrRelieverBody"),
+  mfrDailyTitle: document.querySelector("#mfrDailyTitle"),
+  mfrDailyHead: document.querySelector("#mfrDailyHead"),
+  mfrDailyBody: document.querySelector("#mfrDailyBody"),
+  mfrShiftSummaryTitle: document.querySelector("#mfrShiftSummaryTitle"),
+  mfrShiftSummaryHead: document.querySelector("#mfrShiftSummaryHead"),
+  mfrShiftSummaryBody: document.querySelector("#mfrShiftSummaryBody"),
+  mfrSummaryChart: document.querySelector("#mfrSummaryChart"),
+  mfrSummaryChartLegend: document.querySelector("#mfrSummaryChartLegend"),
   comingSoonView: document.querySelector("#comingSoonView"),
   comingSoonTitle: document.querySelector("#comingSoonTitle"),
   sourceSelect: document.querySelector("#sourceSelect"),
@@ -9967,7 +9969,15 @@ function getMfrAttendanceRequests() {
   const seen = new Set();
   state.sources.forEach((source) => {
     if (dashboardKey(source.category) !== "attendance") return;
+    const isSharedCrossRelieverSource =
+      normalizeHeader(source.spreadsheetName) ===
+      "crosstraineerelievergenworkerrelieverflo";
     (source.allowedSheets || []).forEach((sheetName) => {
+      const isMovedCrossRelieverTab = [
+        "attendancecrosstraining",
+        "attendancereliever",
+      ].includes(normalizeHeader(sheetName));
+      if (isMovedCrossRelieverTab && !isSharedCrossRelieverSource) return;
       const key = `${source.spreadsheetId}\u0000${sheetName}`;
       if (seen.has(key)) return;
       seen.add(key);
@@ -10721,43 +10731,62 @@ function renderMfrReport() {
   const dateLabel = selectedDateValue
     ? formatDashboardDate(selectedDateValue)
     : "";
-  els.mfrCrossTraineeTitle.textContent = dateLabel
-    ? `CROSS TRAINEE ATTENDANCE - ${dateLabel}`
-    : "CROSS TRAINEE ATTENDANCE";
-  els.mfrRelieverTitle.textContent = dateLabel
-    ? `RELIEVER ATTENDANCE - ${dateLabel}`
-    : "RELIEVER ATTENDANCE";
-  renderMfrCategoryAttendanceTable(
-    "cross",
-    els.mfrCrossTraineeHead,
-    els.mfrCrossTraineeBody,
-    selectedDate,
+  els.mfrDailyTitle.textContent = dateLabel
+    ? `DAILY MANNING ATTENDANCE - ${dateLabel}`
+    : "DAILY MANNING ATTENDANCE";
+  els.mfrShiftSummaryTitle.textContent = dateLabel
+    ? `MANNING BY SHIFT - ${dateLabel}`
+    : "MANNING BY SHIFT";
+  const { rows, total, shifts } = getMfrDailyAttendanceSummary(selectedDate);
+  els.mfrActiveHeadcount.textContent = String(
+    total.actual + total.reliever + total.crossTrainee,
   );
-  renderMfrCategoryAttendanceTable(
-    "reliever",
-    els.mfrRelieverHead,
-    els.mfrRelieverBody,
-    selectedDate,
+  els.mfrOverallRequirement.textContent = String(total.requirement);
+  els.mfrOverallActual.textContent = String(total.actual);
+  els.mfrOverallAverage.textContent = total.requirement
+    ? `${(total.actual / total.requirement * 100).toFixed(2)}%`
+    : "0%";
+  renderMfrDailyAttendanceTable(rows, total, Boolean(selectedDate));
+  renderMfrShiftSummaryTable(shifts, Boolean(selectedDate));
+  render3dPieChart(
+    els.mfrSummaryChart,
+    els.mfrSummaryChartLegend,
+    [
+      { label: "MANNING PRESENT", value: total.actual },
+      { label: "RELIEVER", value: total.reliever },
+      { label: "CROSS TRAINEE", value: total.crossTrainee },
+      { label: "ABSENT", value: total.absent },
+    ],
+    new Map([
+      ["MANNING PRESENT", "#86efac"],
+      ["RELIEVER", "#60a5fa"],
+      ["CROSS TRAINEE", "#fbbf24"],
+      ["ABSENT", "#ef4444"],
+    ]),
+    "NO ATTENDANCE DATA FOR THIS DATE",
+    `Three-dimensional Daily Manning attendance chart for ${dateLabel || "the selected date"}`,
   );
-  if (!selectedDate) {
-    els.mfrActiveHeadcount.textContent = "0";
-    els.mfrOverallRequirement.textContent = "0";
-    els.mfrOverallActual.textContent = "0";
-    els.mfrOverallAverage.textContent = "0%";
-    return;
-  }
+}
+
+function getMfrDailyAttendanceSummary(date) {
   const aggregates = new Map();
+  const areaOrder = new Map();
   const getAggregate = (areaValue, shiftValue) => {
     const area = String(areaValue || "").trim() || "UNASSIGNED AREA";
+    const areaKey = normalizeHeader(area);
     const shift = shiftValue;
-    const key = `${normalizeHeader(area)}\u0000${shift}`;
+    const key = `${areaKey}\u0000${shift}`;
+    if (!areaOrder.has(areaKey)) areaOrder.set(areaKey, areaOrder.size);
     if (!aggregates.has(key)) {
       aggregates.set(key, {
         area,
+        areaOrder: areaOrder.get(areaKey),
         shift,
         requirement: 0,
+        totalManpower: 0,
         actual: 0,
         absent: 0,
+        vacancy: 0,
         reliever: 0,
         crossTrainee: 0,
         coordinatorRequirement: 0,
@@ -10767,12 +10796,31 @@ function renderMfrReport() {
     return aggregates.get(key);
   };
 
+  if (!date) {
+    return {
+      rows: [],
+      total: {
+        requirement: 0,
+        totalManpower: 0,
+        actual: 0,
+        absent: 0,
+        vacancy: 0,
+        reliever: 0,
+        crossTrainee: 0,
+        coordinatorRequirement: 0,
+        coordinatorActual: 0,
+      },
+      shifts: [],
+    };
+  }
+
   state.mfrAttendanceSheets.forEach((sheet) => {
     sheet.rows.forEach((employee) => {
-      const attendance = employee.byDate.get(selectedDate);
+      const attendance = employee.byDate.get(date);
       if (sheet.kind === "roster") {
         const shift = normalizeMfrShift(attendance?.shift || employee.shift);
         if (!shift) return;
+        if (["RDOD", "NS", "NON OPS"].includes(attendance?.status)) return;
         const aggregate = getAggregate(employee.area, shift);
         aggregate.requirement += 1;
         const isCoordinator = normalizeHeader(employee.position).includes("coor");
@@ -10796,43 +10844,62 @@ function renderMfrReport() {
     });
   });
 
-  const total = [...aggregates.values()].reduce((result, row) => {
-    result.requirement += row.requirement;
-    result.actual += row.actual;
-    result.absent += row.absent;
-    result.reliever += row.reliever;
-    result.crossTrainee += row.crossTrainee;
-    return result;
-  }, {
+  const shiftOrder = (shift) => shift === "AM" ? 0 : 1;
+  const rows = [...aggregates.values()].sort((first, second) =>
+    first.areaOrder - second.areaOrder ||
+    shiftOrder(first.shift) - shiftOrder(second.shift)
+  );
+  rows.forEach((row) => {
+    row.vacancy = Math.max(
+      0,
+      row.requirement - row.actual - row.absent,
+    );
+    row.totalManpower = row.actual + row.absent;
+  });
+
+  const createTotals = () => ({
     requirement: 0,
+    totalManpower: 0,
     actual: 0,
     absent: 0,
+    vacancy: 0,
     reliever: 0,
     crossTrainee: 0,
+    coordinatorRequirement: 0,
+    coordinatorActual: 0,
   });
-  const formatPercent = (value) => `${value.toFixed(2)}%`;
-  const overallActual = total.actual + total.reliever;
-  els.mfrActiveHeadcount.textContent = String(
-    total.actual + total.reliever + total.crossTrainee,
-  );
-  els.mfrOverallRequirement.textContent = String(total.requirement);
-  els.mfrOverallActual.textContent = String(overallActual);
-  els.mfrOverallAverage.textContent = formatPercent(
-    total.requirement ? overallActual / total.requirement * 100 : 0,
-  );
+  const total = rows.reduce((result, row) => {
+    Object.keys(result).forEach((key) => {
+      result[key] += row[key] || 0;
+    });
+    return result;
+  }, createTotals());
+  const shifts = ["AM", "PM"].map((shift) => {
+    const shiftTotal = rows
+      .filter((row) => row.shift === shift)
+      .reduce((result, row) => {
+        Object.keys(result).forEach((key) => {
+          result[key] += row[key] || 0;
+        });
+        return result;
+      }, createTotals());
+    return { shift, ...shiftTotal };
+  });
+  return { rows, total, shifts };
 }
 
-function renderMfrCategoryAttendanceTable(kind, tableHead, tableBody, selectedDate) {
-  const categoryLabel = kind === "reliever" ? "RELIEVER" : "CROSS TRAINEE";
+function renderMfrDailyAttendanceTable(rows, total, hasDate) {
   const columns = [
     "AREA",
     "SHIFT",
     "TOTAL REQ.",
     "TOTAL MANPOWER",
-    `${categoryLabel} REQ.`,
+    "MANNING REQ.",
     "ACTUAL",
+    "RELIEVER",
     "SHIFT %",
     "COOR %",
+    "CROSS TRAINEE",
     "VACANCY",
     "ABSENT",
   ];
@@ -10843,110 +10910,46 @@ function renderMfrCategoryAttendanceTable(kind, tableHead, tableBody, selectedDa
     cell.textContent = label;
     header.appendChild(cell);
   });
-  tableHead.replaceChildren(header);
-  tableBody.replaceChildren();
-
+  els.mfrDailyHead.replaceChildren(header);
+  els.mfrDailyBody.replaceChildren();
   const appendCell = (row, value, isHeader = false, rowSpan = 1) => {
     const cell = document.createElement(isHeader ? "th" : "td");
     cell.textContent = String(value).toUpperCase();
     if (rowSpan > 1) cell.rowSpan = rowSpan;
     row.appendChild(cell);
   };
-  const formatPercent = (value, precision = 2) =>
-    `${value.toFixed(precision)}%`;
-  const appendEmptyRow = (message) => {
+  const formatPercent = (numerator, denominator) =>
+    denominator ? `${(numerator / denominator * 100).toFixed(2)}%` : "0.00%";
+  if (!hasDate || !rows.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = columns.length;
-    cell.textContent = message;
+    cell.textContent = hasDate
+      ? "NO ATTENDANCE ROWS FOUND FOR THIS DATE."
+      : "SELECT A DAY TO VIEW ATTENDANCE.";
     row.appendChild(cell);
-    tableBody.appendChild(row);
-  };
-  if (!selectedDate) {
-    appendEmptyRow("SELECT A DAY TO VIEW ATTENDANCE.");
-    return;
-  }
-
-  const aggregates = new Map();
-  state.mfrAttendanceSheets
-    .filter((sheet) => sheet.kind === kind)
-    .forEach((sheet) => {
-      sheet.rows.forEach((employee) => {
-        const attendance = employee.byDate.get(selectedDate);
-        const shift = normalizeMfrShift(attendance?.shift || employee.shift);
-        if (!shift) return;
-        const area = attendance?.area || employee.area || "UNASSIGNED AREA";
-        const key = `${normalizeHeader(area)}\u0000${shift}`;
-        if (!aggregates.has(key)) {
-          aggregates.set(key, {
-            area,
-            shift,
-            requirement: 0,
-            actual: 0,
-            absent: 0,
-            coordinatorRequirement: 0,
-            coordinatorActual: 0,
-          });
-        }
-        const aggregate = aggregates.get(key);
-        aggregate.requirement += 1;
-        const isCoordinator = normalizeHeader(employee.position).includes("coor");
-        if (isCoordinator) aggregate.coordinatorRequirement += 1;
-        if (attendance?.status === "√") {
-          aggregate.actual += 1;
-          if (isCoordinator) aggregate.coordinatorActual += 1;
-        } else if (attendance?.status === "AB") {
-          aggregate.absent += 1;
-        }
-      });
-    });
-
-  const shiftOrder = (shift) => shift === "AM" ? 0 : 1;
-  const rows = [...aggregates.values()].sort((first, second) =>
-    first.area.localeCompare(second.area) ||
-    shiftOrder(first.shift) - shiftOrder(second.shift) ||
-    first.shift.localeCompare(second.shift)
-  );
-  if (!rows.length) {
-    appendEmptyRow(`NO ${categoryLabel} ROWS FOUND FOR THIS DATE.`);
+    els.mfrDailyBody.appendChild(row);
     return;
   }
 
   const areaGroups = new Map();
   rows.forEach((entry) => {
     const key = normalizeHeader(entry.area);
-    if (!areaGroups.has(key)) areaGroups.set(key, { area: entry.area, rows: [] });
+    if (!areaGroups.has(key)) {
+      areaGroups.set(key, { area: entry.area, rows: [] });
+    }
     areaGroups.get(key).rows.push(entry);
   });
-  const total = {
-    requirement: 0,
-    actual: 0,
-    absent: 0,
-    vacancy: 0,
-    coordinatorRequirement: 0,
-    coordinatorActual: 0,
-  };
   areaGroups.forEach((group) => {
     const areaRequirement = group.rows.reduce(
       (sum, entry) => sum + entry.requirement,
       0,
     );
     const areaManpower = group.rows.reduce(
-      (sum, entry) => sum + entry.actual,
+      (sum, entry) => sum + entry.totalManpower,
       0,
     );
     group.rows.forEach((entry, index) => {
-      const vacancy = Math.max(
-        0,
-        entry.requirement - entry.actual - entry.absent,
-      );
-      total.requirement += entry.requirement;
-      total.actual += entry.actual;
-      total.absent += entry.absent;
-      total.vacancy += vacancy;
-      total.coordinatorRequirement += entry.coordinatorRequirement;
-      total.coordinatorActual += entry.coordinatorActual;
-
       const row = document.createElement("tr");
       if (index === 0) appendCell(row, group.area, true, group.rows.length);
       appendCell(row, entry.shift);
@@ -10956,17 +10959,18 @@ function renderMfrCategoryAttendanceTable(kind, tableHead, tableBody, selectedDa
       }
       appendCell(row, entry.requirement);
       appendCell(row, entry.actual);
-      appendCell(row, formatPercent(
-        entry.requirement ? entry.actual / entry.requirement * 100 : 0,
-      ));
+      appendCell(row, entry.reliever);
+      appendCell(row, formatPercent(entry.actual, entry.requirement));
       appendCell(row, entry.coordinatorRequirement
         ? formatPercent(
-          entry.coordinatorActual / entry.coordinatorRequirement * 100,
+          entry.coordinatorActual,
+          entry.coordinatorRequirement,
         )
         : "—");
-      appendCell(row, vacancy);
+      appendCell(row, entry.crossTrainee);
+      appendCell(row, entry.vacancy);
       appendCell(row, entry.absent);
-      tableBody.appendChild(row);
+      els.mfrDailyBody.appendChild(row);
     });
   });
 
@@ -10975,20 +10979,72 @@ function renderMfrCategoryAttendanceTable(kind, tableHead, tableBody, selectedDa
   appendCell(totalRow, "TOTAL", true);
   appendCell(totalRow, "");
   appendCell(totalRow, total.requirement);
-  appendCell(totalRow, total.actual);
+  appendCell(totalRow, total.totalManpower);
   appendCell(totalRow, total.requirement);
   appendCell(totalRow, total.actual);
-  appendCell(totalRow, formatPercent(
-    total.requirement ? total.actual / total.requirement * 100 : 0,
-  ));
+  appendCell(totalRow, total.reliever);
+  appendCell(totalRow, formatPercent(total.actual, total.requirement));
   appendCell(totalRow, total.coordinatorRequirement
     ? formatPercent(
-      total.coordinatorActual / total.coordinatorRequirement * 100,
+      total.coordinatorActual,
+      total.coordinatorRequirement,
     )
     : "—");
+  appendCell(totalRow, total.crossTrainee);
   appendCell(totalRow, total.vacancy);
   appendCell(totalRow, total.absent);
-  tableBody.appendChild(totalRow);
+  els.mfrDailyBody.appendChild(totalRow);
+}
+
+function renderMfrShiftSummaryTable(shifts, hasDate) {
+  const columns = [
+    "SHIFT",
+    "REQUIREMENT",
+    "TOTAL ACTUAL MANNING",
+    "TOTAL VACANCY",
+    "TOTAL ABSENT",
+    "TOTAL RELIEVER",
+    "AVERAGE %",
+    "TOTAL CROSS TRAINEE",
+  ];
+  const header = document.createElement("tr");
+  columns.forEach((label) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    header.appendChild(cell);
+  });
+  els.mfrShiftSummaryHead.replaceChildren(header);
+  els.mfrShiftSummaryBody.replaceChildren();
+  if (!hasDate) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = columns.length;
+    cell.textContent = "SELECT A DAY TO VIEW ATTENDANCE.";
+    row.appendChild(cell);
+    els.mfrShiftSummaryBody.appendChild(row);
+    return;
+  }
+  shifts.forEach((entry) => {
+    const row = document.createElement("tr");
+    [
+      entry.shift,
+      entry.requirement,
+      entry.actual,
+      entry.vacancy,
+      entry.absent,
+      entry.reliever,
+      entry.requirement
+        ? `${(entry.actual / entry.requirement * 100).toFixed(2)}%`
+        : "0.00%",
+      entry.crossTrainee,
+    ].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = String(value).toUpperCase();
+      row.appendChild(cell);
+    });
+    els.mfrShiftSummaryBody.appendChild(row);
+  });
 }
 
 function renderAttendanceSummaryCounts(counts, canReconcile = false) {

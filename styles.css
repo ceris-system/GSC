@@ -191,6 +191,54 @@ body {
   grid-template-columns: minmax(180px, 260px);
 }
 
+.mfr-overview-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, .8fr) minmax(0, 1.2fr);
+  align-items: stretch;
+  gap: 12px;
+}
+
+.mfr-overview-summary {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.mfr-summary-table {
+  width: 100%;
+  height: 100%;
+  table-layout: fixed;
+  white-space: normal;
+}
+
+.mfr-summary-table th {
+  width: 76%;
+  background: #fff0bd;
+  text-align: left;
+  white-space: normal;
+}
+
+.mfr-summary-table td {
+  background: #fffaf0;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.mfr-summary-table .mfr-average-row th,
+.mfr-summary-table .mfr-average-row td {
+  background: #dff3df;
+}
+
+.mfr-summary-chart-panel {
+  min-height: 300px;
+}
+
+.mfr-summary-chart-panel .attendance-summary-chart-scroll {
+  min-height: 170px;
+}
+
 .mfr-overview-card,
 .mfr-report-section {
   min-width: 0;
@@ -249,6 +297,15 @@ body {
   color: #233d79;
   font-size: 10px;
   font-weight: 800;
+}
+
+.mfr-shift-summary-table {
+  min-width: 820px;
+}
+
+.mfr-shift-summary-table thead th {
+  background: #fff0bd;
+  color: #293347;
 }
 
 .mfr-report-table tbody th {
@@ -2538,6 +2595,7 @@ dialog.reset-credential-dialog .dialog-actions { margin-top: 12px; }
   .nav-item, .sidebar-add { justify-content: center; padding: 0; }
   .main { padding-inline: 20px; }
   .mfr-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mfr-overview-layout { grid-template-columns: minmax(0, 1fr); }
   .table-toolbar.summary-toolbar-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
@@ -2586,6 +2644,7 @@ dialog.reset-credential-dialog .dialog-actions { margin-top: 12px; }
   .topbar h1 { font-size: 24px; }
   .mfr-dashboard-view { padding: 14px 0; }
   .mfr-overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .mfr-overview-summary { padding: 8px; }
   .mfr-filter-controls { width: 100%; }
   .mfr-filter-controls label { flex: 1 1 120px; }
   .mfr-filter-controls select { width: 100%; min-width: 0; }

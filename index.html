@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v284" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v285" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -974,39 +974,41 @@
           <summary id="mfrLoadErrorsSummary">FAILED ATTENDANCE TABS</summary>
           <ul id="mfrLoadErrorsList"></ul>
         </details>
-        <section class="mfr-overview-grid" aria-label="Daily Manning overall attendance totals">
-          <article class="mfr-overview-card">
-            <span>TOTAL ACTIVE HEADCOUNT INCLUDING BUFFER/CROSS TRAINEE</span>
-            <strong id="mfrActiveHeadcount">0</strong>
-          </article>
-          <article class="mfr-overview-card">
-            <span>OVERALL MANNING REQUIREMENT</span>
-            <strong id="mfrOverallRequirement">0</strong>
-          </article>
-          <article class="mfr-overview-card">
-            <span>OVERALL ACTUAL MANNING</span>
-            <strong id="mfrOverallActual">0</strong>
-          </article>
-          <article class="mfr-overview-card">
-            <span>AVERAGE %</span>
-            <strong id="mfrOverallAverage">0%</strong>
-          </article>
+        <section class="mfr-overview-layout" aria-label="Daily Manning overall attendance totals">
+          <div class="mfr-overview-summary">
+            <table class="mfr-report-table mfr-summary-table">
+              <tbody>
+                <tr><th scope="row">TOTAL ACTIVE HEADCOUNT INCLUDING BUFFER/CROSS TRAINEE</th><td id="mfrActiveHeadcount">0</td></tr>
+                <tr><th scope="row">OVERALL MANNING REQUIREMENT</th><td id="mfrOverallRequirement">0</td></tr>
+                <tr><th scope="row">OVERALL ACTUAL MANNING</th><td id="mfrOverallActual">0</td></tr>
+                <tr class="mfr-average-row"><th scope="row">AVERAGE %</th><td id="mfrOverallAverage">0%</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <section class="attendance-summary-chart-panel mfr-summary-chart-panel" aria-labelledby="mfrSummaryChartTitle">
+            <h3 id="mfrSummaryChartTitle">DAILY MANNING ATTENDANCE</h3>
+            <p class="attendance-summary-chart-subtitle">3D pie | selected day across Manning, Cross Training, and Reliever</p>
+            <div class="attendance-summary-chart-scroll">
+              <svg id="mfrSummaryChart" class="summary-3d-pie-chart" role="img" aria-label="Three-dimensional Daily Manning attendance chart"></svg>
+            </div>
+            <ul id="mfrSummaryChartLegend" class="attendance-summary-chart-legend"></ul>
+          </section>
         </section>
-        <section class="mfr-report-section" aria-label="Cross trainee attendance by area and shift">
-          <h3 id="mfrCrossTraineeTitle">CROSS TRAINEE ATTENDANCE</h3>
+        <section class="mfr-report-section" aria-label="Daily Manning attendance by area and shift">
+          <h3 id="mfrDailyTitle">DAILY MANNING ATTENDANCE</h3>
           <div class="mfr-table-scroll">
             <table class="mfr-report-table mfr-daily-table">
-              <thead id="mfrCrossTraineeHead"></thead>
-              <tbody id="mfrCrossTraineeBody"></tbody>
+              <thead id="mfrDailyHead"></thead>
+              <tbody id="mfrDailyBody"></tbody>
             </table>
           </div>
         </section>
-        <section class="mfr-report-section" aria-label="Reliever attendance by area and shift">
-          <h3 id="mfrRelieverTitle">RELIEVER ATTENDANCE</h3>
+        <section class="mfr-report-section" aria-label="Daily Manning summary by shift">
+          <h3 id="mfrShiftSummaryTitle">MANNING BY SHIFT</h3>
           <div class="mfr-table-scroll">
-            <table class="mfr-report-table mfr-daily-table">
-              <thead id="mfrRelieverHead"></thead>
-              <tbody id="mfrRelieverBody"></tbody>
+            <table class="mfr-report-table mfr-shift-summary-table">
+              <thead id="mfrShiftSummaryHead"></thead>
+              <tbody id="mfrShiftSummaryBody"></tbody>
             </table>
           </div>
         </section>
@@ -1244,6 +1246,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v287"></script>
+    <script src="app.js?v=pwa-v289"></script>
   </body>
 </html>
