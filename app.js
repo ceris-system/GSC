@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v319",
-  "./styles.css?v=pwa-v319",
+  "./app.js?v=pwa-v320",
+  "./styles.css?v=pwa-v320",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1068,6 +1068,8 @@ const state = {
   loadingTardinessArchives: false,
   tardinessArchiveReadToken: 0,
   tardinessArchives: [],
+  tardinessArchiveMode: false,
+  tardinessArchiveName: "",
   rowEmployeeLookupTimer: null,
   rowEmployeeLookupRequest: 0,
   tardinessSummaryRows: [],
@@ -1335,11 +1337,10 @@ const els = {
   tardinessUploadButton: document.querySelector("#tardinessUploadButton"),
   tardinessBackupButton: document.querySelector("#tardinessBackupButton"),
   tardinessViewArchivesButton: document.querySelector("#tardinessViewArchivesButton"),
+  tardinessArchiveExitButton: document.querySelector("#tardinessArchiveExitButton"),
   tardinessArchiveDialog: document.querySelector("#tardinessArchiveDialog"),
   tardinessArchiveSelect: document.querySelector("#tardinessArchiveSelect"),
   tardinessArchiveStatus: document.querySelector("#tardinessArchiveStatus"),
-  tardinessArchiveTableHead: document.querySelector("#tardinessArchiveTableHead"),
-  tardinessArchiveTableBody: document.querySelector("#tardinessArchiveTableBody"),
   closeTardinessArchiveDialogButton: document.querySelector("#closeTardinessArchiveDialogButton"),
   tardinessArchiveTitle: document.querySelector("#tardinessArchiveTitle"),
   tardinessBackupProgressDialog: document.querySelector("#tardinessBackupProgressDialog"),
@@ -1659,6 +1660,14 @@ els.tardinessUploadButton.addEventListener("click", openTardinessUploadDialog);
 els.tardinessBackupButton.addEventListener("click", backupTardinessData);
 els.tardinessViewArchivesButton.addEventListener("click", openTardinessArchives);
 els.tardinessArchiveSelect.addEventListener("change", loadTardinessArchiveValues);
+els.tardinessArchiveExitButton.addEventListener("click", () => {
+  if (!state.tardinessArchiveMode) return;
+  state.tardinessArchiveMode = false;
+  state.tardinessArchiveName = "";
+  els.dashboardTitle.textContent = dashboardTitle(state.activeDashboard);
+  updateCrudControls();
+  refreshSpreadsheet();
+});
 els.closeTardinessArchiveDialogButton.addEventListener("click", () =>
   els.tardinessArchiveDialog.close()
 );
@@ -2218,7 +2227,9 @@ function updateDashboardView(dashboard) {
     els.manningSectionSummaryPage.classList.add("hidden");
   }
   const showsData = isDataDashboard(dashboard);
-  const title = dashboardTitle(dashboard);
+  const title = state.tardinessArchiveMode
+    ? state.tardinessArchiveName
+    : dashboardTitle(dashboard);
   const isMfr = dashboardKey(dashboard) === "mfr";
   const isMfrWeekly = dashboardKey(dashboard) === "mfr dashboard";
   els.dashboardTitle.textContent = title;
@@ -2253,7 +2264,7 @@ function updateDashboardView(dashboard) {
 }
 
 function updateCrudControls() {
-  const canEdit = canEditManningRows();
+  const canEdit = !state.tardinessArchiveMode && canEditManningRows();
   const canAddMasterlist = isMasterlistTemplateSheet();
   const canAddIdr = isIdrSheet();
   const isLeaveMonitoring = isLeaveMonitoringSheet();
@@ -2290,23 +2301,41 @@ function updateCrudControls() {
   els.idrSummaryButton.classList.toggle("hidden", !canAddIdr);
   const canUploadTardiness = isTardinessSummaryDashboard() &&
     !isAbsentMonitoringDashboard();
-  els.tardinessUploadButton.classList.toggle("hidden", !canUploadTardiness);
+  const isTardinessArchiveView = state.tardinessArchiveMode;
+  els.tardinessUploadButton.classList.toggle(
+    "hidden",
+    !canUploadTardiness || isTardinessArchiveView,
+  );
   els.tardinessUploadButton.disabled =
-    !canUploadTardiness || !state.headers.length ||
+    !canUploadTardiness || isTardinessArchiveView || !state.headers.length ||
     state.readingTardinessUpload || state.validatingTardinessUpload ||
     state.savingTardinessUpload;
   const canBackupTardiness = canUploadTardiness &&
-    state.profile?.role === "master_admin";
+    state.profile?.role === "master_admin" && !isTardinessArchiveView;
   els.tardinessBackupButton.classList.toggle("hidden", !canBackupTardiness);
   els.tardinessBackupButton.disabled =
     !canBackupTardiness || !state.rows.length ||
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
     state.savingTardinessRow || state.isRefreshing;
-  els.tardinessViewArchivesButton.classList.toggle("hidden", !canBackupTardiness);
+  els.tardinessViewArchivesButton.classList.toggle(
+    "hidden",
+    !canBackupTardiness,
+  );
   els.tardinessViewArchivesButton.disabled =
     !canBackupTardiness || state.loadingTardinessArchives ||
     state.savingTardinessBackup;
+  els.tardinessAddEntryButton.classList.toggle(
+    "hidden",
+    !canUploadTardiness || isTardinessArchiveView,
+  );
+  els.tardinessAddEntryButton.disabled =
+    !canUploadTardiness || isTardinessArchiveView || !state.headers.length ||
+    state.savingTardinessEntry;
+  els.tardinessArchiveExitButton.classList.toggle(
+    "hidden",
+    !isTardinessArchiveView,
+  );
   els.mikaUploadButton.classList.toggle("hidden", !canAddMasterlist);
   els.mikaUploadButton.disabled =
     !canAddMasterlist || !state.headers.length || state.readingMikaUpload ||
@@ -2419,6 +2448,8 @@ async function selectSource(sourceKey) {
   if (!source) return;
   const dataLoadId = ++state.dataLoadId;
   const dashboard = dashboardKey(source.category);
+  state.tardinessArchiveMode = false;
+  state.tardinessArchiveName = "";
   resetMonitoringDateFilters();
   state.activeDashboard = dashboard;
   updateDashboardView(dashboard);
@@ -2438,6 +2469,12 @@ async function refreshSpreadsheet() {
   const source = getActiveSource();
   if (!source) return;
 
+  if (state.tardinessArchiveMode) {
+    state.tardinessArchiveMode = false;
+    state.tardinessArchiveName = "";
+    els.dashboardTitle.textContent = dashboardTitle(state.activeDashboard);
+    updateCrudControls();
+  }
   const dataLoadId = ++state.dataLoadId;
   state.isRefreshing = true;
   els.refreshButton.disabled = true;
@@ -3037,6 +3074,9 @@ function clearTableData() {
   state.reportsClientRequiredNotice = "";
   state.momCurrentMeetingStartRowNumber = null;
   state.momDraftRows = [];
+  state.tardinessArchiveMode = false;
+  state.tardinessArchiveName = "";
+  els.dashboardTitle.textContent = dashboardTitle(state.activeDashboard);
   els.tableHead.innerHTML = "";
   els.tableBody.innerHTML = "";
   els.momCurrentMeetingHead.replaceChildren();
@@ -4698,7 +4738,7 @@ function renderTardinessAreaDetails(rows) {
 }
 
 function openTardinessEntryDialog() {
-  if (!isTardinessSummaryDashboard()) return;
+  if (!isTardinessSummaryDashboard() || state.tardinessArchiveMode) return;
   if (!state.headers.length) {
     toast(`Load the ${getMonitoringLabel()} Monitoring sheet before adding an entry.`);
     return;
@@ -5528,7 +5568,7 @@ function renderTable() {
   els.emptyState.classList.add("hidden");
   els.searchInput.disabled = false;
   updateCrudControls();
-  const canEdit = canEditManningRows();
+  const canEdit = !state.tardinessArchiveMode && canEditManningRows();
   const isLeaveMonitoring = isLeaveMonitoringSheet();
   const showDetails = isEmployeeSummarySheet() || isTardinessSummaryDashboard() ||
     isIdrSheet() || isLeaveMonitoring;
@@ -5888,7 +5928,7 @@ function renderTable() {
         );
         actions.appendChild(inactiveEditButton);
       }
-      if (isTardinessSummaryDashboard()) {
+      if (isTardinessSummaryDashboard() && !state.tardinessArchiveMode) {
         const editButton = document.createElement("button");
         editButton.className = "row-action";
         editButton.type = "button";
@@ -7967,7 +8007,7 @@ function showTardinessUploadSuccess(rows, addedCount, refreshed) {
   els.tardinessUploadSuccessDialog.showModal();
 }
 
-function renderTardinessArchiveTable(values) {
+function loadTardinessArchiveIntoDashboard(values, archive) {
   const headerRowNumber = detectHeaderRow(values);
   if (!headerRowNumber) {
     throw new Error("The selected archive does not contain a recognizable header row.");
@@ -7979,32 +8019,31 @@ function renderTardinessArchiveTable(values) {
   if (!headers.length) {
     throw new Error("The selected archive does not contain table columns.");
   }
-  const visibleHeaders = headers
-    .map((value, index) => ({ value, index }))
-    .filter(({ value }) => {
-      const normalized = value.toUpperCase().replace(/[_\s-]+/g, " ").trim();
-      return normalized !== "ACTIONS" &&
-        normalized !== "ACTION" &&
-        normalized !== "OCCURRENCE";
-    });
-  els.tardinessArchiveTableHead.replaceChildren();
-  els.tardinessArchiveTableBody.replaceChildren();
-  const headerRow = document.createElement("tr");
-  visibleHeaders.forEach(({ value }) => {
-    const cell = document.createElement("th");
-    cell.scope = "col";
-    cell.textContent = value || "—";
-    headerRow.appendChild(cell);
-  });
-  els.tardinessArchiveTableHead.appendChild(headerRow);
-  values.slice(headerRowNumber).forEach((row) => {
+  state.displayRows = values;
+  state.rawRows = values;
+  state.headerRowNumber = headerRowNumber;
+  state.headers = headers;
+  state.rows = [];
+  state.rowNumbers = [];
+  values.slice(headerRowNumber).forEach((row, index) => {
     if (!row?.some((value) => String(value ?? "").trim())) return;
-    const tableRow = document.createElement("tr");
-    visibleHeaders.forEach(({ index }) => {
-      tableRow.appendChild(createTardinessDuplicateCell(row[index]));
-    });
-    els.tardinessArchiveTableBody.appendChild(tableRow);
+    state.rows.push(row);
+    state.rowNumbers.push(headerRowNumber + index + 1);
   });
+  state.rowIndexByReference = new Map(
+    state.rows.map((row, index) => [row, index]),
+  );
+  state.masterlistStatusCounts = null;
+  state.tardinessArchiveMode = true;
+  state.tardinessArchiveName = archive.archive_name.startsWith("# ")
+    ? archive.archive_name
+    : `# ${archive.archive_name}`;
+  els.dashboardTitle.textContent = state.tardinessArchiveName;
+  els.searchInput.value = "";
+  resetMonitoringDateFilters();
+  updateMonitoringWeekOptions();
+  updateSectionFilterOptions();
+  renderTable();
 }
 
 async function loadTardinessArchiveValues() {
@@ -8026,26 +8065,17 @@ async function loadTardinessArchiveValues() {
       !els.tardinessArchiveDialog.open ||
       archiveId !== els.tardinessArchiveSelect.value
     ) return;
-    renderTardinessArchiveTable(result.values || []);
     const archive = state.tardinessArchives.find((item) => item.id === archiveId);
-    if (archive?.archive_name) {
-      els.tardinessArchiveTitle.textContent =
-        archive.archive_name.startsWith("# ")
-          ? archive.archive_name
-          : `# ${archive.archive_name}`;
+    if (!archive) {
+      throw new Error("The selected archived backup is no longer available.");
     }
-    els.tardinessArchiveStatus.textContent = archive
-      ? `${archive.record_count} archived ${
-        archive.record_count === 1 ? "entry" : "entries"
-      } from ${archive.archive_name}.`
-      : "Archived data loaded.";
+    loadTardinessArchiveIntoDashboard(result.values || [], archive);
+    els.tardinessArchiveDialog.close();
   } catch (error) {
     if (readToken !== state.tardinessArchiveReadToken) return;
     els.tardinessArchiveStatus.classList.add("error");
     els.tardinessArchiveStatus.textContent =
       error.message || "Could not load the selected archive.";
-    els.tardinessArchiveTableHead.replaceChildren();
-    els.tardinessArchiveTableBody.replaceChildren();
   } finally {
     if (readToken === state.tardinessArchiveReadToken) {
       state.loadingTardinessArchives = false;
@@ -8059,7 +8089,8 @@ async function loadTardinessArchiveValues() {
 async function openTardinessArchives() {
   if (
     !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
-    state.loadingTardinessArchives || state.savingTardinessBackup
+    state.loadingTardinessArchives || state.savingTardinessBackup ||
+    state.tardinessArchiveMode
   ) return;
   const readToken = ++state.tardinessArchiveReadToken;
   state.loadingTardinessArchives = true;
@@ -8068,8 +8099,7 @@ async function openTardinessArchives() {
   els.tardinessArchiveSelect.disabled = true;
   els.tardinessArchiveStatus.classList.remove("error");
   els.tardinessArchiveStatus.textContent = "Loading available backups...";
-  els.tardinessArchiveTableHead.replaceChildren();
-  els.tardinessArchiveTableBody.replaceChildren();
+  els.tardinessArchiveTitle.textContent = "Choose an archived backup";
   els.tardinessArchiveDialog.showModal();
   updateCrudControls();
   updateRefreshButton();
@@ -8221,7 +8251,7 @@ function renderTardinessUploadDuplicateReview() {
 function openTardinessUploadDialog() {
   if (
     !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
-    !state.headers.length
+    !state.headers.length || state.tardinessArchiveMode
   ) return;
   state.tardinessUploadReadToken += 1;
   state.readingTardinessUpload = false;
@@ -8639,6 +8669,7 @@ async function backupTardinessData() {
   if (
     state.profile?.role !== "master_admin" ||
     !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
+    state.tardinessArchiveMode ||
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
     state.savingTardinessRow || state.savingRow || state.isRefreshing
@@ -14042,6 +14073,8 @@ async function saveTardinessRow() {
     state.savingTardinessRow = false;
     els.saveDetailsEditButton.disabled = false;
     els.saveDetailsEditButton.textContent = "Save changes";
+    updateCrudControls();
+    updateRefreshButton();
     applyPendingAppUpdate();
   }
 }

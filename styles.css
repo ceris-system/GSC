@@ -2360,16 +2360,13 @@ dialog.tardiness-upload-success-dialog {
   overflow-y: auto;
 }
 dialog.tardiness-archive-dialog {
-  width: min(1200px, calc(100vw - 16px));
+  width: min(560px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   padding: 22px;
   overflow-y: auto;
 }
 .tardiness-archive-dialog select { margin-top: 6px; }
 .tardiness-archive-status.error { color: #b42318; }
-.tardiness-archive-status {
-  display: none;
-}
 dialog.tardiness-backup-progress-dialog {
   width: min(440px, calc(100vw - 32px));
   padding: 22px;
