@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "MADAM Apps Dashboard",
-  "short_name": "MADAM",
-  "description": "MADAM Apps Dashboard",
+  "name": "GSC Apps Dashboard",
+  "short_name": "GSC Apps",
+  "description": "GSC Apps Dashboard",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

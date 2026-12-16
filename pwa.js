@@ -38,12 +38,12 @@ function getInstallInstructions() {
   const isAppleMobile = /iphone|ipad|ipod/.test(userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   if (isAppleMobile) {
-    return "Tap Share in your browser, choose Add to Home Screen, then open MADAM from the new icon.";
+    return "Tap Share in your browser, choose Add to Home Screen, then open GSC Apps from the new icon.";
   }
   if (/android/.test(userAgent)) {
     return "Open your browser menu and choose Install app or Add to Home screen.";
   }
-  return "In Chrome or Edge, select the install icon in the address bar or choose Install MADAM from the browser menu.";
+  return "In Chrome or Edge, select the install icon in the address bar or choose Install GSC Apps from the browser menu.";
 }
 
 function openInstallHelp() {
