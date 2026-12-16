@@ -29,6 +29,7 @@ const assignmentUserSelect = document.querySelector("#assignmentUserSelect");
 const adminAccountForm = document.querySelector("#adminAccountForm");
 const adminAccountMessage = document.querySelector("#adminAccountMessage");
 const updateAdminAccountButton = document.querySelector("#updateAdminAccountButton");
+let currentAdminUserId = "";
 
 function dashboardCategoryLabel(category) {
   const label = String(category ?? "");
@@ -159,7 +160,22 @@ async function loadUsers(successMessage = "") {
       addCell(row, user.must_change_password ? "Password change required" : "Active");
       const actionsCell = document.createElement("td");
       if (user.role === "master_admin") {
-        actionsCell.textContent = "Protected";
+        if (user.id === currentAdminUserId) {
+          actionsCell.textContent = "Current account";
+        } else {
+          const deleteButton = document.createElement("button");
+          deleteButton.type = "button";
+          deleteButton.className = "secondary-button danger-button compact";
+          deleteButton.textContent = "Delete";
+          deleteButton.setAttribute(
+            "aria-label",
+            `Delete ${user.username} master admin account`,
+          );
+          deleteButton.addEventListener("click", () =>
+            deleteUserAccount(user.id, user.username, deleteButton, true)
+          );
+          actionsCell.appendChild(deleteButton);
+        }
       } else {
         const resetButton = document.createElement("button");
         resetButton.type = "button";
@@ -176,7 +192,7 @@ async function loadUsers(successMessage = "") {
         deleteButton.textContent = "Delete";
         deleteButton.setAttribute("aria-label", `Delete ${user.username} account`);
         deleteButton.addEventListener("click", () =>
-          deleteUserAccount(user.id, user.username, deleteButton)
+          deleteUserAccount(user.id, user.username, deleteButton, false)
         );
         actionsCell.appendChild(deleteButton);
       }
@@ -218,9 +234,10 @@ async function issueTemporaryPassword(userId, username, button) {
   }
 }
 
-async function deleteUserAccount(userId, username, button) {
+async function deleteUserAccount(userId, username, button, isMasterAdmin) {
+  const accountType = isMasterAdmin ? "master admin account" : "account";
   const confirmed = window.confirm(
-    `Permanently delete ${username}'s account and dashboard assignments? Their Google spreadsheets will not be deleted.`,
+    `Permanently delete ${username}'s ${accountType} and dashboard assignments? Their Google spreadsheets will not be deleted.`,
   );
   if (!confirmed) return;
 
@@ -283,6 +300,7 @@ async function initializeAdminPage() {
     return;
   }
 
+  currentAdminUserId = sessionData.session.user.id;
   const { data: profile, error: profileError } = await window.madamSupabase
     .from("profiles")
     .select("username, role, must_change_password")

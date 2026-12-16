@@ -1365,9 +1365,6 @@ async function deleteUserAccount(
     throw new HttpError(500, "Could not load the account to delete.");
   }
   if (!profile) throw new HttpError(404, "The selected account does not exist.");
-  if (profile.role === "master_admin") {
-    throw new HttpError(403, "Master-admin accounts cannot be deleted here.");
-  }
 
   const { error: deleteError } = await adminClient.auth.admin.deleteUser(userId);
   if (deleteError) {
