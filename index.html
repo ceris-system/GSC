@@ -5,12 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Apps Dashboard</title>
     <meta name="theme-color" content="#17233c" />
+    <meta name="description" content="MADAM Apps Dashboard" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="MADAM" />
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
+    <link rel="apple-touch-icon" href="./icons/madam-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v322" />
-    <script src="./disable-pwa.js" defer></script>
+    <link rel="stylesheet" href="styles.css?v=pwa-v323" />
+    <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
     <div id="authLoading" class="auth-loading" role="status">Checking your sign-in...</div>
@@ -81,6 +87,10 @@
           <span class="status-dot"></span>
           <span id="connectionLabel">Checking sign-in...</span>
         </div>
+        <button id="installAppButton" class="install-app-button hidden" type="button" aria-label="Install MADAM app" title="Install App">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 17v3h14v-3" /></svg>
+          <span>INSTALL APP</span>
+        </button>
       </div>
     </aside>
 
@@ -1208,6 +1218,21 @@
       </section>
     </main>
 
+    <dialog id="installAppHelpDialog" aria-labelledby="installAppHelpTitle">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">MADAM Apps Dashboard</p>
+          <h2 id="installAppHelpTitle">Install MADAM</h2>
+        </div>
+        <button id="closeInstallAppHelpButton" class="close-button" type="button" aria-label="Close">×</button>
+      </div>
+      <p id="installAppInstructions" class="field-help"></p>
+      <div class="dialog-actions">
+        <button id="closeInstallAppHelpFooterButton" class="secondary-button" type="button">Close</button>
+        <button id="confirmInstallAppButton" class="primary-button" type="button">I INSTALLED IT</button>
+      </div>
+    </dialog>
+
     <dialog id="changePasswordDialog" aria-labelledby="changePasswordTitle">
       <form id="changePasswordForm">
         <div class="dialog-header">
@@ -1372,6 +1397,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v322"></script>
+    <script src="app.js?v=pwa-v323"></script>
   </body>
 </html>

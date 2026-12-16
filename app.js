@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v322",
-  "./styles.css?v=pwa-v322",
+  "./app.js?v=pwa-v323",
+  "./styles.css?v=pwa-v323",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -23,10 +23,14 @@ const APP_UPDATE_ASSETS = [
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
-  "./disable-pwa.js",
+  "./pwa.js",
+  "./service-worker.js",
+  "./manifest.webmanifest",
   "./privacy.html",
   "./icons/mama-sita-192.png",
-  "./icons/mama-sita-512.png"
+  "./icons/mama-sita-512.png",
+  "./icons/madam-192.png",
+  "./icons/madam-512.png"
 ];
 
 const MIKA_XLSX_CDN_URL =
