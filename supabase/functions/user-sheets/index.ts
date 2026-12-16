@@ -6,7 +6,11 @@ import {
   jsonResponse,
   readJson,
 } from "../_shared/http.ts";
-import { googleApi, spreadsheetMetadataPath } from "../_shared/google.ts";
+import {
+  googleApi,
+  googleDriveApi,
+  spreadsheetMetadataPath,
+} from "../_shared/google.ts";
 
 type SheetMetadata = {
   sheets?: Array<{
@@ -287,6 +291,7 @@ const dashboardDropdownFields: Record<string, Set<string>> = {
 };
 const updateFields = new Set(["status", "lastday", "coorremarks"]);
 const tardinessEditableFields = new Set([
+  "week",
   "timein",
   "lateperminute",
   "label",
@@ -400,6 +405,7 @@ const monitoringFieldValues: Record<string, Set<string>> = {
 };
 const tardinessColumnAliases: Record<string, string[]> = {
   empcode: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
+  week: ["WEEK"],
   timein: ["TIME IN"],
   lateperminute: ["LATE PER MINUTE"],
   label: ["LABEL"],
@@ -1190,6 +1196,240 @@ async function appendMonitoringEntries(
     addedRows: entries.length,
     rowNumber: firstRowIndex + 1,
   };
+}
+
+async function createTardinessArchive(
+  spreadsheetId: string,
+  sheetName: string,
+  sheet: DashboardSheetProperties,
+  userId: string,
+) {
+  const sourceRange = sheetRange(sheetName, "A1:ZZ10000");
+  const sourceResult = await googleApi(
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${sourceRange}`,
+  );
+  const sourceValues = Array.isArray(sourceResult.values)
+    ? sourceResult.values as unknown[][]
+    : [];
+  const normalizeRows = (rows: unknown[][]) =>
+    rows.map((row) => {
+      const cells = Array.isArray(row) ? [...row] : [];
+      while (
+        cells.length &&
+        (cells[cells.length - 1] === "" || cells[cells.length - 1] == null)
+      ) {
+        cells.pop();
+      }
+      return cells;
+    });
+  const table = findTardinessHeader(
+    sourceValues,
+    tardinessEntryColumnAliases,
+  );
+  const recordCount = sourceValues
+    .slice(table.headerRowNumber)
+    .filter((row) =>
+      Array.isArray(row) &&
+      row.some((value) => String(value ?? "").trim())
+    ).length;
+  if (!recordCount) {
+    throw new HttpError(400, "There are no tardiness entries to back up.");
+  }
+
+  const sourceFile = await googleDriveApi(
+    `files/${encodeURIComponent(spreadsheetId)}?fields=mimeType,parents&supportsAllDrives=true`,
+  ) as { mimeType?: string; parents?: string[] };
+  if (sourceFile.mimeType !== "application/vnd.google-apps.spreadsheet") {
+    throw new HttpError(400, "The assigned file is not a Google spreadsheet.");
+  }
+  const parentFolderId = sourceFile.parents?.[0] ||
+    Deno.env.get("TARDINESS_ARCHIVE_FOLDER_ID")?.trim();
+  if (!parentFolderId) {
+    throw new HttpError(
+      500,
+      "Could not determine the current spreadsheet's Drive folder. Configure TARDINESS_ARCHIVE_FOLDER_ID and try again.",
+    );
+  }
+  if (!sourceFile.parents?.[0]) {
+    const parentFolder = await googleDriveApi(
+      `files/${encodeURIComponent(parentFolderId)}?fields=mimeType&supportsAllDrives=true`,
+    ) as { mimeType?: string };
+    if (parentFolder.mimeType !== "application/vnd.google-apps.folder") {
+      throw new HttpError(
+        400,
+        "The configured tardiness archive destination is not a Google Drive folder.",
+      );
+    }
+  }
+
+  const timestamp = new Date();
+  const archiveName =
+    `Tardiness Archive - ${sheetName} - ${
+      timestamp.toISOString().replace(/[:.]/g, "-")
+    }`;
+  let archiveSpreadsheetId = "";
+  let archiveRegistered = false;
+  try {
+    const created = await googleApi("spreadsheets", {
+      method: "POST",
+      body: JSON.stringify({ properties: { title: archiveName } }),
+    }) as {
+      spreadsheetId?: string;
+      sheets?: Array<{ properties?: { sheetId?: number } }>;
+    };
+    if (!created.spreadsheetId) {
+      throw new HttpError(502, "Google Sheets did not return the backup file ID.");
+    }
+    archiveSpreadsheetId = created.spreadsheetId;
+    const defaultSheetId = created.sheets?.[0]?.properties?.sheetId;
+    if (typeof defaultSheetId !== "number") {
+      throw new HttpError(502, "Could not find the backup spreadsheet's initial tab.");
+    }
+
+    const copiedSheet = await googleApi(
+      `spreadsheets/${encodeURIComponent(spreadsheetId)}/sheets/${
+        sheet.sheetId
+      }:copyTo`,
+      {
+        method: "POST",
+        body: JSON.stringify({ destinationSpreadsheetId: archiveSpreadsheetId }),
+      },
+    ) as { sheetId?: number };
+    if (typeof copiedSheet.sheetId !== "number") {
+      throw new HttpError(502, "Google Sheets did not return the copied tab ID.");
+    }
+
+    const sheetRequests: Record<string, unknown>[] = [{
+      updateSheetProperties: {
+        properties: { sheetId: copiedSheet.sheetId, title: sheetName },
+        fields: "title",
+      },
+    }];
+    if (defaultSheetId !== copiedSheet.sheetId) {
+      sheetRequests.push({ deleteSheet: { sheetId: defaultSheetId } });
+    }
+    await googleApi(
+      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}:batchUpdate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ requests: sheetRequests }),
+      },
+    );
+
+    const backupFile = await googleDriveApi(
+      `files/${encodeURIComponent(archiveSpreadsheetId)}?fields=parents&supportsAllDrives=true`,
+    ) as { parents?: string[] };
+    const moveQuery = new URLSearchParams({
+      addParents: parentFolderId,
+      supportsAllDrives: "true",
+      fields: "id,name,parents,webViewLink",
+    });
+    if (backupFile.parents?.length) {
+      moveQuery.set("removeParents", backupFile.parents.join(","));
+    }
+    const driveFile = await googleDriveApi(
+      `files/${encodeURIComponent(archiveSpreadsheetId)}?${moveQuery}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: archiveName,
+          appProperties: {
+            madamArchiveType: "tardiness",
+            sourceSpreadsheetId: spreadsheetId,
+            sourceSheetName: sheetName,
+          },
+        }),
+      },
+    ) as { webViewLink?: string };
+
+    const archiveRange = sheetRange(sheetName, "A1:ZZ10000");
+    const archiveResult = await googleApi(
+      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${archiveRange}`,
+    );
+    const archiveValues = Array.isArray(archiveResult.values)
+      ? archiveResult.values as unknown[][]
+      : [];
+    if (
+      JSON.stringify(normalizeRows(sourceValues)) !==
+        JSON.stringify(normalizeRows(archiveValues))
+    ) {
+      throw new HttpError(
+        502,
+        "The backup copy did not match the current table. The current data was left unchanged.",
+      );
+    }
+
+    const { error: insertError } = await adminClient
+      .from("tardiness_archives")
+      .insert({
+        source_spreadsheet_id: spreadsheetId,
+        source_sheet_name: sheetName,
+        archive_spreadsheet_id: archiveSpreadsheetId,
+        archive_sheet_name: sheetName,
+        archive_name: archiveName,
+        archive_url: driveFile.webViewLink ||
+          `https://docs.google.com/spreadsheets/d/${archiveSpreadsheetId}/edit`,
+        record_count: recordCount,
+        created_by: userId,
+      });
+    if (insertError) {
+      throw new HttpError(500, "Could not register the verified backup.");
+    }
+    archiveRegistered = true;
+
+    try {
+      const currentResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${sourceRange}`,
+      );
+      const currentValues = Array.isArray(currentResult.values)
+        ? currentResult.values as unknown[][]
+        : [];
+      if (
+        JSON.stringify(normalizeRows(sourceValues)) !==
+          JSON.stringify(normalizeRows(currentValues))
+      ) {
+        throw new HttpError(
+          409,
+          "The current table changed during backup. The backup was saved, but the live data was left unchanged.",
+        );
+      }
+      const clearRange = sheetRange(
+        sheetName,
+        `A${table.headerRowNumber + 1}:ZZ10000`,
+      );
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${clearRange}:clear`,
+        { method: "POST", body: "{}" },
+      );
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : "Google Sheets returned an unexpected error.";
+      throw new HttpError(
+        502,
+        `The backup was saved, but the current table was not cleared: ${message}`,
+      );
+    }
+
+    return {
+      archiveName,
+      archiveUrl: driveFile.webViewLink ||
+        `https://docs.google.com/spreadsheets/d/${archiveSpreadsheetId}/edit`,
+      archivedRows: recordCount,
+    };
+  } catch (error) {
+    if (archiveSpreadsheetId && !archiveRegistered) {
+      try {
+        await googleDriveApi(
+          `files/${encodeURIComponent(archiveSpreadsheetId)}?supportsAllDrives=true`,
+          { method: "DELETE" },
+        );
+      } catch (cleanupError) {
+        console.error("Could not remove incomplete tardiness backup:", cleanupError);
+      }
+    }
+    throw error;
+  }
 }
 
 function findIdrHeader(values: unknown[][]): {
@@ -2541,6 +2781,9 @@ Deno.serve(async (request: Request) => {
         "tardinessRowUpdate",
         "tardinessRowAppend",
         "tardinessRowsImport",
+        "tardinessArchiveCreate",
+        "tardinessArchiveList",
+        "tardinessArchiveValues",
         "absentRowAppend",
         "idrRowAppend",
         "idrRowUpdate",
@@ -2661,6 +2904,28 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Excel tardiness imports are only available in the TARDINESS MONITORING dashboard.",
+      );
+    }
+    if (
+      [
+        "tardinessArchiveCreate",
+        "tardinessArchiveList",
+        "tardinessArchiveValues",
+      ].includes(action) &&
+      normalizeHeader(assignment.category) !== "dashboard2"
+    ) {
+      throw new HttpError(
+        403,
+        "Tardiness archives are only available in the TARDINESS MONITORING dashboard.",
+      );
+    }
+    if (
+      action === "tardinessArchiveCreate" &&
+      profile.role !== "master_admin"
+    ) {
+      throw new HttpError(
+        403,
+        "Only a master administrator can back up and clear the tardiness table.",
       );
     }
     if (
@@ -2971,6 +3236,67 @@ Deno.serve(async (request: Request) => {
 
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
+
+    if (action === "tardinessArchiveCreate") {
+      return jsonResponse(
+        await createTardinessArchive(
+          spreadsheetId,
+          sheetName,
+          sheet,
+          user.id,
+        ),
+      );
+    }
+
+    if (action === "tardinessArchiveList") {
+      const { data: archives, error } = await adminClient
+        .from("tardiness_archives")
+        .select(
+          "id, archive_name, archive_url, archived_at, record_count",
+        )
+        .eq("source_spreadsheet_id", spreadsheetId)
+        .eq("source_sheet_name", sheetName)
+        .order("archived_at", { ascending: false });
+      if (error) {
+        throw new HttpError(500, "Could not load tardiness archives.");
+      }
+      return jsonResponse({ archives: archives || [] });
+    }
+
+    if (action === "tardinessArchiveValues") {
+      const archiveId = typeof body.archiveId === "string"
+        ? body.archiveId.trim()
+        : "";
+      if (!archiveId) {
+        throw new HttpError(400, "Choose a tardiness archive.");
+      }
+      const { data: archive, error } = await adminClient
+        .from("tardiness_archives")
+        .select("archive_spreadsheet_id, archive_sheet_name")
+        .eq("id", archiveId)
+        .eq("source_spreadsheet_id", spreadsheetId)
+        .eq("source_sheet_name", sheetName)
+        .maybeSingle();
+      if (error) {
+        throw new HttpError(500, "Could not verify the selected archive.");
+      }
+      if (!archive) {
+        throw new HttpError(
+          404,
+          "That archive is not available for the selected tardiness table.",
+        );
+      }
+      const archiveValues = await googleApi(
+        `spreadsheets/${
+          encodeURIComponent(archive.archive_spreadsheet_id)
+        }/values/${sheetRange(archive.archive_sheet_name, "A1:ZZ10000")}`,
+      );
+      return jsonResponse({
+        values: Array.isArray(archiveValues.values)
+          ? archiveValues.values
+          : [],
+      });
+    }
 
     if (action === "leaveEmployeeLookup") {
       const empCode = requireEmployeeCode(body.empCode);

@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v300",
-  "./styles.css?v=pwa-v288",
+  "./app.js?v=pwa-v311",
+  "./styles.css?v=pwa-v311",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -881,6 +881,7 @@ const IDR_DROPDOWN_OPTIONS = {
   remarks: ["SERVED/CLOSED", "ON GOING", "PENDING", "RESIGNED"],
 };
 const TARDINESS_EDITABLE_FIELDS = [
+  { field: "week", label: "WEEK", aliases: ["WEEK"] },
   { field: "timein", label: "TIME IN", aliases: ["TIME IN"] },
   { field: "lateperminute", label: "LATE PER MINUTE", aliases: ["LATE PER MINUTE"] },
   { field: "label", label: "LABEL", aliases: ["LABEL"] },
@@ -1058,9 +1059,15 @@ const state = {
   tardinessEmployeeLookupTimer: null,
   tardinessEmployeeLookupRequest: 0,
   readingTardinessUpload: false,
+  validatingTardinessUpload: false,
   savingTardinessUpload: false,
   tardinessUploadRows: null,
+  tardinessUploadDuplicates: [],
   tardinessUploadReadToken: 0,
+  savingTardinessBackup: false,
+  loadingTardinessArchives: false,
+  tardinessArchiveReadToken: 0,
+  tardinessArchives: [],
   rowEmployeeLookupTimer: null,
   rowEmployeeLookupRequest: 0,
   tardinessSummaryRows: [],
@@ -1326,6 +1333,14 @@ const els = {
   tardinessAreaDetailNotice: document.querySelector("#tardinessAreaDetailNotice"),
   tardinessAddEntryButton: document.querySelector("#tardinessAddEntryButton"),
   tardinessUploadButton: document.querySelector("#tardinessUploadButton"),
+  tardinessBackupButton: document.querySelector("#tardinessBackupButton"),
+  tardinessViewArchivesButton: document.querySelector("#tardinessViewArchivesButton"),
+  tardinessArchiveDialog: document.querySelector("#tardinessArchiveDialog"),
+  tardinessArchiveSelect: document.querySelector("#tardinessArchiveSelect"),
+  tardinessArchiveStatus: document.querySelector("#tardinessArchiveStatus"),
+  tardinessArchiveTableHead: document.querySelector("#tardinessArchiveTableHead"),
+  tardinessArchiveTableBody: document.querySelector("#tardinessArchiveTableBody"),
+  closeTardinessArchiveDialogButton: document.querySelector("#closeTardinessArchiveDialogButton"),
   tardinessEntryDialog: document.querySelector("#tardinessEntryDialog"),
   tardinessEntryForm: document.querySelector("#tardinessEntryForm"),
   tardinessEntryEyebrow: document.querySelector("#tardinessEntryEyebrow"),
@@ -1338,6 +1353,17 @@ const els = {
   tardinessEntryLateRange: document.querySelector("#tardinessEntryLateRange"),
   tardinessUploadDialog: document.querySelector("#tardinessUploadDialog"),
   tardinessUploadForm: document.querySelector("#tardinessUploadForm"),
+  tardinessUploadDuplicateDialog: document.querySelector("#tardinessUploadDuplicateDialog"),
+  tardinessUploadDuplicateSummary: document.querySelector("#tardinessUploadDuplicateSummary"),
+  tardinessUploadDuplicateList: document.querySelector("#tardinessUploadDuplicateList"),
+  tardinessUploadSuccessDialog: document.querySelector("#tardinessUploadSuccessDialog"),
+  tardinessUploadSuccessStatus: document.querySelector("#tardinessUploadSuccessStatus"),
+  tardinessUploadSuccessList: document.querySelector("#tardinessUploadSuccessList"),
+  closeTardinessUploadSuccessButton: document.querySelector("#closeTardinessUploadSuccessButton"),
+  doneTardinessUploadSuccessButton: document.querySelector("#doneTardinessUploadSuccessButton"),
+  closeTardinessDuplicateReviewButton: document.querySelector("#closeTardinessDuplicateReviewButton"),
+  cancelTardinessDuplicateReviewButton: document.querySelector("#cancelTardinessDuplicateReviewButton"),
+  uploadSelectedTardinessRowsButton: document.querySelector("#uploadSelectedTardinessRowsButton"),
   tardinessUploadFile: document.querySelector("#tardinessUploadFile"),
   tardinessUploadFileName: document.querySelector("#tardinessUploadFileName"),
   tardinessUploadRowCount: document.querySelector("#tardinessUploadRowCount"),
@@ -1441,11 +1467,25 @@ els.mikaUploadDialog.addEventListener("cancel", (event) => {
 els.tardinessUploadDialog.addEventListener("close", () => {
   state.tardinessUploadReadToken += 1;
   state.readingTardinessUpload = false;
+  state.validatingTardinessUpload = false;
   state.tardinessUploadRows = null;
+  state.tardinessUploadDuplicates = [];
   updateCrudControls();
   applyPendingAppUpdate();
 });
 els.tardinessUploadDialog.addEventListener("cancel", (event) => {
+  if (state.savingTardinessUpload || state.validatingTardinessUpload) {
+    event.preventDefault();
+  }
+});
+els.tardinessUploadSuccessDialog.addEventListener("close", applyPendingAppUpdate);
+els.tardinessArchiveDialog.addEventListener("close", () => {
+  state.tardinessArchiveReadToken += 1;
+  state.loadingTardinessArchives = false;
+  updateCrudControls();
+  applyPendingAppUpdate();
+});
+els.tardinessUploadDuplicateDialog.addEventListener("cancel", (event) => {
   if (state.savingTardinessUpload) event.preventDefault();
 });
 els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
@@ -1607,8 +1647,30 @@ els.closeTardinessSummaryButton.addEventListener("click", () =>
 );
 els.tardinessAddEntryButton.addEventListener("click", openTardinessEntryDialog);
 els.tardinessUploadButton.addEventListener("click", openTardinessUploadDialog);
-els.tardinessUploadForm.addEventListener("submit", saveTardinessUpload);
+els.tardinessBackupButton.addEventListener("click", backupTardinessData);
+els.tardinessViewArchivesButton.addEventListener("click", openTardinessArchives);
+els.tardinessArchiveSelect.addEventListener("change", loadTardinessArchiveValues);
+els.closeTardinessArchiveDialogButton.addEventListener("click", () =>
+  els.tardinessArchiveDialog.close()
+);
+els.tardinessUploadForm.addEventListener("submit", validateTardinessUpload);
 els.tardinessUploadFile.addEventListener("change", updateTardinessUploadPreview);
+els.closeTardinessDuplicateReviewButton.addEventListener("click", () =>
+  els.tardinessUploadDuplicateDialog.close()
+);
+els.cancelTardinessDuplicateReviewButton.addEventListener("click", () =>
+  els.tardinessUploadDuplicateDialog.close()
+);
+els.uploadSelectedTardinessRowsButton.addEventListener(
+  "click",
+  saveTardinessUpload,
+);
+els.closeTardinessUploadSuccessButton.addEventListener("click", () =>
+  els.tardinessUploadSuccessDialog.close()
+);
+els.doneTardinessUploadSuccessButton.addEventListener("click", () =>
+  els.tardinessUploadSuccessDialog.close()
+);
 els.closeTardinessUploadButton.addEventListener("click", () =>
   els.tardinessUploadDialog.close()
 );
@@ -2222,7 +2284,20 @@ function updateCrudControls() {
   els.tardinessUploadButton.classList.toggle("hidden", !canUploadTardiness);
   els.tardinessUploadButton.disabled =
     !canUploadTardiness || !state.headers.length ||
-    state.readingTardinessUpload || state.savingTardinessUpload;
+    state.readingTardinessUpload || state.validatingTardinessUpload ||
+    state.savingTardinessUpload;
+  const canBackupTardiness = canUploadTardiness &&
+    state.profile?.role === "master_admin";
+  els.tardinessBackupButton.classList.toggle("hidden", !canBackupTardiness);
+  els.tardinessBackupButton.disabled =
+    !canBackupTardiness || !state.rows.length ||
+    state.savingTardinessBackup || state.loadingTardinessArchives ||
+    state.savingTardinessUpload || state.savingTardinessEntry ||
+    state.savingTardinessRow || state.isRefreshing;
+  els.tardinessViewArchivesButton.classList.toggle("hidden", !canUploadTardiness);
+  els.tardinessViewArchivesButton.disabled =
+    !canUploadTardiness || state.loadingTardinessArchives ||
+    state.savingTardinessBackup;
   els.mikaUploadButton.classList.toggle("hidden", !canAddMasterlist);
   els.mikaUploadButton.disabled =
     !canAddMasterlist || !state.headers.length || state.readingMikaUpload ||
@@ -2982,7 +3057,10 @@ function clearTableData() {
 function updateRefreshButton() {
   els.refreshButton.disabled = state.isRefreshing || state.savingMomRows ||
     state.savingMomCells > 0 || state.savingTardinessEntry ||
-    state.readingTardinessUpload || state.savingTardinessUpload ||
+    state.readingTardinessUpload || state.validatingTardinessUpload ||
+    state.savingTardinessUpload ||
+    state.savingTardinessBackup ||
+    state.loadingTardinessArchives ||
     !getActiveSource();
   els.refreshButtonLabel.textContent = state.isRefreshing ? "Refreshing..." : "Refresh";
 }
@@ -3024,7 +3102,8 @@ function reloadForAppUpdate() {
     state.manningSummarySaveCount > 0 ||
     state.changingPassword || els.changePasswordDialog.open ||
     els.rowDialog.open || els.mikaUploadDialog.open ||
-    els.tardinessUploadDialog.open ||
+    els.tardinessUploadDialog.open || els.tardinessUploadSuccessDialog.open ||
+    els.tardinessArchiveDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
@@ -3033,6 +3112,8 @@ function reloadForAppUpdate() {
     els.confirmDialog.open ||
     state.isRefreshing || state.savingRow || state.savingMikaUpload ||
     state.savingTardinessUpload ||
+    state.savingTardinessBackup ||
+    state.loadingTardinessArchives ||
     state.deletingRow ||
     state.savingMomRows || state.savingMomCells > 0 ||
     state.savingTardinessEntry || state.savingDropdownOption ||
@@ -3054,13 +3135,15 @@ function applyPendingAppUpdate() {
     state.deletingRow || state.savingMomRows || state.savingMomCells > 0
     || state.savingTardinessEntry || state.savingDropdownOption ||
     state.savingTardinessUpload ||
+    state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.isAttendanceSummaryLoading
   ) return;
   if (
     state.manningSectionSummaryOpen ||
     els.changePasswordDialog.open ||
     els.rowDialog.open || els.mikaUploadDialog.open ||
-    els.tardinessUploadDialog.open ||
+    els.tardinessUploadDialog.open || els.tardinessUploadSuccessDialog.open ||
+    els.tardinessArchiveDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
@@ -4635,8 +4718,8 @@ function openTardinessEntryDialog() {
   els.tardinessEntryEyebrow.textContent =
     `${getMonitoringLabel()} monitoring`;
   els.tardinessEntryHelp.textContent = absentDashboard
-    ? "MONTH is filled from DATE. Employee details are matched by EMPCODE against employee records and MASTERLIST TEMPLATE."
-    : "MONTH is filled from DATE. LATE RANGE is calculated from LABEL. Employee details are matched by EMPCODE against employee records and MASTERLIST TEMPLATE.";
+    ? "WEEK is entered manually. MONTH is filled from DATE. Employee details are matched by EMPCODE against employee records and MASTERLIST TEMPLATE."
+    : "WEEK is entered manually. MONTH is filled from DATE. LATE RANGE is calculated from LABEL. Employee details are matched by EMPCODE against employee records and MASTERLIST TEMPLATE.";
   els.tardinessEntrySaveButton.disabled = false;
   els.tardinessEntrySaveButton.textContent = "Add entry";
   if (!absentDashboard) updateTardinessEntryLateRange();
@@ -7580,6 +7663,7 @@ function parseTardinessUploadWorkbook(XLSX, workbook) {
   const aliases = {
     empcode: ["empcode", "emploc", "employee code", "emp code"],
     fullname: ["name", "full name", "fullname", "employee name"],
+    week: ["week"],
     date: ["date"],
     timein: ["time in", "timein"],
     lateperminute: ["late (per minute)", "late per minute", "lateperminute"],
@@ -7589,6 +7673,7 @@ function parseTardinessUploadWorkbook(XLSX, workbook) {
   const requiredFields = [
     "empcode",
     "fullname",
+    "week",
     "date",
     "timein",
     "lateperminute",
@@ -7651,11 +7736,11 @@ function parseTardinessUploadWorkbook(XLSX, workbook) {
   if (!matches.length) {
     if (malformedHeaderFound) {
       throw new Error(
-        "The header row needs unique EMPCODE/EMPLOC, NAME, DATE, TIME IN, LATE (PER MINUTE), and LABEL columns.",
+        "The header row needs unique EMPCODE/EMPLOC, NAME, WEEK, DATE, TIME IN, LATE (PER MINUTE), and LABEL columns.",
       );
     }
     throw new Error(
-      "Could not find the tardiness headers. Include EMPCODE or EMPLOC, NAME, DATE, TIME IN, LATE (PER MINUTE), and LABEL.",
+      "Could not find the tardiness headers. Include EMPCODE or EMPLOC, NAME, WEEK, DATE, TIME IN, LATE (PER MINUTE), and LABEL.",
     );
   }
 
@@ -7674,6 +7759,7 @@ function parseTardinessUploadWorkbook(XLSX, workbook) {
     const value = (field) => String(row[columnIndexes[field]] ?? "").trim();
     const empcode = value("empcode").toUpperCase();
     const fullname = value("fullname");
+    const week = value("week");
     const dateValue = String(row[columnIndexes.date] ?? "").trim().replace(
       /^(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\s*,\s*/i,
       "",
@@ -7695,6 +7781,7 @@ function parseTardinessUploadWorkbook(XLSX, workbook) {
     const issues = [];
     if (!empcode) issues.push("missing employee code");
     if (!fullname) issues.push("missing name");
+    if (!week) issues.push("missing WEEK");
     if (!date) issues.push("invalid date");
     if (!timein) issues.push("invalid time in");
     if (!lateperminute) issues.push("missing late minutes");
@@ -7711,10 +7798,6 @@ function parseTardinessUploadWorkbook(XLSX, workbook) {
       continue;
     }
     const dateIso = date.toISOString().slice(0, 10);
-    const firstWeekday = new Date(
-      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1),
-    ).getUTCDay();
-    const week = `WEEK ${Math.ceil((date.getUTCDate() + firstWeekday) / 7)}`;
     rows.push({
       excelRowNumber,
       empcode,
@@ -7750,6 +7833,368 @@ async function parseTardinessUploadFile(file) {
   return parseTardinessUploadWorkbook(XLSX, workbook);
 }
 
+function tardinessUploadDuplicateKey(empCode, fullname, timeIn, rawTimeIn) {
+  const normalizedCode = String(empCode ?? "").trim().toUpperCase();
+  const normalizedName = String(fullname ?? "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toUpperCase();
+  const normalizedTime = formatTardinessUploadTime(timeIn, rawTimeIn);
+  if (!normalizedCode || !normalizedName || !normalizedTime) return "";
+  return JSON.stringify([normalizedCode, normalizedName, normalizedTime]);
+}
+
+function findTardinessUploadDuplicates(uploadRows, values, rawValues) {
+  if (!Array.isArray(values)) {
+    throw new Error("The system sheet returned invalid data for duplicate validation.");
+  }
+  const systemRawValues = Array.isArray(rawValues) ? rawValues : [];
+  const headerRowNumber = detectHeaderRow(values);
+  if (!headerRowNumber) {
+    throw new Error("Could not find the header row in the current Tardiness sheet.");
+  }
+  const headers = values[headerRowNumber - 1] || [];
+  const findColumn = (aliases) => {
+    const aliasKeys = new Set(aliases.map(normalizeHeader));
+    const indexes = headers.flatMap((header, index) =>
+      aliasKeys.has(normalizeHeader(header)) ? [index] : []
+    );
+    return indexes.length === 1 ? indexes[0] : -1;
+  };
+  const columns = {
+    empcode: findColumn(["EMPLOC", "EMPCODE", "EMPLOYEE CODE", "EMP CODE"]),
+    fullname: findColumn(["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"]),
+    timein: findColumn(["TIME IN", "TIMEIN"]),
+  };
+  const missingColumns = Object.entries(columns)
+    .filter(([, index]) => index < 0)
+    .map(([field]) =>
+      field === "empcode" ? "EMPLOC/EMPCODE" :
+      field === "fullname" ? "FULL NAME" : "TIME IN"
+    );
+  if (missingColumns.length) {
+    throw new Error(
+      `Duplicate validation needs unique ${missingColumns.join(", ")} columns in the system sheet.`,
+    );
+  }
+
+  const systemRowsByKey = new Map();
+  for (let rowIndex = headerRowNumber; rowIndex < values.length; rowIndex += 1) {
+    const row = values[rowIndex] || [];
+    const rawRow = systemRawValues[rowIndex] || [];
+    const key = tardinessUploadDuplicateKey(
+      row[columns.empcode],
+      row[columns.fullname],
+      row[columns.timein],
+      rawRow[columns.timein],
+    );
+    if (!key) continue;
+    const existing = systemRowsByKey.get(key) || [];
+    const timeIn = formatTardinessUploadTime(
+      row[columns.timein],
+      rawRow[columns.timein],
+    );
+    existing.push({
+      rowNumber: rowIndex + 1,
+      empcode: String(row[columns.empcode] ?? "").trim(),
+      fullname: String(row[columns.fullname] ?? "").trim(),
+      timein: formatTardinessTime(timeIn),
+    });
+    systemRowsByKey.set(key, existing);
+  }
+
+  return uploadRows.flatMap((fileRow, uploadIndex) => {
+    const key = tardinessUploadDuplicateKey(
+      fileRow.empcode,
+      fileRow.fullname,
+      fileRow.timein,
+    );
+    const matches = key ? systemRowsByKey.get(key) || [] : [];
+    return matches.length
+      ? [{ uploadIndex, fileRow, systemRows: matches, selected: false }]
+      : [];
+  });
+}
+
+function getTardinessUploadRowsToImport(uploadRows, duplicates) {
+  const duplicateIndexes = new Set(
+    duplicates.map((duplicate) => duplicate.uploadIndex),
+  );
+  return uploadRows.filter((row, index) => !duplicateIndexes.has(index));
+}
+
+function createTardinessDuplicateCell(value) {
+  const cell = document.createElement("td");
+  cell.textContent = value || "—";
+  return cell;
+}
+
+function showTardinessUploadSuccess(rows, addedCount, refreshed) {
+  els.tardinessUploadSuccessStatus.textContent = refreshed
+    ? `${addedCount} tardiness ${
+      addedCount === 1 ? "entry was" : "entries were"
+    } successfully uploaded.`
+    : `${addedCount} tardiness ${
+      addedCount === 1 ? "entry was" : "entries were"
+    } uploaded, but the table could not refresh. Use Refresh to verify the current table.`;
+  els.tardinessUploadSuccessList.replaceChildren();
+  rows.forEach((row) => {
+    const tableRow = document.createElement("tr");
+    [
+      row.empcode,
+      row.fullname,
+      row.date,
+      row.week,
+      row.sectionbldg,
+      row.position,
+      row.timein,
+      row.lateperminute,
+      row.label,
+    ].forEach((value) => {
+      tableRow.appendChild(createTardinessDuplicateCell(value));
+    });
+    els.tardinessUploadSuccessList.appendChild(tableRow);
+  });
+  els.tardinessUploadSuccessDialog.showModal();
+}
+
+function renderTardinessArchiveTable(values) {
+  const headerRowNumber = detectHeaderRow(values);
+  if (!headerRowNumber) {
+    throw new Error("The selected archive does not contain a recognizable header row.");
+  }
+  const headers = [...(values[headerRowNumber - 1] || [])].map((value) =>
+    String(value ?? "").trim()
+  );
+  while (headers.length && !headers[headers.length - 1]) headers.pop();
+  if (!headers.length) {
+    throw new Error("The selected archive does not contain table columns.");
+  }
+  els.tardinessArchiveTableHead.replaceChildren();
+  els.tardinessArchiveTableBody.replaceChildren();
+  const headerRow = document.createElement("tr");
+  headers.forEach((value) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = value || "—";
+    headerRow.appendChild(cell);
+  });
+  els.tardinessArchiveTableHead.appendChild(headerRow);
+  values.slice(headerRowNumber).forEach((row) => {
+    if (!row?.some((value) => String(value ?? "").trim())) return;
+    const tableRow = document.createElement("tr");
+    headers.forEach((_, index) => {
+      tableRow.appendChild(createTardinessDuplicateCell(row[index]));
+    });
+    els.tardinessArchiveTableBody.appendChild(tableRow);
+  });
+}
+
+async function loadTardinessArchiveValues() {
+  const archiveId = els.tardinessArchiveSelect.value;
+  if (!archiveId) return;
+  const readToken = ++state.tardinessArchiveReadToken;
+  state.loadingTardinessArchives = true;
+  els.tardinessArchiveStatus.classList.remove("error");
+  els.tardinessArchiveStatus.textContent = "Loading archived data...";
+  updateCrudControls();
+  updateRefreshButton();
+  try {
+    const result = await api("tardinessArchiveValues", {
+      sheetName: state.sheetName,
+      archiveId,
+    });
+    if (
+      readToken !== state.tardinessArchiveReadToken ||
+      !els.tardinessArchiveDialog.open ||
+      archiveId !== els.tardinessArchiveSelect.value
+    ) return;
+    renderTardinessArchiveTable(result.values || []);
+    const archive = state.tardinessArchives.find((item) => item.id === archiveId);
+    els.tardinessArchiveStatus.textContent = archive
+      ? `${archive.record_count} archived ${
+        archive.record_count === 1 ? "entry" : "entries"
+      } from ${archive.archive_name}.`
+      : "Archived data loaded.";
+  } catch (error) {
+    if (readToken !== state.tardinessArchiveReadToken) return;
+    els.tardinessArchiveStatus.classList.add("error");
+    els.tardinessArchiveStatus.textContent =
+      error.message || "Could not load the selected archive.";
+    els.tardinessArchiveTableHead.replaceChildren();
+    els.tardinessArchiveTableBody.replaceChildren();
+  } finally {
+    if (readToken === state.tardinessArchiveReadToken) {
+      state.loadingTardinessArchives = false;
+      updateCrudControls();
+      updateRefreshButton();
+      applyPendingAppUpdate();
+    }
+  }
+}
+
+async function openTardinessArchives() {
+  if (
+    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
+    state.loadingTardinessArchives || state.savingTardinessBackup
+  ) return;
+  const readToken = ++state.tardinessArchiveReadToken;
+  state.loadingTardinessArchives = true;
+  state.tardinessArchives = [];
+  els.tardinessArchiveSelect.replaceChildren();
+  els.tardinessArchiveSelect.disabled = true;
+  els.tardinessArchiveStatus.classList.remove("error");
+  els.tardinessArchiveStatus.textContent = "Loading available backups...";
+  els.tardinessArchiveTableHead.replaceChildren();
+  els.tardinessArchiveTableBody.replaceChildren();
+  els.tardinessArchiveDialog.showModal();
+  updateCrudControls();
+  updateRefreshButton();
+  try {
+    const result = await api("tardinessArchiveList", {
+      sheetName: state.sheetName,
+    });
+    if (
+      readToken !== state.tardinessArchiveReadToken ||
+      !els.tardinessArchiveDialog.open
+    ) return;
+    state.tardinessArchives = Array.isArray(result.archives)
+      ? result.archives
+      : [];
+    if (!state.tardinessArchives.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "No backups yet";
+      els.tardinessArchiveSelect.appendChild(option);
+      els.tardinessArchiveStatus.textContent =
+        "No tardiness backups have been created for this sheet.";
+      return;
+    }
+    state.tardinessArchives.forEach((archive) => {
+      const option = document.createElement("option");
+      option.value = archive.id;
+      option.textContent =
+        `${archive.archive_name} (${archive.record_count} ${
+          archive.record_count === 1 ? "entry" : "entries"
+        })`;
+      els.tardinessArchiveSelect.appendChild(option);
+    });
+    els.tardinessArchiveSelect.disabled = false;
+    await loadTardinessArchiveValues();
+  } catch (error) {
+    if (readToken !== state.tardinessArchiveReadToken) return;
+    els.tardinessArchiveStatus.classList.add("error");
+    els.tardinessArchiveStatus.textContent =
+      error.message || "Could not load tardiness backups.";
+  } finally {
+    if (readToken === state.tardinessArchiveReadToken) {
+      state.loadingTardinessArchives = false;
+      updateCrudControls();
+      updateRefreshButton();
+      applyPendingAppUpdate();
+    }
+  }
+}
+
+function updateTardinessDuplicateUploadButton() {
+  const duplicates = state.tardinessUploadDuplicates;
+  const uploadRows = state.tardinessUploadRows || [];
+  const totalRows = uploadRows.length;
+  const importableCount = getTardinessUploadRowsToImport(
+    uploadRows,
+    duplicates,
+  ).length;
+  els.uploadSelectedTardinessRowsButton.disabled =
+    importableCount === 0 || state.savingTardinessUpload;
+  els.uploadSelectedTardinessRowsButton.textContent = importableCount
+    ? `Upload ${importableCount} non-duplicate ${
+      importableCount === 1 ? "entry" : "entries"
+    }`
+    : "No non-duplicate entries";
+  const nonDuplicateCount = totalRows - duplicates.length;
+  els.tardinessUploadDuplicateSummary.textContent = duplicates.length
+    ? `${duplicates.length} uploaded ${
+      duplicates.length === 1 ? "row matches" : "rows match"
+    } system data on EMPLOC/EMPCODE, FULL NAME, and TIME IN. The ${nonDuplicateCount} non-duplicate ${
+      nonDuplicateCount === 1 ? "entry is" : "entries are"
+    } included automatically. Duplicate file rows are never uploaded. If any are checked, you will be asked to confirm uploading only the non-duplicate entries.`
+    : `No duplicates found. All ${totalRows} uploaded ${
+      totalRows === 1 ? "entry is" : "entries are"
+    } ready to upload.`;
+}
+
+function renderTardinessUploadDuplicateReview() {
+  const duplicates = state.tardinessUploadDuplicates;
+  els.tardinessUploadDuplicateList.replaceChildren();
+  const duplicateGroups = new Map();
+  duplicates.forEach((duplicate) => {
+    const key = tardinessUploadDuplicateKey(
+      duplicate.fileRow.empcode,
+      duplicate.fileRow.fullname,
+      duplicate.fileRow.timein,
+    ) || `upload-row-${duplicate.uploadIndex}`;
+    const group = duplicateGroups.get(key) || {
+      fileDuplicates: [],
+      systemRows: duplicate.systemRows,
+    };
+    group.fileDuplicates.push(duplicate);
+    duplicateGroups.set(key, group);
+  });
+
+  duplicateGroups.forEach((group) => {
+    group.fileDuplicates.forEach((duplicate, index) => {
+      const fileRow = document.createElement("tr");
+      fileRow.className = "tardiness-upload-duplicate-file-row";
+      if (index === 0) {
+        fileRow.classList.add("tardiness-upload-duplicate-group-start");
+      }
+      const fileLabel = document.createElement("label");
+      fileLabel.className = "tardiness-upload-duplicate-source-label";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = duplicate.selected;
+      checkbox.setAttribute(
+        "aria-label",
+        `Select duplicate Excel row ${duplicate.fileRow.excelRowNumber}; it will not be uploaded`,
+      );
+      checkbox.addEventListener("change", () => {
+        duplicate.selected = checkbox.checked;
+        updateTardinessDuplicateUploadButton();
+      });
+      const fileSource = document.createElement("span");
+      fileSource.textContent = "FROM EXCEL";
+      fileLabel.append(checkbox, fileSource);
+      const fileSourceCell = document.createElement("td");
+      fileSourceCell.appendChild(fileLabel);
+      fileRow.append(
+        fileSourceCell,
+        createTardinessDuplicateCell(duplicate.fileRow.empcode),
+        createTardinessDuplicateCell(duplicate.fileRow.fullname),
+        createTardinessDuplicateCell(duplicate.fileRow.timein),
+      );
+      els.tardinessUploadDuplicateList.appendChild(fileRow);
+    });
+
+    group.systemRows.forEach((systemRow) => {
+      const systemRowElement = document.createElement("tr");
+      systemRowElement.className = "tardiness-upload-duplicate-system-row";
+      const systemLabel = document.createElement("div");
+      systemLabel.className = "tardiness-upload-duplicate-source-system";
+      systemLabel.textContent = "FROM SYSTEM";
+      const systemSourceCell = document.createElement("td");
+      systemSourceCell.appendChild(systemLabel);
+      systemRowElement.append(
+        systemSourceCell,
+        createTardinessDuplicateCell(systemRow.empcode),
+        createTardinessDuplicateCell(systemRow.fullname),
+        createTardinessDuplicateCell(systemRow.timein),
+      );
+      els.tardinessUploadDuplicateList.appendChild(systemRowElement);
+    });
+  });
+  updateTardinessDuplicateUploadButton();
+}
+
 function openTardinessUploadDialog() {
   if (
     !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
@@ -7757,8 +8202,11 @@ function openTardinessUploadDialog() {
   ) return;
   state.tardinessUploadReadToken += 1;
   state.readingTardinessUpload = false;
+  state.validatingTardinessUpload = false;
   state.tardinessUploadRows = null;
+  state.tardinessUploadDuplicates = [];
   els.tardinessUploadForm.reset();
+  els.submitTardinessUploadButton.textContent = "Validate";
   els.tardinessUploadFileName.textContent = "No file selected.";
   els.tardinessUploadRowCount.textContent = "";
   els.tardinessUploadRowCount.classList.add("hidden");
@@ -7773,6 +8221,7 @@ async function updateTardinessUploadPreview() {
   const readToken = ++state.tardinessUploadReadToken;
   const file = els.tardinessUploadFile.files[0];
   state.tardinessUploadRows = null;
+  state.tardinessUploadDuplicates = [];
   els.tardinessUploadFileName.textContent = file
     ? file.name
     : "No file selected.";
@@ -7889,7 +8338,7 @@ async function updateTardinessUploadPreview() {
     els.tardinessUploadRowCount.textContent =
       `${rows.length} tardiness ${rows.length === 1 ? "entry" : "entries"} ready. Employee details match the current records.`;
     els.tardinessUploadMessage.textContent =
-      "Transfer to IDR will be set to NO for all imported entries.";
+      "WEEK values will be imported from Excel as provided. Transfer to IDR will be set to NO for all imported entries.";
     els.tardinessUploadMessage.classList.remove("hidden", "error");
     els.tardinessUploadMessage.classList.add("success");
   } catch (error) {
@@ -7907,43 +8356,122 @@ async function updateTardinessUploadPreview() {
     if (readToken === state.tardinessUploadReadToken) {
       state.readingTardinessUpload = false;
       els.submitTardinessUploadButton.disabled =
-        !state.tardinessUploadRows || state.savingTardinessUpload;
+        !state.tardinessUploadRows || state.savingTardinessUpload ||
+        state.validatingTardinessUpload;
       updateCrudControls();
       updateRefreshButton();
     }
   }
 }
 
-async function saveTardinessUpload(event) {
+async function validateTardinessUpload(event) {
   event.preventDefault();
-  if (state.savingTardinessUpload || state.readingTardinessUpload) return;
+  if (
+    state.savingTardinessUpload || state.readingTardinessUpload ||
+    state.validatingTardinessUpload
+  ) return;
   const rows = state.tardinessUploadRows;
-  const file = els.tardinessUploadFile.files[0];
-  if (!rows || !file) {
+  if (!rows || !els.tardinessUploadFile.files[0]) {
     els.tardinessUploadMessage.textContent =
       "Choose a valid .xlsx workbook and wait for employee checks to finish.";
     els.tardinessUploadMessage.classList.remove("hidden", "success");
     els.tardinessUploadMessage.classList.add("error");
     return;
   }
-  const confirmed = await confirmModal(
-    `Append ${rows.length} verified tardiness ${
-      rows.length === 1 ? "entry" : "entries"
-    } from "${file.name}" to ${state.sheetName}? Existing rows and headers will not be replaced. Re-uploading the same file may create duplicate entries.`,
-  );
-  if (!confirmed || !els.tardinessUploadDialog.open) return;
 
-  const spreadsheetId = state.spreadsheetId;
+  const sheetName = state.sheetName;
+  const dataLoadId = state.dataLoadId;
+  const readToken = state.tardinessUploadReadToken;
+  state.validatingTardinessUpload = true;
+  els.tardinessUploadFile.disabled = true;
+  els.closeTardinessUploadButton.disabled = true;
+  els.cancelTardinessUploadButton.disabled = true;
+  els.submitTardinessUploadButton.disabled = true;
+  els.submitTardinessUploadButton.textContent = "Validating...";
+  els.tardinessUploadMessage.textContent =
+    "Checking uploaded entries against the current system data...";
+  els.tardinessUploadMessage.classList.remove("hidden", "error", "success");
+  updateCrudControls();
+  updateRefreshButton();
+  try {
+    const systemData = await api("values", { sheetName });
+    if (
+      readToken !== state.tardinessUploadReadToken ||
+      dataLoadId !== state.dataLoadId ||
+      sheetName !== state.sheetName ||
+      !els.tardinessUploadDialog.open
+    ) return;
+    state.tardinessUploadDuplicates = findTardinessUploadDuplicates(
+      rows,
+      systemData.values || [],
+      systemData.rawValues || [],
+    );
+    renderTardinessUploadDuplicateReview();
+    els.tardinessUploadDuplicateDialog.showModal();
+  } catch (error) {
+    if (readToken !== state.tardinessUploadReadToken) return;
+    els.tardinessUploadMessage.textContent =
+      error.message || "Could not validate uploaded entries.";
+    els.tardinessUploadMessage.classList.remove("hidden", "success");
+    els.tardinessUploadMessage.classList.add("error");
+  } finally {
+    state.validatingTardinessUpload = false;
+    els.tardinessUploadFile.disabled = false;
+    els.closeTardinessUploadButton.disabled = false;
+    els.cancelTardinessUploadButton.disabled = false;
+    els.submitTardinessUploadButton.disabled =
+      !state.tardinessUploadRows || state.savingTardinessUpload;
+    els.submitTardinessUploadButton.textContent = "Validate";
+    updateCrudControls();
+    updateRefreshButton();
+  }
+}
+
+async function saveTardinessUpload() {
+  if (
+    state.savingTardinessUpload || state.readingTardinessUpload ||
+    state.validatingTardinessUpload || !els.tardinessUploadDialog.open ||
+    !els.tardinessUploadDuplicateDialog.open
+  ) return;
+  const uploadRows = state.tardinessUploadRows;
+  if (!Array.isArray(uploadRows)) {
+    toast("Validate the Excel workbook before uploading entries.");
+    return;
+  }
+  const selectedDuplicateCount = state.tardinessUploadDuplicates.filter(
+    (duplicate) => duplicate.selected,
+  ).length;
+  const rows = getTardinessUploadRowsToImport(
+    uploadRows,
+    state.tardinessUploadDuplicates,
+  );
+  if (!rows.length) {
+    updateTardinessDuplicateUploadButton();
+    return;
+  }
+  if (selectedDuplicateCount) {
+    const confirmed = await confirmModal(
+      `${selectedDuplicateCount} duplicate ${
+        selectedDuplicateCount === 1 ? "entry is" : "entries are"
+      } selected, but duplicate entries will not be uploaded. Only the ${
+        rows.length
+      } non-duplicate ${
+        rows.length === 1 ? "entry will" : "entries will"
+      } be imported. Continue?`,
+    );
+    if (!confirmed) return;
+  }
   const sheetName = state.sheetName;
   const dataLoadId = state.dataLoadId;
   state.savingTardinessUpload = true;
   els.tardinessUploadFile.disabled = true;
   els.closeTardinessUploadButton.disabled = true;
   els.cancelTardinessUploadButton.disabled = true;
-  els.submitTardinessUploadButton.disabled = true;
-  els.submitTardinessUploadButton.textContent = "Importing...";
+  els.uploadSelectedTardinessRowsButton.disabled = true;
+  els.uploadSelectedTardinessRowsButton.textContent = "Importing...";
   els.tardinessUploadMessage.textContent = "Adding entries to the sheet...";
   els.tardinessUploadMessage.classList.remove("hidden", "error", "success");
+  els.tardinessUploadDuplicateDialog.close();
   updateCrudControls();
   updateRefreshButton();
   try {
@@ -7965,15 +8493,12 @@ async function saveTardinessUpload(event) {
       })),
     });
     const refreshed = await loadSheetData(dataLoadId);
+    showTardinessUploadSuccess(rows, result.addedRows, refreshed);
     els.tardinessUploadDialog.close();
-    toast(refreshed
-      ? `${result.addedRows} tardiness ${
-        result.addedRows === 1 ? "entry" : "entries"
-      } added.`
-      : `${result.addedRows} tardiness entries saved, but the table could not refresh. Use Refresh to reload it.`);
   } catch (error) {
     els.tardinessUploadMessage.textContent =
       error.message || "Could not import the tardiness entries.";
+    els.tardinessUploadMessage.classList.remove("hidden", "success");
     els.tardinessUploadMessage.classList.add("error");
   } finally {
     state.savingTardinessUpload = false;
@@ -7981,7 +8506,59 @@ async function saveTardinessUpload(event) {
     els.closeTardinessUploadButton.disabled = false;
     els.cancelTardinessUploadButton.disabled = false;
     els.submitTardinessUploadButton.disabled = !state.tardinessUploadRows;
-    els.submitTardinessUploadButton.textContent = "Import entries";
+    els.submitTardinessUploadButton.textContent = "Validate";
+    updateTardinessDuplicateUploadButton();
+    updateCrudControls();
+    updateRefreshButton();
+    applyPendingAppUpdate();
+  }
+}
+
+async function backupTardinessData() {
+  if (
+    state.profile?.role !== "master_admin" ||
+    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
+    state.savingTardinessBackup || state.loadingTardinessArchives ||
+    state.savingTardinessUpload || state.savingTardinessEntry ||
+    state.savingTardinessRow || state.savingRow || state.isRefreshing
+  ) return;
+  const recordCount = state.rows.length;
+  if (!recordCount) {
+    toast("There are no tardiness entries to back up.");
+    return;
+  }
+  const spreadsheetId = state.spreadsheetId;
+  const sheetName = state.sheetName;
+  const dataLoadId = state.dataLoadId;
+  const confirmed = await confirmModal(
+    `Create a dated Google Sheets backup in the same Drive folder, then clear the ${recordCount} entries from the current table? The table header will be kept. Continue?`,
+  );
+  if (!confirmed) {
+    applyPendingAppUpdate();
+    return;
+  }
+  if (
+    state.spreadsheetId !== spreadsheetId ||
+    state.sheetName !== sheetName ||
+    state.dataLoadId !== dataLoadId
+  ) {
+    applyPendingAppUpdate();
+    return;
+  }
+
+  state.savingTardinessBackup = true;
+  updateCrudControls();
+  updateRefreshButton();
+  try {
+    const result = await api("tardinessArchiveCreate", { sheetName });
+    const refreshed = await loadSheetData(dataLoadId);
+    toast(refreshed
+      ? `${result.archivedRows} entries were backed up as "${result.archiveName}" in Google Drive, and the current table was cleared.`
+      : `Backup "${result.archiveName}" was saved and the current table was cleared, but the table could not refresh. Use Refresh to reload it.`);
+  } catch (error) {
+    toast(error.message || "Could not back up and clear the tardiness table.");
+  } finally {
+    state.savingTardinessBackup = false;
     updateCrudControls();
     updateRefreshButton();
     applyPendingAppUpdate();

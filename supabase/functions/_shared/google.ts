@@ -1,6 +1,7 @@
 import { HttpError } from "./http.ts";
 
 const sheetsApiRoot = "https://sheets.googleapis.com/v4";
+const driveApiRoot = "https://www.googleapis.com/drive/v3";
 let cachedToken: { accessToken: string; expiresAt: number } | null = null;
 
 function base64Url(bytes: Uint8Array): string {
@@ -37,7 +38,10 @@ async function getAccessToken(): Promise<string> {
   );
   const payload = base64Url(new TextEncoder().encode(JSON.stringify({
     iss: serviceAccountEmail,
-    scope: "https://www.googleapis.com/auth/spreadsheets",
+    scope: [
+      "https://www.googleapis.com/auth/spreadsheets",
+      "https://www.googleapis.com/auth/drive",
+    ].join(" "),
     aud: "https://oauth2.googleapis.com/token",
     iat: now,
     exp: now + 3600,
@@ -131,6 +135,41 @@ export async function googleApi(path: string, init: RequestInit = {}) {
       502,
       googleError?.message ||
         `Google Sheets request failed (${response.status}).`,
+    );
+  }
+  return result;
+}
+
+export async function googleDriveApi(path: string, init: RequestInit = {}) {
+  const accessToken = await getAccessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${driveApiRoot}/${path}`, {
+      ...init,
+      headers: {
+        ...(init.headers || {}),
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+    });
+  } catch {
+    throw new HttpError(502, "Could not reach Google Drive.");
+  }
+  const text = await response.text();
+  let result: Record<string, unknown> = {};
+  if (text) {
+    try {
+      result = JSON.parse(text);
+    } catch {
+      throw new HttpError(502, "Google Drive returned an unreadable response.");
+    }
+  }
+  if (!response.ok) {
+    const googleError = result.error as { message?: string } | undefined;
+    throw new HttpError(
+      502,
+      googleError?.message ||
+        `Google Drive request failed (${response.status}).`,
     );
   }
   return result;

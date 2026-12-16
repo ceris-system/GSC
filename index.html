@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v300" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v311" />
     <script src="./disable-pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -419,6 +419,12 @@
               <button id="tardinessUploadButton" class="secondary-button compact tardiness-upload-button" type="button">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 16V5.83L7.41 9.41 6 8l6-6 6 6-1.41 1.41L13 5.83V16h-2zm-6 3h14v2H5v-2z" /></svg>
                 <span>UPLOAD EXCEL</span>
+              </button>
+              <button id="tardinessBackupButton" class="secondary-button compact" type="button">
+                BACKUP &amp; CLEAR
+              </button>
+              <button id="tardinessViewArchivesButton" class="secondary-button compact" type="button">
+                VIEW ARCHIVES
               </button>
               <button id="tardinessAddEntryButton" class="secondary-button compact tardiness-add-entry-button" type="button">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z" /></svg>
@@ -836,7 +842,7 @@
             </div>
             <button id="tardinessEntryCloseButton" class="close-button" type="button" aria-label="Close">×</button>
           </div>
-          <p id="tardinessEntryHelp" class="field-help tardiness-entry-help">MONTH is filled from DATE. LATE RANGE is calculated from LABEL.</p>
+          <p id="tardinessEntryHelp" class="field-help tardiness-entry-help">WEEK is entered manually. MONTH is filled from DATE. LATE RANGE is calculated from LABEL.</p>
           <div id="tardinessEntryFields" class="tardiness-entry-fields">
             <div class="tardiness-entry-group" data-monitoring-entry-group="tardiness">
               <label>WEEK
@@ -980,9 +986,87 @@
           <p id="tardinessUploadMessage" class="form-message hidden" role="status" aria-live="polite"></p>
           <div class="dialog-actions">
             <button id="cancelTardinessUploadButton" class="secondary-button" type="button">Cancel</button>
-            <button id="submitTardinessUploadButton" class="primary-button" type="submit" disabled>Import entries</button>
+            <button id="submitTardinessUploadButton" class="primary-button" type="submit" disabled>Validate</button>
           </div>
         </form>
+      </dialog>
+      <dialog id="tardinessUploadDuplicateDialog" class="tardiness-upload-duplicate-dialog" aria-labelledby="tardinessUploadDuplicateTitle">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">Tardiness monitoring</p>
+            <h2 id="tardinessUploadDuplicateTitle">Review duplicate entries</h2>
+          </div>
+          <button id="closeTardinessDuplicateReviewButton" class="close-button" type="button" aria-label="Close">×</button>
+        </div>
+        <p id="tardinessUploadDuplicateSummary" class="field-help" role="status" aria-live="polite"></p>
+        <div class="tardiness-upload-duplicate-table-scroll">
+          <table class="tardiness-upload-duplicate-table">
+            <thead>
+              <tr>
+                <th scope="col">SOURCE</th>
+                <th scope="col">EMPLOC / EMPCODE</th>
+                <th scope="col">FULL NAME</th>
+                <th scope="col">TIME IN</th>
+              </tr>
+            </thead>
+            <tbody id="tardinessUploadDuplicateList"></tbody>
+          </table>
+        </div>
+        <div class="dialog-actions">
+          <button id="cancelTardinessDuplicateReviewButton" class="secondary-button" type="button">Back</button>
+          <button id="uploadSelectedTardinessRowsButton" class="primary-button" type="button" disabled>Upload selected</button>
+        </div>
+      </dialog>
+      <dialog id="tardinessUploadSuccessDialog" class="tardiness-upload-success-dialog" aria-labelledby="tardinessUploadSuccessTitle">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">Tardiness monitoring</p>
+            <h2 id="tardinessUploadSuccessTitle">Upload complete</h2>
+          </div>
+          <button id="closeTardinessUploadSuccessButton" class="close-button" type="button" aria-label="Close">×</button>
+        </div>
+        <p id="tardinessUploadSuccessStatus" class="field-help" role="status" aria-live="polite"></p>
+        <div class="tardiness-upload-success-table-scroll">
+          <table class="tardiness-upload-success-table">
+            <thead>
+              <tr>
+                <th scope="col">EMPLOC / EMPCODE</th>
+                <th scope="col">FULL NAME</th>
+                <th scope="col">DATE</th>
+                <th scope="col">WEEK</th>
+                <th scope="col">SECTION / BUILDING</th>
+                <th scope="col">POSITION</th>
+                <th scope="col">TIME IN</th>
+                <th scope="col">LATE MINUTES</th>
+                <th scope="col">LABEL</th>
+              </tr>
+            </thead>
+            <tbody id="tardinessUploadSuccessList"></tbody>
+          </table>
+        </div>
+        <div class="dialog-actions">
+          <button id="doneTardinessUploadSuccessButton" class="primary-button" type="button">Done</button>
+        </div>
+      </dialog>
+      <dialog id="tardinessArchiveDialog" class="tardiness-archive-dialog" aria-labelledby="tardinessArchiveTitle">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">Tardiness monitoring</p>
+            <h2 id="tardinessArchiveTitle">Archived data</h2>
+          </div>
+          <button id="closeTardinessArchiveDialogButton" class="close-button" type="button" aria-label="Close">×</button>
+        </div>
+        <label for="tardinessArchiveSelect">Choose an archived backup</label>
+        <select id="tardinessArchiveSelect" disabled>
+          <option value="">Loading archives...</option>
+        </select>
+        <p id="tardinessArchiveStatus" class="field-help tardiness-archive-status" role="status" aria-live="polite"></p>
+        <div class="tardiness-archive-table-scroll">
+          <table class="tardiness-archive-table">
+            <thead id="tardinessArchiveTableHead"></thead>
+            <tbody id="tardinessArchiveTableBody"></tbody>
+          </table>
+        </div>
       </dialog>
       <section id="mfrDashboardView" class="mfr-dashboard-view hidden" aria-label="Daily Manning attendance report">
         <header class="mfr-dashboard-header">
@@ -1275,6 +1359,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v301"></script>
+    <script src="app.js?v=pwa-v311"></script>
   </body>
 </html>
