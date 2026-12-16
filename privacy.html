@@ -16,7 +16,7 @@
       <header class="policy-header">
         <p class="eyebrow">Privacy policy</p>
         <h1>Mama Sita's Apps Dashboard</h1>
-        <p class="policy-updated">Effective date: December 1, 2026</p>
+        <p class="policy-updated">Effective date: December 17, 2026</p>
       </header>
 
       <div class="policy-content">
@@ -34,14 +34,16 @@
             Supabase Auth verifies sign-in credentials and stores password hashes. The application stores each
             account's username, role, required-password-change status, and assigned spreadsheet details in Supabase.
             The browser receives a signed-in session token; the application does not store a user's password.
-            A master administrator can delete regular accounts; this removes their sign-in and dashboard assignments
-            but does not delete the Google spreadsheets. The master administrator can also update their own
-            username and password from the user-management page.
+            A master administrator can delete another account, including another master-administrator account,
+            but cannot delete their own account. Deletion removes the account's sign-in and dashboard assignments
+            but does not delete Google spreadsheets. The master administrator can also update their own username
+            and password from the user-management page.
           </p>
           <p>
             Google Sheets requests pass through authenticated Supabase Edge Functions. Each request is checked
-            against the signed-in user's dashboard assignment. Google service-account credentials and the Supabase
-            service-role key are stored as server-side secrets and are not included in the website.
+            against the signed-in user's dashboard assignment. Google service-account credentials, the designated
+            Google Drive backup account's OAuth credentials, and the Supabase service-role key are stored as
+            server-side secrets and are not included in the website.
           </p>
         </section>
 
@@ -56,6 +58,24 @@
           <p>
             Supabase Auth keeps a session token in browser storage so a user can remain signed in. The dashboard
             requires an internet connection to sign in and load spreadsheet data.
+          </p>
+        </section>
+
+        <section>
+          <h2>Google Drive backups</h2>
+          <p>
+            A master administrator can create a Tardiness Monitoring archive. The backend copies the selected
+            monitoring sheet into a separate Google spreadsheet in the source spreadsheet's Drive folder, or in
+            the configured archive folder if the source has no parent folder. The copy is verified before entries
+            are cleared from the live monitoring sheet. The archive remains in Google Drive until an authorized
+            master administrator deletes it.
+          </p>
+          <p>
+            Backups use one designated Google account configured by the system owner; other master administrators
+            do not need to authorize their own Google accounts to run a backup. The Drive permission granted to
+            this account allows access to its Drive files. MADAM uses that access for the backup and archive
+            operations described here. The account's OAuth credentials are stored as Supabase Edge Function
+            secrets and are not sent to users' browsers.
           </p>
         </section>
 
