@@ -1203,6 +1203,8 @@ async function createTardinessArchive(
   sheetName: string,
   sheet: DashboardSheetProperties,
   userId: string,
+  googleDriveAccessToken: string,
+  googleDriveFolderId: string,
 ) {
   const sourceRange = sheetRange(sheetName, "A1:ZZ10000");
   const sourceResult = await googleApi(
@@ -1250,6 +1252,26 @@ async function createTardinessArchive(
       "Could not determine the current spreadsheet's Drive folder. Configure TARDINESS_ARCHIVE_FOLDER_ID and try again.",
     );
   }
+  if (googleDriveFolderId !== parentFolderId) {
+    throw new HttpError(
+      400,
+      "Select the same Google Drive folder that contains the source spreadsheet.",
+    );
+  }
+  const authorizedFolder = await googleDriveApi(
+    `files/${encodeURIComponent(parentFolderId)}?fields=id,mimeType&supportsAllDrives=true`,
+    {},
+    googleDriveAccessToken,
+  ) as { id?: string; mimeType?: string };
+  if (
+    authorizedFolder.id !== parentFolderId ||
+    authorizedFolder.mimeType !== "application/vnd.google-apps.folder"
+  ) {
+    throw new HttpError(
+      400,
+      "The selected Google Drive folder is unavailable to the authorized account.",
+    );
+  }
   if (!sourceFile.parents?.[0]) {
     const parentFolder = await googleDriveApi(
       `files/${encodeURIComponent(parentFolderId)}?fields=mimeType&supportsAllDrives=true`,
@@ -1274,22 +1296,23 @@ async function createTardinessArchive(
       supportsAllDrives: "true",
       fields: "id,name,parents,webViewLink",
     });
-    const created = await googleDriveApi(`files?${createQuery}`, {
-      method: "POST",
-      body: JSON.stringify({
-        name: archiveName,
-        mimeType: "application/vnd.google-apps.spreadsheet",
-        parents: [parentFolderId],
-        appProperties: {
-          madamArchiveType: "tardiness",
-          sourceSpreadsheetId: spreadsheetId,
-          sourceSheetName: sheetName,
-        },
-      }),
-    }) as {
-      id?: string;
-      webViewLink?: string;
-    };
+    const created = await googleDriveApi(
+      `files?${createQuery}`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name: archiveName,
+          mimeType: "application/vnd.google-apps.spreadsheet",
+          parents: [parentFolderId],
+          appProperties: {
+            madamArchiveType: "tardiness",
+            sourceSpreadsheetId: spreadsheetId,
+            sourceSheetName: sheetName,
+          },
+        }),
+      },
+      googleDriveAccessToken,
+    ) as { id?: string; webViewLink?: string };
     if (!created.id) {
       throw new HttpError(502, "Google Sheets did not return the backup file ID.");
     }
@@ -1405,7 +1428,7 @@ async function createTardinessArchive(
 
     return {
       archiveName,
-      archiveUrl: driveFile.webViewLink ||
+      archiveUrl: created.webViewLink ||
         `https://docs.google.com/spreadsheets/d/${archiveSpreadsheetId}/edit`,
       archivedRows: recordCount,
     };
@@ -1415,6 +1438,7 @@ async function createTardinessArchive(
         await googleDriveApi(
           `files/${encodeURIComponent(archiveSpreadsheetId)}?supportsAllDrives=true`,
           { method: "DELETE" },
+          googleDriveAccessToken,
         );
       } catch (cleanupError) {
         console.error("Could not remove incomplete tardiness backup:", cleanupError);
@@ -3230,12 +3254,28 @@ Deno.serve(async (request: Request) => {
     const sheet = findSheet(metadata, sheetName);
 
     if (action === "tardinessArchiveCreate") {
+      const googleDriveAccessToken =
+        typeof body.googleDriveAccessToken === "string"
+          ? body.googleDriveAccessToken.trim()
+          : "";
+      const googleDriveFolderId =
+        typeof body.googleDriveFolderId === "string"
+          ? body.googleDriveFolderId.trim()
+          : "";
+      if (!googleDriveAccessToken || !googleDriveFolderId) {
+        throw new HttpError(
+          400,
+          "Authorize Google Drive and select the archive folder to create a backup.",
+        );
+      }
       return jsonResponse(
         await createTardinessArchive(
           spreadsheetId,
           sheetName,
           sheet,
           user.id,
+          googleDriveAccessToken,
+          googleDriveFolderId,
         ),
       );
     }

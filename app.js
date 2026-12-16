@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v311",
-  "./styles.css?v=pwa-v311",
+  "./app.js?v=pwa-v314",
+  "./styles.css?v=pwa-v314",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -8514,6 +8514,130 @@ async function saveTardinessUpload() {
   }
 }
 
+function requestGoogleDriveAccessToken() {
+  const clientId = window.MADAM_SUPABASE_CONFIG?.googleDriveClientId?.trim();
+  if (!clientId) {
+    throw new Error(
+      "Google Drive authorization is not configured yet. Ask the administrator to add the Google OAuth client ID.",
+    );
+  }
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error(
+      "Google Drive authorization did not load. Refresh the page and try again.",
+    );
+  }
+  return new Promise((resolve, reject) => {
+    try {
+      const tokenClient = oauth2.initTokenClient({
+        client_id: clientId,
+        scope: "https://www.googleapis.com/auth/drive.file",
+        callback: (response) => {
+          if (response.error) {
+            reject(new Error(
+              response.error_description || response.error,
+            ));
+          } else if (typeof response.access_token !== "string") {
+            reject(new Error("Google did not return a Drive access token."));
+          } else {
+            resolve(response.access_token);
+          }
+        },
+        error_callback: (error) => {
+          reject(new Error(
+            error.message || "Google Drive authorization was cancelled.",
+          ));
+        },
+      });
+      tokenClient.requestAccessToken();
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+function loadGooglePickerApi() {
+  return new Promise((resolve, reject) => {
+    const loadPicker = () => {
+      if (!window.gapi?.load) {
+        reject(new Error("Google Drive folder picker did not load. Refresh the page and try again."));
+        return;
+      }
+      window.gapi.load("picker", {
+        callback: () => {
+          if (!window.google?.picker) {
+            reject(new Error("Google Drive folder picker did not load. Refresh the page and try again."));
+            return;
+          }
+          resolve(window.google.picker);
+        },
+        onerror: () => reject(new Error("Google Drive folder picker failed to load.")),
+        ontimeout: () => reject(new Error("Google Drive folder picker timed out. Try again.")),
+        timeout: 10000,
+      });
+    };
+
+    if (window.gapi?.load) {
+      loadPicker();
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://apis.google.com/js/api.js";
+    script.async = true;
+    script.onload = loadPicker;
+    script.onerror = () => reject(new Error("Google Drive folder picker failed to load."));
+    document.head.append(script);
+  });
+}
+
+async function selectGoogleDriveFolder(accessToken) {
+  const config = window.MADAM_SUPABASE_CONFIG;
+  const apiKey = config?.googleDriveApiKey?.trim();
+  const appId = config?.googleDriveAppId?.trim();
+  if (!apiKey || !appId) {
+    throw new Error(
+      "Google Drive folder picker is not configured. Ask the administrator to configure the restricted Picker API key.",
+    );
+  }
+  const picker = await loadGooglePickerApi();
+  return new Promise((resolve, reject) => {
+    try {
+      const folderView = new picker.DocsView(picker.ViewId.FOLDERS)
+        .setIncludeFolders(true)
+        .setSelectFolderEnabled(true);
+      const drivePicker = new picker.PickerBuilder()
+        .addView(folderView)
+        .setOAuthToken(accessToken)
+        .setDeveloperKey(apiKey)
+        .setAppId(appId)
+        .setTitle("Select the Google Drive folder for this backup")
+        .setOrigin(`${window.location.protocol}//${window.location.host}`)
+        .setCallback((data) => {
+          if (data.action === picker.Action.CANCEL) {
+            resolve(null);
+            return;
+          }
+          if (data.action === picker.Action.LOADED) return;
+          if (data.action !== picker.Action.PICKED) {
+            reject(new Error("Google Drive folder selection did not complete."));
+            return;
+          }
+          const folderId = data.docs?.[0]?.id;
+          if (typeof folderId !== "string" || !folderId) {
+            reject(new Error("Google Drive did not return the selected folder."));
+            return;
+          }
+          resolve(folderId);
+        })
+        .build();
+      drivePicker.setVisible(true);
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
 async function backupTardinessData() {
   if (
     state.profile?.role !== "master_admin" ||
@@ -8530,27 +8654,35 @@ async function backupTardinessData() {
   const spreadsheetId = state.spreadsheetId;
   const sheetName = state.sheetName;
   const dataLoadId = state.dataLoadId;
-  const confirmed = await confirmModal(
-    `Create a dated Google Sheets backup in the same Drive folder, then clear the ${recordCount} entries from the current table? The table header will be kept. Continue?`,
-  );
-  if (!confirmed) {
-    applyPendingAppUpdate();
-    return;
-  }
-  if (
-    state.spreadsheetId !== spreadsheetId ||
-    state.sheetName !== sheetName ||
-    state.dataLoadId !== dataLoadId
-  ) {
-    applyPendingAppUpdate();
-    return;
-  }
-
   state.savingTardinessBackup = true;
   updateCrudControls();
   updateRefreshButton();
   try {
-    const result = await api("tardinessArchiveCreate", { sheetName });
+    const googleDriveAccessToken = await requestGoogleDriveAccessToken();
+    const googleDriveFolderId = await selectGoogleDriveFolder(
+      googleDriveAccessToken,
+    );
+    if (!googleDriveFolderId) return;
+    if (
+      state.spreadsheetId !== spreadsheetId ||
+      state.sheetName !== sheetName ||
+      state.dataLoadId !== dataLoadId
+    ) return;
+    const confirmed = await confirmModal(
+      `Create a dated Google Sheets backup in the same Drive folder, then clear the ${recordCount} entries from the current table? The table header will be kept. Continue?`,
+    );
+    if (!confirmed) return;
+    if (
+      state.spreadsheetId !== spreadsheetId ||
+      state.sheetName !== sheetName ||
+      state.dataLoadId !== dataLoadId
+    ) return;
+
+    const result = await api("tardinessArchiveCreate", {
+      sheetName,
+      googleDriveAccessToken,
+      googleDriveFolderId,
+    });
     const refreshed = await loadSheetData(dataLoadId);
     toast(refreshed
       ? `${result.archivedRows} entries were backed up as "${result.archiveName}" in Google Drive, and the current table was cleared.`

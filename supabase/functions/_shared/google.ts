@@ -140,15 +140,19 @@ export async function googleApi(path: string, init: RequestInit = {}) {
   return result;
 }
 
-export async function googleDriveApi(path: string, init: RequestInit = {}) {
-  const accessToken = await getAccessToken();
+export async function googleDriveApi(
+  path: string,
+  init: RequestInit = {},
+  accessToken?: string,
+) {
+  const bearerToken = accessToken || await getAccessToken();
   let response: Response;
   try {
     response = await fetch(`${driveApiRoot}/${path}`, {
       ...init,
       headers: {
         ...(init.headers || {}),
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${bearerToken}`,
         "Content-Type": "application/json",
       },
     });
