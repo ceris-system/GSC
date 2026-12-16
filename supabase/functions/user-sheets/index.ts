@@ -1270,18 +1270,36 @@ async function createTardinessArchive(
   let archiveSpreadsheetId = "";
   let archiveRegistered = false;
   try {
-    const created = await googleApi("spreadsheets", {
+    const createQuery = new URLSearchParams({
+      supportsAllDrives: "true",
+      fields: "id,name,parents,webViewLink",
+    });
+    const created = await googleDriveApi(`files?${createQuery}`, {
       method: "POST",
-      body: JSON.stringify({ properties: { title: archiveName } }),
+      body: JSON.stringify({
+        name: archiveName,
+        mimeType: "application/vnd.google-apps.spreadsheet",
+        parents: [parentFolderId],
+        appProperties: {
+          madamArchiveType: "tardiness",
+          sourceSpreadsheetId: spreadsheetId,
+          sourceSheetName: sheetName,
+        },
+      }),
     }) as {
-      spreadsheetId?: string;
-      sheets?: Array<{ properties?: { sheetId?: number } }>;
+      id?: string;
+      webViewLink?: string;
     };
-    if (!created.spreadsheetId) {
+    if (!created.id) {
       throw new HttpError(502, "Google Sheets did not return the backup file ID.");
     }
-    archiveSpreadsheetId = created.spreadsheetId;
-    const defaultSheetId = created.sheets?.[0]?.properties?.sheetId;
+    archiveSpreadsheetId = created.id;
+    const createdMetadata = await googleApi(
+      spreadsheetMetadataPath(archiveSpreadsheetId),
+    ) as {
+      sheets?: Array<{ properties?: { sheetId?: number } }>;
+    };
+    const defaultSheetId = createdMetadata.sheets?.[0]?.properties?.sheetId;
     if (typeof defaultSheetId !== "number") {
       throw new HttpError(502, "Could not find the backup spreadsheet's initial tab.");
     }
@@ -1316,32 +1334,6 @@ async function createTardinessArchive(
       },
     );
 
-    const backupFile = await googleDriveApi(
-      `files/${encodeURIComponent(archiveSpreadsheetId)}?fields=parents&supportsAllDrives=true`,
-    ) as { parents?: string[] };
-    const moveQuery = new URLSearchParams({
-      addParents: parentFolderId,
-      supportsAllDrives: "true",
-      fields: "id,name,parents,webViewLink",
-    });
-    if (backupFile.parents?.length) {
-      moveQuery.set("removeParents", backupFile.parents.join(","));
-    }
-    const driveFile = await googleDriveApi(
-      `files/${encodeURIComponent(archiveSpreadsheetId)}?${moveQuery}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({
-          name: archiveName,
-          appProperties: {
-            madamArchiveType: "tardiness",
-            sourceSpreadsheetId: spreadsheetId,
-            sourceSheetName: sheetName,
-          },
-        }),
-      },
-    ) as { webViewLink?: string };
-
     const archiveRange = sheetRange(sheetName, "A1:ZZ10000");
     const archiveResult = await googleApi(
       `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${archiveRange}`,
@@ -1367,7 +1359,7 @@ async function createTardinessArchive(
         archive_spreadsheet_id: archiveSpreadsheetId,
         archive_sheet_name: sheetName,
         archive_name: archiveName,
-        archive_url: driveFile.webViewLink ||
+        archive_url: created.webViewLink ||
           `https://docs.google.com/spreadsheets/d/${archiveSpreadsheetId}/edit`,
         record_count: recordCount,
         created_by: userId,
