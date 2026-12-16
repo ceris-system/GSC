@@ -1204,7 +1204,6 @@ async function createTardinessArchive(
   sheet: DashboardSheetProperties,
   userId: string,
   googleDriveAccessToken: string,
-  googleDriveFolderId: string,
 ) {
   const sourceRange = sheetRange(sheetName, "A1:ZZ10000");
   const sourceResult = await googleApi(
@@ -1252,12 +1251,6 @@ async function createTardinessArchive(
       "Could not determine the current spreadsheet's Drive folder. Configure TARDINESS_ARCHIVE_FOLDER_ID and try again.",
     );
   }
-  if (googleDriveFolderId !== parentFolderId) {
-    throw new HttpError(
-      400,
-      "Select the same Google Drive folder that contains the source spreadsheet.",
-    );
-  }
   const authorizedFolder = await googleDriveApi(
     `files/${encodeURIComponent(parentFolderId)}?fields=id,mimeType&supportsAllDrives=true`,
     {},
@@ -1285,10 +1278,36 @@ async function createTardinessArchive(
   }
 
   const timestamp = new Date();
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(timestamp);
+  const dateValues = Object.fromEntries(
+    dateParts
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  const monthNames = [
+    "JANUARY",
+    "FEBRUARY",
+    "MARCH",
+    "APRIL",
+    "MAY",
+    "JUNE",
+    "JULY",
+    "AUGUST",
+    "SEPTEMBER",
+    "OCTOBER",
+    "NOVEMBER",
+    "DECEMBER",
+  ];
+  const monthIndex = Number(dateValues.month) - 1;
+  const dateLabel =
+    `${monthNames[monthIndex]} ${dateValues.day}, ${dateValues.year}`;
   const archiveName =
-    `Tardiness Archive - ${sheetName} - ${
-      timestamp.toISOString().replace(/[:.]/g, "-")
-    }`;
+    `# TARDINESS MONITORING ARCHIVED - ${dateLabel}`;
   let archiveSpreadsheetId = "";
   let archiveRegistered = false;
   try {
@@ -1342,7 +1361,7 @@ async function createTardinessArchive(
 
     const sheetRequests: Record<string, unknown>[] = [{
       updateSheetProperties: {
-        properties: { sheetId: copiedSheet.sheetId, title: sheetName },
+        properties: { sheetId: copiedSheet.sheetId, title: archiveName },
         fields: "title",
       },
     }];
@@ -1357,7 +1376,7 @@ async function createTardinessArchive(
       },
     );
 
-    const archiveRange = sheetRange(sheetName, "A1:ZZ10000");
+    const archiveRange = sheetRange(archiveName, "A1:ZZ10000");
     const archiveResult = await googleApi(
       `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${archiveRange}`,
     );
@@ -2936,6 +2955,19 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
+      [
+        "tardinessArchiveCreate",
+        "tardinessArchiveList",
+        "tardinessArchiveValues",
+      ].includes(action) &&
+      profile.role !== "master_admin"
+    ) {
+      throw new HttpError(
+        403,
+        "Only a master administrator can access tardiness backups.",
+      );
+    }
+    if (
       action === "tardinessArchiveCreate" &&
       profile.role !== "master_admin"
     ) {
@@ -3258,14 +3290,10 @@ Deno.serve(async (request: Request) => {
         typeof body.googleDriveAccessToken === "string"
           ? body.googleDriveAccessToken.trim()
           : "";
-      const googleDriveFolderId =
-        typeof body.googleDriveFolderId === "string"
-          ? body.googleDriveFolderId.trim()
-          : "";
-      if (!googleDriveAccessToken || !googleDriveFolderId) {
+      if (!googleDriveAccessToken) {
         throw new HttpError(
           400,
-          "Authorize Google Drive and select the archive folder to create a backup.",
+          "Authorize Google Drive to create a backup.",
         );
       }
       return jsonResponse(
@@ -3275,7 +3303,6 @@ Deno.serve(async (request: Request) => {
           sheet,
           user.id,
           googleDriveAccessToken,
-          googleDriveFolderId,
         ),
       );
     }

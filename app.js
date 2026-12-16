@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v314",
-  "./styles.css?v=pwa-v314",
+  "./app.js?v=pwa-v319",
+  "./styles.css?v=pwa-v319",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1341,6 +1341,12 @@ const els = {
   tardinessArchiveTableHead: document.querySelector("#tardinessArchiveTableHead"),
   tardinessArchiveTableBody: document.querySelector("#tardinessArchiveTableBody"),
   closeTardinessArchiveDialogButton: document.querySelector("#closeTardinessArchiveDialogButton"),
+  tardinessArchiveTitle: document.querySelector("#tardinessArchiveTitle"),
+  tardinessBackupProgressDialog: document.querySelector("#tardinessBackupProgressDialog"),
+  tardinessBackupProgressTrack: document.querySelector(".tardiness-backup-progress-track"),
+  tardinessBackupProgressBar: document.querySelector("#tardinessBackupProgressBar"),
+  tardinessBackupProgressPercent: document.querySelector("#tardinessBackupProgressPercent"),
+  tardinessBackupProgressMessage: document.querySelector("#tardinessBackupProgressMessage"),
   tardinessEntryDialog: document.querySelector("#tardinessEntryDialog"),
   tardinessEntryForm: document.querySelector("#tardinessEntryForm"),
   tardinessEntryEyebrow: document.querySelector("#tardinessEntryEyebrow"),
@@ -1484,6 +1490,9 @@ els.tardinessArchiveDialog.addEventListener("close", () => {
   state.loadingTardinessArchives = false;
   updateCrudControls();
   applyPendingAppUpdate();
+});
+els.tardinessBackupProgressDialog.addEventListener("cancel", (event) => {
+  if (state.savingTardinessBackup) event.preventDefault();
 });
 els.tardinessUploadDuplicateDialog.addEventListener("cancel", (event) => {
   if (state.savingTardinessUpload) event.preventDefault();
@@ -2294,9 +2303,9 @@ function updateCrudControls() {
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
     state.savingTardinessRow || state.isRefreshing;
-  els.tardinessViewArchivesButton.classList.toggle("hidden", !canUploadTardiness);
+  els.tardinessViewArchivesButton.classList.toggle("hidden", !canBackupTardiness);
   els.tardinessViewArchivesButton.disabled =
-    !canUploadTardiness || state.loadingTardinessArchives ||
+    !canBackupTardiness || state.loadingTardinessArchives ||
     state.savingTardinessBackup;
   els.mikaUploadButton.classList.toggle("hidden", !canAddMasterlist);
   els.mikaUploadButton.disabled =
@@ -7970,10 +7979,18 @@ function renderTardinessArchiveTable(values) {
   if (!headers.length) {
     throw new Error("The selected archive does not contain table columns.");
   }
+  const visibleHeaders = headers
+    .map((value, index) => ({ value, index }))
+    .filter(({ value }) => {
+      const normalized = value.toUpperCase().replace(/[_\s-]+/g, " ").trim();
+      return normalized !== "ACTIONS" &&
+        normalized !== "ACTION" &&
+        normalized !== "OCCURRENCE";
+    });
   els.tardinessArchiveTableHead.replaceChildren();
   els.tardinessArchiveTableBody.replaceChildren();
   const headerRow = document.createElement("tr");
-  headers.forEach((value) => {
+  visibleHeaders.forEach(({ value }) => {
     const cell = document.createElement("th");
     cell.scope = "col";
     cell.textContent = value || "—";
@@ -7983,7 +8000,7 @@ function renderTardinessArchiveTable(values) {
   values.slice(headerRowNumber).forEach((row) => {
     if (!row?.some((value) => String(value ?? "").trim())) return;
     const tableRow = document.createElement("tr");
-    headers.forEach((_, index) => {
+    visibleHeaders.forEach(({ index }) => {
       tableRow.appendChild(createTardinessDuplicateCell(row[index]));
     });
     els.tardinessArchiveTableBody.appendChild(tableRow);
@@ -8011,6 +8028,12 @@ async function loadTardinessArchiveValues() {
     ) return;
     renderTardinessArchiveTable(result.values || []);
     const archive = state.tardinessArchives.find((item) => item.id === archiveId);
+    if (archive?.archive_name) {
+      els.tardinessArchiveTitle.textContent =
+        archive.archive_name.startsWith("# ")
+          ? archive.archive_name
+          : `# ${archive.archive_name}`;
+    }
     els.tardinessArchiveStatus.textContent = archive
       ? `${archive.record_count} archived ${
         archive.record_count === 1 ? "entry" : "entries"
@@ -8527,115 +8550,89 @@ function requestGoogleDriveAccessToken() {
       "Google Drive authorization did not load. Refresh the page and try again.",
     );
   }
-  return new Promise((resolve, reject) => {
+  const cacheKey = "madam-google-drive-access";
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
+    if (
+      cached?.accessToken &&
+      Number(cached.expiresAt) > Date.now() + 60000
+    ) {
+      return Promise.resolve(cached.accessToken);
+    }
+  } catch {}
+
+  const requestToken = (prompt) => new Promise((resolve, reject) => {
     try {
       const tokenClient = oauth2.initTokenClient({
         client_id: clientId,
         scope: "https://www.googleapis.com/auth/drive.file",
+        hint: "mosescoopgroup1@gmail.com",
+        prompt,
         callback: (response) => {
           if (response.error) {
-            reject(new Error(
-              response.error_description || response.error,
-            ));
+            reject({
+              error: response.error,
+              description: response.error_description,
+            });
           } else if (typeof response.access_token !== "string") {
-            reject(new Error("Google did not return a Drive access token."));
+            reject({
+              error: "invalid_response",
+              description: "Google did not return a Drive access token.",
+            });
           } else {
+            const expiresIn = Number(response.expires_in) || 3600;
+            try {
+              sessionStorage.setItem(cacheKey, JSON.stringify({
+                accessToken: response.access_token,
+                expiresAt: Date.now() + expiresIn * 1000,
+              }));
+            } catch {}
             resolve(response.access_token);
           }
         },
         error_callback: (error) => {
-          reject(new Error(
-            error.message || "Google Drive authorization was cancelled.",
-          ));
+          reject({
+            error: "authorization_cancelled",
+            description: error.message || "Google Drive authorization was cancelled.",
+          });
         },
       });
       tokenClient.requestAccessToken();
     } catch (error) {
-      reject(error);
-    }
-  });
-}
-
-function loadGooglePickerApi() {
-  return new Promise((resolve, reject) => {
-    const loadPicker = () => {
-      if (!window.gapi?.load) {
-        reject(new Error("Google Drive folder picker did not load. Refresh the page and try again."));
-        return;
-      }
-      window.gapi.load("picker", {
-        callback: () => {
-          if (!window.google?.picker) {
-            reject(new Error("Google Drive folder picker did not load. Refresh the page and try again."));
-            return;
-          }
-          resolve(window.google.picker);
-        },
-        onerror: () => reject(new Error("Google Drive folder picker failed to load.")),
-        ontimeout: () => reject(new Error("Google Drive folder picker timed out. Try again.")),
-        timeout: 10000,
+      reject({
+        error: "authorization_failed",
+        description: error.message || "Google Drive authorization failed.",
       });
-    };
-
-    if (window.gapi?.load) {
-      loadPicker();
-      return;
     }
+  });
 
-    const script = document.createElement("script");
-    script.src = "https://apis.google.com/js/api.js";
-    script.async = true;
-    script.onload = loadPicker;
-    script.onerror = () => reject(new Error("Google Drive folder picker failed to load."));
-    document.head.append(script);
+  return new Promise((resolve, reject) => {
+    requestToken("none")
+      .then(resolve)
+      .catch((silentError) => {
+        if (
+          ["popup_required", "consent_required", "interaction_required"].includes(
+            silentError.error,
+          )
+        ) {
+          requestToken("")
+            .then(resolve)
+            .catch((error) => reject(new Error(
+              error.description || error.error || "Google Drive authorization failed.",
+            )));
+          return;
+        }
+        reject(new Error(silentError.description || silentError.error));
+      });
   });
 }
 
-async function selectGoogleDriveFolder(accessToken) {
-  const config = window.MADAM_SUPABASE_CONFIG;
-  const apiKey = config?.googleDriveApiKey?.trim();
-  const appId = config?.googleDriveAppId?.trim();
-  if (!apiKey || !appId) {
-    throw new Error(
-      "Google Drive folder picker is not configured. Ask the administrator to configure the restricted Picker API key.",
-    );
-  }
-  const picker = await loadGooglePickerApi();
-  return new Promise((resolve, reject) => {
-    try {
-      const folderView = new picker.DocsView(picker.ViewId.FOLDERS)
-        .setIncludeFolders(true)
-        .setSelectFolderEnabled(true);
-      const drivePicker = new picker.PickerBuilder()
-        .addView(folderView)
-        .setOAuthToken(accessToken)
-        .setDeveloperKey(apiKey)
-        .setAppId(appId)
-        .setTitle("Select the Google Drive folder for this backup")
-        .setOrigin(`${window.location.protocol}//${window.location.host}`)
-        .setCallback((data) => {
-          if (data.action === picker.Action.CANCEL) {
-            resolve(null);
-            return;
-          }
-          if (data.action === picker.Action.LOADED) return;
-          if (data.action !== picker.Action.PICKED) {
-            reject(new Error("Google Drive folder selection did not complete."));
-            return;
-          }
-          const folderId = data.docs?.[0]?.id;
-          if (typeof folderId !== "string" || !folderId) {
-            reject(new Error("Google Drive did not return the selected folder."));
-            return;
-          }
-          resolve(folderId);
-        })
-        .build();
-      drivePicker.setVisible(true);
-    } catch (error) {
-      reject(error);
-    }
-  });
+function setTardinessBackupProgress(percent, message) {
+  const boundedPercent = Math.max(0, Math.min(100, Number(percent) || 0));
+  els.tardinessBackupProgressBar.style.width = `${boundedPercent}%`;
+  els.tardinessBackupProgressPercent.textContent = `${boundedPercent}%`;
+  els.tardinessBackupProgressTrack.setAttribute("aria-valuenow", String(boundedPercent));
+  els.tardinessBackupProgressMessage.textContent = message;
 }
 
 async function backupTardinessData() {
@@ -8654,40 +8651,47 @@ async function backupTardinessData() {
   const spreadsheetId = state.spreadsheetId;
   const sheetName = state.sheetName;
   const dataLoadId = state.dataLoadId;
+  const confirmed = await confirmModal(
+    `Create a dated Google Sheets backup in the same Drive folder, then clear the ${recordCount} entries from the current table? The table header will be kept. Continue?`,
+  );
+  if (!confirmed) return;
+  if (
+    state.spreadsheetId !== spreadsheetId ||
+    state.sheetName !== sheetName ||
+    state.dataLoadId !== dataLoadId
+  ) return;
   state.savingTardinessBackup = true;
   updateCrudControls();
   updateRefreshButton();
+  setTardinessBackupProgress(5, "Authorizing Google Drive...");
+  els.tardinessBackupProgressDialog.showModal();
   try {
     const googleDriveAccessToken = await requestGoogleDriveAccessToken();
-    const googleDriveFolderId = await selectGoogleDriveFolder(
-      googleDriveAccessToken,
-    );
-    if (!googleDriveFolderId) return;
+    setTardinessBackupProgress(30, "Google Drive authorized. Preparing the backup...");
     if (
       state.spreadsheetId !== spreadsheetId ||
       state.sheetName !== sheetName ||
       state.dataLoadId !== dataLoadId
     ) return;
-    const confirmed = await confirmModal(
-      `Create a dated Google Sheets backup in the same Drive folder, then clear the ${recordCount} entries from the current table? The table header will be kept. Continue?`,
-    );
-    if (!confirmed) return;
-    if (
-      state.spreadsheetId !== spreadsheetId ||
-      state.sheetName !== sheetName ||
-      state.dataLoadId !== dataLoadId
-    ) return;
-
+    setTardinessBackupProgress(55, "Copying and verifying the backup...");
     const result = await api("tardinessArchiveCreate", {
       sheetName,
       googleDriveAccessToken,
-      googleDriveFolderId,
     });
+    setTardinessBackupProgress(85, "Refreshing and clearing the current table...");
     const refreshed = await loadSheetData(dataLoadId);
+    setTardinessBackupProgress(100, "Backup complete.");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    if (els.tardinessBackupProgressDialog.open) {
+      els.tardinessBackupProgressDialog.close();
+    }
     toast(refreshed
       ? `${result.archivedRows} entries were backed up as "${result.archiveName}" in Google Drive, and the current table was cleared.`
       : `Backup "${result.archiveName}" was saved and the current table was cleared, but the table could not refresh. Use Refresh to reload it.`);
   } catch (error) {
+    if (els.tardinessBackupProgressDialog.open) {
+      els.tardinessBackupProgressDialog.close();
+    }
     toast(error.message || "Could not back up and clear the tardiness table.");
   } finally {
     state.savingTardinessBackup = false;
