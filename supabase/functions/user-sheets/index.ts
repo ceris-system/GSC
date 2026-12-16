@@ -3296,15 +3296,72 @@ Deno.serve(async (request: Request) => {
           "Authorize Google Drive to create a backup.",
         );
       }
-      return jsonResponse(
-        await createTardinessArchive(
+      const lockToken = crypto.randomUUID();
+      const { data: lockAcquired, error: lockError } = await adminClient.rpc(
+        "try_acquire_tardiness_backup_lock",
+        {
+          p_source_spreadsheet_id: spreadsheetId,
+          p_source_sheet_name: sheetName,
+          p_lock_token: lockToken,
+          p_lease_seconds: 900,
+        },
+      );
+      if (lockError) {
+        console.error("Could not acquire tardiness backup lock:", lockError);
+        throw new HttpError(
+          503,
+          "Could not confirm whether another backup is running. Please try again.",
+        );
+      }
+      if (lockAcquired !== true) {
+        throw new HttpError(
+          409,
+          "Another tardiness backup is already running for this sheet. Wait for it to finish before starting another.",
+        );
+      }
+
+      let backupError: unknown;
+      try {
+        return jsonResponse(await createTardinessArchive(
           spreadsheetId,
           sheetName,
           sheet,
           user.id,
           googleDriveAccessToken,
-        ),
-      );
+        ));
+      } catch (error) {
+        backupError = error;
+        throw error;
+      } finally {
+        let lockReleased = false;
+        let releaseError: unknown;
+        try {
+          const result = await adminClient.rpc(
+            "release_tardiness_backup_lock",
+            {
+              p_source_spreadsheet_id: spreadsheetId,
+              p_source_sheet_name: sheetName,
+              p_lock_token: lockToken,
+            },
+          );
+          lockReleased = result.data === true;
+          releaseError = result.error;
+        } catch (error) {
+          releaseError = error;
+        }
+        if (releaseError || !lockReleased) {
+          console.error(
+            "Could not release tardiness backup lock:",
+            releaseError || "The lock token was not found.",
+          );
+          if (!backupError) {
+            throw new HttpError(
+              500,
+              "The backup request finished, but its lock could not be released. It will expire automatically; verify the backup before retrying.",
+            );
+          }
+        }
+      }
     }
 
     if (action === "tardinessArchiveList") {
