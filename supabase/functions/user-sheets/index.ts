@@ -1198,12 +1198,78 @@ async function appendMonitoringEntries(
   };
 }
 
+let cachedTardinessDriveToken: {
+  accessToken: string;
+  expiresAt: number;
+} | null = null;
+
+async function getTardinessDriveAccessToken(): Promise<string> {
+  if (
+    cachedTardinessDriveToken &&
+    cachedTardinessDriveToken.expiresAt > Date.now() + 60_000
+  ) {
+    return cachedTardinessDriveToken.accessToken;
+  }
+
+  const clientId = Deno.env.get("TARDINESS_DRIVE_CLIENT_ID")?.trim();
+  const clientSecret = Deno.env.get("TARDINESS_DRIVE_CLIENT_SECRET")?.trim();
+  const refreshToken = Deno.env.get("TARDINESS_DRIVE_REFRESH_TOKEN")?.trim();
+  if (!clientId || !clientSecret || !refreshToken) {
+    throw new HttpError(
+      503,
+      "Server-side tardiness Drive authorization is not configured.",
+    );
+  }
+
+  const requestBody = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    refresh_token: refreshToken,
+    grant_type: "refresh_token",
+  });
+  let response: Response;
+  try {
+    response = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: requestBody,
+    });
+  } catch {
+    throw new HttpError(502, "Could not reach Google authorization.");
+  }
+
+  const responseText = await response.text();
+  let tokenResult: {
+    access_token?: unknown;
+    expires_in?: unknown;
+  };
+  try {
+    tokenResult = JSON.parse(responseText);
+  } catch {
+    throw new HttpError(
+      502,
+      "Google returned an unreadable Drive authorization response.",
+    );
+  }
+  if (!response.ok || typeof tokenResult.access_token !== "string") {
+    throw new HttpError(
+      502,
+      "Google could not authorize the configured backup account. Check its server-side Drive credentials.",
+    );
+  }
+
+  cachedTardinessDriveToken = {
+    accessToken: tokenResult.access_token,
+    expiresAt: Date.now() + (Number(tokenResult.expires_in) || 3600) * 1000,
+  };
+  return cachedTardinessDriveToken.accessToken;
+}
+
 async function createTardinessArchive(
   spreadsheetId: string,
   sheetName: string,
   sheet: DashboardSheetProperties,
   userId: string,
-  googleDriveAccessToken: string,
 ) {
   const sourceRange = sheetRange(sheetName, "A1:ZZ10000");
   const sourceResult = await googleApi(
@@ -1251,6 +1317,7 @@ async function createTardinessArchive(
       "Could not determine the current spreadsheet's Drive folder. Configure TARDINESS_ARCHIVE_FOLDER_ID and try again.",
     );
   }
+  const googleDriveAccessToken = await getTardinessDriveAccessToken();
   const authorizedFolder = await googleDriveApi(
     `files/${encodeURIComponent(parentFolderId)}?fields=id,mimeType&supportsAllDrives=true`,
     {},
@@ -3286,16 +3353,6 @@ Deno.serve(async (request: Request) => {
     const sheet = findSheet(metadata, sheetName);
 
     if (action === "tardinessArchiveCreate") {
-      const googleDriveAccessToken =
-        typeof body.googleDriveAccessToken === "string"
-          ? body.googleDriveAccessToken.trim()
-          : "";
-      if (!googleDriveAccessToken) {
-        throw new HttpError(
-          400,
-          "Authorize Google Drive to create a backup.",
-        );
-      }
       const lockToken = crypto.randomUUID();
       const { data: lockAcquired, error: lockError } = await adminClient.rpc(
         "try_acquire_tardiness_backup_lock",
@@ -3327,7 +3384,6 @@ Deno.serve(async (request: Request) => {
           sheetName,
           sheet,
           user.id,
-          googleDriveAccessToken,
         ));
       } catch (error) {
         backupError = error;

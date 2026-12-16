@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v320",
-  "./styles.css?v=pwa-v320",
+  "./app.js?v=pwa-v322",
+  "./styles.css?v=pwa-v322",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -8567,96 +8567,6 @@ async function saveTardinessUpload() {
   }
 }
 
-function requestGoogleDriveAccessToken() {
-  const clientId = window.MADAM_SUPABASE_CONFIG?.googleDriveClientId?.trim();
-  if (!clientId) {
-    throw new Error(
-      "Google Drive authorization is not configured yet. Ask the administrator to add the Google OAuth client ID.",
-    );
-  }
-  const oauth2 = window.google?.accounts?.oauth2;
-  if (!oauth2) {
-    throw new Error(
-      "Google Drive authorization did not load. Refresh the page and try again.",
-    );
-  }
-  const cacheKey = "madam-google-drive-access";
-  try {
-    const cached = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
-    if (
-      cached?.accessToken &&
-      Number(cached.expiresAt) > Date.now() + 60000
-    ) {
-      return Promise.resolve(cached.accessToken);
-    }
-  } catch {}
-
-  const requestToken = (prompt) => new Promise((resolve, reject) => {
-    try {
-      const tokenClient = oauth2.initTokenClient({
-        client_id: clientId,
-        scope: "https://www.googleapis.com/auth/drive.file",
-        hint: "mosescoopgroup1@gmail.com",
-        prompt,
-        callback: (response) => {
-          if (response.error) {
-            reject({
-              error: response.error,
-              description: response.error_description,
-            });
-          } else if (typeof response.access_token !== "string") {
-            reject({
-              error: "invalid_response",
-              description: "Google did not return a Drive access token.",
-            });
-          } else {
-            const expiresIn = Number(response.expires_in) || 3600;
-            try {
-              sessionStorage.setItem(cacheKey, JSON.stringify({
-                accessToken: response.access_token,
-                expiresAt: Date.now() + expiresIn * 1000,
-              }));
-            } catch {}
-            resolve(response.access_token);
-          }
-        },
-        error_callback: (error) => {
-          reject({
-            error: "authorization_cancelled",
-            description: error.message || "Google Drive authorization was cancelled.",
-          });
-        },
-      });
-      tokenClient.requestAccessToken();
-    } catch (error) {
-      reject({
-        error: "authorization_failed",
-        description: error.message || "Google Drive authorization failed.",
-      });
-    }
-  });
-
-  return new Promise((resolve, reject) => {
-    requestToken("none")
-      .then(resolve)
-      .catch((silentError) => {
-        if (
-          ["popup_required", "consent_required", "interaction_required"].includes(
-            silentError.error,
-          )
-        ) {
-          requestToken("")
-            .then(resolve)
-            .catch((error) => reject(new Error(
-              error.description || error.error || "Google Drive authorization failed.",
-            )));
-          return;
-        }
-        reject(new Error(silentError.description || silentError.error));
-      });
-  });
-}
-
 function setTardinessBackupProgress(percent, message) {
   const boundedPercent = Math.max(0, Math.min(100, Number(percent) || 0));
   els.tardinessBackupProgressBar.style.width = `${boundedPercent}%`;
@@ -8682,23 +8592,13 @@ async function backupTardinessData() {
   const spreadsheetId = state.spreadsheetId;
   const sheetName = state.sheetName;
   const dataLoadId = state.dataLoadId;
-  const confirmed = await confirmModal(
-    `Create a dated Google Sheets backup in the same Drive folder, then clear the ${recordCount} entries from the current table? The table header will be kept. Continue?`,
-  );
-  if (!confirmed) return;
-  if (
-    state.spreadsheetId !== spreadsheetId ||
-    state.sheetName !== sheetName ||
-    state.dataLoadId !== dataLoadId
-  ) return;
   state.savingTardinessBackup = true;
   updateCrudControls();
   updateRefreshButton();
-  setTardinessBackupProgress(5, "Authorizing Google Drive...");
+  setTardinessBackupProgress(5, "Preparing the secure Google Drive backup...");
   els.tardinessBackupProgressDialog.showModal();
   try {
-    const googleDriveAccessToken = await requestGoogleDriveAccessToken();
-    setTardinessBackupProgress(30, "Google Drive authorized. Preparing the backup...");
+    setTardinessBackupProgress(30, "Preparing the backup...");
     if (
       state.spreadsheetId !== spreadsheetId ||
       state.sheetName !== sheetName ||
@@ -8707,7 +8607,6 @@ async function backupTardinessData() {
     setTardinessBackupProgress(55, "Copying and verifying the backup...");
     const result = await api("tardinessArchiveCreate", {
       sheetName,
-      googleDriveAccessToken,
     });
     setTardinessBackupProgress(85, "Refreshing and clearing the current table...");
     const refreshed = await loadSheetData(dataLoadId);
