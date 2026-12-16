@@ -27,6 +27,10 @@ type GridRange = {
 };
 
 type EditableChange = { field: string; value: string };
+type DashboardSheetProperties = {
+  sheetId: number;
+  gridProperties?: { rowCount?: number; columnCount?: number };
+};
 type MomRow = {
   dateWeek: string;
   concern: string;
@@ -48,6 +52,7 @@ type EmployeeTable = {
 };
 
 const dashboardDateNumberFormat = "mmmm d, yyyy";
+const maxTardinessImportRows = 500;
 const attendanceMaxColumnIndex = 701;
 const googleSheetsMaxColumnIndex = 18277;
 const attendanceCrossTrainingFields = [
@@ -936,6 +941,257 @@ function findTardinessHeader(
   );
 }
 
+async function appendMonitoringEntries(
+  spreadsheetId: string,
+  sheetName: string,
+  sheet: DashboardSheetProperties,
+  entryChanges: EditableChange[][],
+  isAbsentEntry: boolean,
+) {
+  const requiredFields: Record<string, string> = isAbsentEntry
+    ? {
+      week: "WEEK",
+      date: "DATE",
+      empcode: "EMPCODE",
+      fullname: "FULL NAME",
+      sectionbldg: "SECTION-BLDG",
+      position: "POSITION",
+      typeofleave: "TYPE OF LEAVE",
+      withinformtocoordinator: "WITH INFORM TO COOR",
+      withleaveform: "WITH LEAVE FORM",
+      transfertoidr: "TRANSFER TO IDR",
+    }
+    : {
+      week: "WEEK",
+      date: "DATE",
+      empcode: "EMPCODE",
+      fullname: "FULLNAME",
+      sectionbldg: "SECTION BLDG",
+      position: "POSITION",
+      timein: "TIME IN",
+      lateperminute: "LATE PER MINUTE",
+      label: "LABEL",
+      transfertoidr: "TRANSFER TO IDR",
+    };
+  const entries = entryChanges.map((changes, index) => {
+    const changesByField = new Map(
+      changes.map(({ field, value }) => [field, value]),
+    );
+    const missingFields = Object.entries(requiredFields)
+      .filter(([field]) => !changesByField.get(field)?.trim())
+      .map(([, label]) => label);
+    if (missingFields.length) {
+      throw new HttpError(
+        400,
+        entryChanges.length > 1
+          ? `Import entry ${index + 1} is missing: ${missingFields.join(", ")}.`
+          : `Complete the required fields: ${missingFields.join(", ")}.`,
+      );
+    }
+    const date = changesByField.get("date") || "";
+    const dateSerial = googleDateSerial(date, "Enter a valid date.");
+    const monthName = tardinessMonthNames[Number(date.slice(5, 7)) - 1];
+    if (!monthName) throw new HttpError(400, "Enter a valid date.");
+    return {
+      changes,
+      changesByField,
+      dateSerial,
+      monthName,
+      employeeCode: requireEmployeeCode(changesByField.get("empcode")),
+      rowIndex: -1,
+      occurrence: 0,
+    };
+  });
+  const valuesResult = await googleApi(
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+      sheetRange(sheetName, "A1:ZZ10000")
+    }`,
+  );
+  const values = Array.isArray(valuesResult.values)
+    ? valuesResult.values as unknown[][]
+    : [];
+  const monitoringTable = findTardinessHeader(
+    values,
+    isAbsentEntry ? absentEntryColumnAliases : tardinessEntryColumnAliases,
+  );
+  const firstRowIndex = values.length;
+  const finalRowIndex = firstRowIndex + entries.length;
+  if (firstRowIndex < monitoringTable.headerRowNumber) {
+    throw new HttpError(
+      400,
+      "Could not determine where to add the monitoring entry.",
+    );
+  }
+  if (finalRowIndex > 10000) {
+    throw new HttpError(
+      400,
+      `The monitoring sheet has reached the 10,000-row entry limit. Import no more than ${
+        10000 - firstRowIndex
+      } more rows.`,
+    );
+  }
+  const rowCount = sheet.gridProperties?.rowCount;
+  if (typeof rowCount !== "number" || rowCount < 1) {
+    throw new HttpError(500, "Could not determine the monitoring sheet row count.");
+  }
+  entries.forEach((entry, index) => {
+    entry.rowIndex = firstRowIndex + index;
+  });
+
+  const occurrenceGroups = new Map<
+    string,
+    Array<{ rowIndex: number; dateSerial: number; entryIndex: number | null }>
+  >();
+  const importedGroupKeys = new Set<string>();
+  const addOccurrence = (
+    key: string,
+    occurrence: { rowIndex: number; dateSerial: number; entryIndex: number | null },
+  ) => {
+    const group = occurrenceGroups.get(key);
+    if (group) group.push(occurrence);
+    else occurrenceGroups.set(key, [occurrence]);
+  };
+  entries.forEach((entry, entryIndex) => {
+    const monthKey = googleDateMonthKey(entry.dateSerial);
+    const key = `${entry.employeeCode}|${monthKey}`;
+    importedGroupKeys.add(key);
+    addOccurrence(key, {
+      rowIndex: entry.rowIndex,
+      dateSerial: entry.dateSerial,
+      entryIndex,
+    });
+  });
+  for (
+    let currentRowIndex = monitoringTable.headerRowNumber;
+    currentRowIndex < values.length;
+    currentRowIndex++
+  ) {
+    const row = values[currentRowIndex] || [];
+    const employeeCode = String(
+      row[monitoringTable.columnIndexes.empcode] ?? "",
+    ).trim().toUpperCase();
+    const dateSerial = attendanceHeaderDateSerial(
+      row[monitoringTable.columnIndexes.date],
+    );
+    if (!employeeCode || dateSerial === null) continue;
+    const key = `${employeeCode}|${googleDateMonthKey(dateSerial)}`;
+    if (!importedGroupKeys.has(key)) continue;
+    addOccurrence(key, {
+      rowIndex: currentRowIndex,
+      dateSerial,
+      entryIndex: null,
+    });
+  }
+
+  const requests: Record<string, unknown>[] = [];
+  for (const occurrences of occurrenceGroups.values()) {
+    occurrences.sort((left, right) =>
+      left.dateSerial - right.dateSerial || left.rowIndex - right.rowIndex
+    );
+    occurrences.forEach((occurrence, index) => {
+      const value = index + 1;
+      if (occurrence.entryIndex !== null) {
+        entries[occurrence.entryIndex].occurrence = value;
+        return;
+      }
+      const currentOccurrence = String(
+        values[occurrence.rowIndex]?.[
+          monitoringTable.columnIndexes.occurrence
+        ] ?? "",
+      ).trim();
+      if (currentOccurrence === String(value)) return;
+      requests.push({
+        updateCells: {
+          range: {
+            sheetId: sheet.sheetId,
+            startRowIndex: occurrence.rowIndex,
+            endRowIndex: occurrence.rowIndex + 1,
+            startColumnIndex: monitoringTable.columnIndexes.occurrence,
+            endColumnIndex: monitoringTable.columnIndexes.occurrence + 1,
+          },
+          rows: [{
+            values: [{
+              userEnteredValue: { stringValue: String(value) },
+            }],
+          }],
+          fields: "userEnteredValue",
+        },
+      });
+    });
+  }
+  if (finalRowIndex > rowCount) {
+    requests.push({
+      appendDimension: {
+        sheetId: sheet.sheetId,
+        dimension: "ROWS",
+        length: finalRowIndex - rowCount,
+      },
+    });
+  }
+  entries.forEach((entry) => {
+    const updates = isAbsentEntry
+      ? [
+        ...entry.changes,
+        { field: "month", value: entry.monthName },
+        { field: "occurrence", value: String(entry.occurrence) },
+      ]
+      : [
+        ...entry.changes,
+        { field: "month", value: entry.monthName },
+        { field: "occurrence", value: String(entry.occurrence) },
+        {
+          field: "laterange",
+          value: getTardinessLateRange(
+            entry.changesByField.get("label") || "",
+          ),
+        },
+      ];
+    for (const { field, value } of updates) {
+      const isDate = field === "date";
+      const cellData = isDate
+        ? {
+          userEnteredValue: { numberValue: entry.dateSerial },
+          userEnteredFormat: {
+            numberFormat: {
+              type: "DATE",
+              pattern: dashboardDateNumberFormat,
+            },
+          },
+        }
+        : value
+        ? { userEnteredValue: { stringValue: value } }
+        : {};
+      requests.push({
+        updateCells: {
+          range: {
+            sheetId: sheet.sheetId,
+            startRowIndex: entry.rowIndex,
+            endRowIndex: entry.rowIndex + 1,
+            startColumnIndex: monitoringTable.columnIndexes[field],
+            endColumnIndex: monitoringTable.columnIndexes[field] + 1,
+          },
+          rows: [{ values: [cellData] }],
+          fields: isDate
+            ? "userEnteredValue,userEnteredFormat.numberFormat"
+            : "userEnteredValue",
+        },
+      });
+    }
+  });
+  await googleApi(
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+    {
+      method: "POST",
+      body: JSON.stringify({ requests }),
+    },
+  );
+  return {
+    added: true,
+    addedRows: entries.length,
+    rowNumber: firstRowIndex + 1,
+  };
+}
+
 function findIdrHeader(values: unknown[][]): {
   headerRowNumber: number;
   columnIndexes: Record<string, number>;
@@ -978,6 +1234,23 @@ function findEmployeeInLookupSheet(
   employee: { fullname: string; sectionbldg: string; position: string };
   missingFields: string[];
 } {
+  const employee = findEmployeesInLookupSheet(values, [empCode], sheetLabel)
+    .get(empCode);
+  if (!employee) {
+    throw new HttpError(500, "Could not resolve the employee lookup.");
+  }
+  return employee;
+}
+
+function findEmployeesInLookupSheet(
+  values: unknown[][],
+  empCodes: string[],
+  sheetLabel: string,
+): Map<string, {
+  found: boolean;
+  employee: { fullname: string; sectionbldg: string; position: string };
+  missingFields: string[];
+}> {
   const columnAliases = {
     empcode: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
     fullname: ["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"],
@@ -1023,41 +1296,58 @@ function findEmployeeInLookupSheet(
   }
 
   const { rowIndex: headerRowIndex, columns } = headerCandidates[0];
-  const matches = values.slice(headerRowIndex + 1).filter((row) =>
-    String(row?.[columns.empcode] ?? "").trim().toUpperCase() === empCode
-  );
-  if (!matches.length) {
-    return {
-      found: false,
-      employee: { fullname: "", sectionbldg: "", position: "" },
-      missingFields: [],
-    };
+  const requestedCodes = new Set(empCodes);
+  const matchingRows = new Map<string, unknown[][]>();
+  for (const row of values.slice(headerRowIndex + 1)) {
+    const code = String(row?.[columns.empcode] ?? "").trim().toUpperCase();
+    if (!requestedCodes.has(code)) continue;
+    const matches = matchingRows.get(code);
+    if (matches) matches.push(row);
+    else matchingRows.set(code, [row]);
   }
-  if (matches.length > 1) {
-    throw new HttpError(
-      409,
-      `Employee code "${empCode}" appears more than once in the ${sheetLabel} sheet.`,
-    );
+
+  const employees = new Map<string, {
+    found: boolean;
+    employee: { fullname: string; sectionbldg: string; position: string };
+    missingFields: string[];
+  }>();
+  for (const empCode of empCodes) {
+    const matches = matchingRows.get(empCode) || [];
+    if (!matches.length) {
+      employees.set(empCode, {
+        found: false,
+        employee: { fullname: "", sectionbldg: "", position: "" },
+        missingFields: [],
+      });
+      continue;
+    }
+    if (matches.length > 1) {
+      throw new HttpError(
+        409,
+        `Employee code "${empCode}" appears more than once in the ${sheetLabel} sheet.`,
+      );
+    }
+    const [employee] = matches;
+    const sectionbldg = columns.sectionbldg === undefined
+      ? ""
+      : String(employee[columns.sectionbldg] ?? "").trim();
+    const position = columns.position === undefined
+      ? ""
+      : String(employee[columns.position] ?? "").trim();
+    const missingFields: string[] = [];
+    if (!sectionbldg) missingFields.push("SECTION BLDG");
+    if (!position) missingFields.push("POSITION");
+    employees.set(empCode, {
+      found: true,
+      employee: {
+        fullname: String(employee[columns.fullname] ?? "").trim(),
+        sectionbldg,
+        position,
+      },
+      missingFields,
+    });
   }
-  const [employee] = matches;
-  const sectionbldg = columns.sectionbldg === undefined
-    ? ""
-    : String(employee[columns.sectionbldg] ?? "").trim();
-  const position = columns.position === undefined
-    ? ""
-    : String(employee[columns.position] ?? "").trim();
-  const missingFields: string[] = [];
-  if (!sectionbldg) missingFields.push("SECTION BLDG");
-  if (!position) missingFields.push("POSITION");
-  return {
-    found: true,
-    employee: {
-      fullname: String(employee[columns.fullname] ?? "").trim(),
-      sectionbldg,
-      position,
-    },
-    missingFields,
-  };
+  return employees;
 }
 
 function parsePlantillaRowChanges(
@@ -1596,6 +1886,34 @@ async function findLeaveMonitoringEmployee(
   employee: { fullname: string; sectionbldg: string; position: string };
   missingFields?: string[];
 }> {
+  const result = (await findLeaveMonitoringEmployees([empCode])).get(empCode);
+  if (!result) {
+    throw new HttpError(500, "Could not resolve the MASTERLIST TEMPLATE lookup.");
+  }
+  if (!result.found) {
+    return {
+      found: false,
+      employee: { fullname: "", sectionbldg: "", position: "" },
+    };
+  }
+  if (result.missingFields.length && !allowIncomplete) {
+    throw new HttpError(
+      400,
+      `The MASTERLIST TEMPLATE row for "${empCode}" is missing FULLNAME, SECTION BLDG, or POSITION.`,
+    );
+  }
+  return allowIncomplete
+    ? result
+    : { found: true, employee: result.employee };
+}
+
+async function findLeaveMonitoringEmployees(
+  empCodes: string[],
+): Promise<Map<string, {
+  found: boolean;
+  employee: { fullname: string; sectionbldg: string; position: string };
+  missingFields: string[];
+}>> {
   const table = await getEmployeeTable(
     mikaUploadSpreadsheetId,
     "MASTERLIST TEMPLATE",
@@ -1639,38 +1957,52 @@ async function findLeaveMonitoringEmployee(
   if (fullnameIndex === undefined) {
     throw new HttpError(400, "The MASTERLIST TEMPLATE sheet needs a FULLNAME column.");
   }
-  const matches = matchingEmployeeRows(table, empCode);
-  if (!matches.length) {
-    return {
-      found: false,
-      employee: { fullname: "", sectionbldg: "", position: "" },
-    };
+  const requestedCodes = new Set(empCodes);
+  const matchingRows = new Map<string, unknown[][]>();
+  for (
+    let rowIndex = table.headerRowIndex + 1;
+    rowIndex < table.values.length;
+    rowIndex++
+  ) {
+    const row = table.values[rowIndex] || [];
+    const code = String(row[table.empCodeColumnIndex] ?? "").trim().toUpperCase();
+    if (!requestedCodes.has(code)) continue;
+    const matches = matchingRows.get(code);
+    if (matches) matches.push(row);
+    else matchingRows.set(code, [row]);
   }
-  if (matches.length > 1) {
-    throw new HttpError(
-      409,
-      `Employee code "${empCode}" appears more than once in MASTERLIST TEMPLATE.`,
-    );
+
+  const employees = new Map<string, {
+    found: boolean;
+    employee: { fullname: string; sectionbldg: string; position: string };
+    missingFields: string[];
+  }>();
+  for (const empCode of empCodes) {
+    const matches = matchingRows.get(empCode) || [];
+    if (!matches.length) {
+      employees.set(empCode, {
+        found: false,
+        employee: { fullname: "", sectionbldg: "", position: "" },
+        missingFields: [],
+      });
+      continue;
+    }
+    const employeeRecords = matches.map((row) => ({
+      fullname: String(row[fullnameIndex] ?? "").trim(),
+      sectionbldg: String(row[sectionIndex] ?? "").trim(),
+      position: String(row[positionIndex] ?? "").trim(),
+    }));
+    const employee = employeeRecords.find((record) =>
+      record.fullname && record.sectionbldg && record.position
+    ) || employeeRecords[0];
+    const missingFields = [
+      ...(!employee.fullname ? ["FULLNAME"] : []),
+      ...(!employee.sectionbldg ? ["SECTION BLDG"] : []),
+      ...(!employee.position ? ["POSITION"] : []),
+    ];
+    employees.set(empCode, { found: true, employee, missingFields });
   }
-  const row = table.values[matches[0]] || [];
-  const employee = {
-    fullname: String(row[fullnameIndex] ?? "").trim(),
-    sectionbldg: String(row[sectionIndex] ?? "").trim(),
-    position: String(row[positionIndex] ?? "").trim(),
-  };
-  const missingFields: string[] = [];
-  if (!employee.fullname) missingFields.push("FULLNAME");
-  if (!employee.sectionbldg) missingFields.push("SECTION BLDG");
-  if (!employee.position) missingFields.push("POSITION");
-  if (missingFields.length && !allowIncomplete) {
-    throw new HttpError(
-      400,
-      `The MASTERLIST TEMPLATE row for "${empCode}" is missing FULLNAME, SECTION BLDG, or POSITION.`,
-    );
-  }
-  return allowIncomplete
-    ? { found: true, employee, missingFields }
-    : { found: true, employee };
+  return employees;
 }
 
 function masterlistDateSerial(value: string): number {
@@ -2208,6 +2540,7 @@ Deno.serve(async (request: Request) => {
         "attendanceCellUpdate",
         "tardinessRowUpdate",
         "tardinessRowAppend",
+        "tardinessRowsImport",
         "absentRowAppend",
         "idrRowAppend",
         "idrRowUpdate",
@@ -2215,6 +2548,7 @@ Deno.serve(async (request: Request) => {
         "momAppend",
         "momAdvance",
         "tardinessEmployeeLookup",
+        "tardinessEmployeesLookup",
         "leaveEmployeeLookup",
         "leaveRowAppend",
         "leaveRowUpdate",
@@ -2308,6 +2642,7 @@ Deno.serve(async (request: Request) => {
       [
         "tardinessRowUpdate",
         "tardinessRowAppend",
+        "tardinessRowsImport",
         "absentRowAppend",
       ].includes(action) &&
       !["dashboard2", "dashboard3"].includes(
@@ -2320,6 +2655,15 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
+      action === "tardinessRowsImport" &&
+      normalizeHeader(assignment.category) !== "dashboard2"
+    ) {
+      throw new HttpError(
+        403,
+        "Excel tardiness imports are only available in the TARDINESS MONITORING dashboard.",
+      );
+    }
+    if (
       action === "tardinessEmployeeLookup" &&
       !["dashboard2", "dashboard3", "dashboard5", "manning", "masterlist"].includes(
         normalizeHeader(assignment.category),
@@ -2328,6 +2672,15 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Employee lookup is not available in this dashboard.",
+      );
+    }
+    if (
+      action === "tardinessEmployeesLookup" &&
+      normalizeHeader(assignment.category) !== "dashboard2"
+    ) {
+      throw new HttpError(
+        403,
+        "Bulk employee lookup is only available for TARDINESS MONITORING imports.",
       );
     }
     if (
@@ -3792,6 +4145,62 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({ ...result, rowNumber: rowIndex + 1 });
     }
 
+    if (action === "tardinessEmployeesLookup") {
+      if (
+        !Array.isArray(body.empCodes) ||
+        body.empCodes.length === 0 ||
+        body.empCodes.length > maxTardinessImportRows
+      ) {
+        throw new HttpError(
+          400,
+          `Look up between 1 and ${maxTardinessImportRows} employee codes.`,
+        );
+      }
+      const empCodes = [...new Set(
+        body.empCodes.map((value) => requireEmployeeCode(value)),
+      )];
+      const lookupSheets = (metadata.sheets || []).filter((item) =>
+        ["consolidated", "consolidatedsheet"].includes(
+          normalizeHeader(item.properties?.title),
+        )
+      );
+      if (lookupSheets.length !== 1) {
+        const employees = await findLeaveMonitoringEmployees(empCodes);
+        return jsonResponse({ employees: Object.fromEntries(employees) });
+      }
+      const lookupSheetName = lookupSheets[0].properties?.title;
+      if (!lookupSheetName) {
+        throw new HttpError(500, "Could not read the Consolidated sheet name.");
+      }
+      const result = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+          sheetRange(lookupSheetName, "A1:ZZ10000")
+        }`,
+      );
+      const values = Array.isArray(result.values)
+        ? result.values as unknown[][]
+        : [];
+      const employees = findEmployeesInLookupSheet(
+        values,
+        empCodes,
+        "Consolidated",
+      );
+      const fallbackCodes = empCodes.filter((empCode) => {
+        const employee = employees.get(empCode);
+        return !employee || !employee.found || employee.missingFields.length > 0;
+      });
+      if (fallbackCodes.length) {
+        const masterlistEmployees = await findLeaveMonitoringEmployees(
+          fallbackCodes,
+        );
+        for (const empCode of fallbackCodes) {
+          const employee = masterlistEmployees.get(empCode);
+          if (employee?.found) employees.set(empCode, employee);
+        }
+      }
+      return jsonResponse({ employees: Object.fromEntries(employees) });
+    }
+
     if (action === "tardinessEmployeeLookup") {
       const empCode = requireEmployeeCode(body.empCode);
       const dashboardCategory = normalizeHeader(assignment.category);
@@ -4690,6 +5099,53 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({ added: true, rowNumber: rowIndex + 1 });
     }
 
+    if (action === "tardinessRowsImport") {
+      if (
+        !Array.isArray(body.entries) ||
+        body.entries.length === 0 ||
+        body.entries.length > maxTardinessImportRows
+      ) {
+        throw new HttpError(
+          400,
+          `Import between 1 and ${maxTardinessImportRows} tardiness entries.`,
+        );
+      }
+      const dashboardDropdownOptions = await getDashboardDropdownOptions(
+        normalizeHeader(assignment.category),
+        spreadsheetId,
+      );
+      const entryChanges = body.entries.map((entry, index) => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+          throw new HttpError(400, `Import entry ${index + 1} is invalid.`);
+        }
+        try {
+          return parseChanges(
+            (entry as { changes?: unknown }).changes,
+            tardinessEntryFields,
+            dashboardDropdownOptions.options,
+            dashboardDropdownOptions.hiddenOptions,
+          );
+        } catch (error) {
+          if (error instanceof HttpError) {
+            throw new HttpError(
+              error.status,
+              `Import entry ${index + 1}: ${error.message}`,
+            );
+          }
+          throw error;
+        }
+      });
+      return jsonResponse(
+        await appendMonitoringEntries(
+          spreadsheetId,
+          sheetName,
+          sheet,
+          entryChanges,
+          false,
+        ),
+      );
+    }
+
     if (action === "tardinessRowAppend" || action === "absentRowAppend") {
       const isAbsentEntry = action === "absentRowAppend";
       const dashboardDropdownOptions = await getDashboardDropdownOptions(
@@ -4702,212 +5158,15 @@ Deno.serve(async (request: Request) => {
         dashboardDropdownOptions.options,
         dashboardDropdownOptions.hiddenOptions,
       );
-      const changesByField = new Map(
-        changes.map(({ field, value }) => [field, value]),
+      return jsonResponse(
+        await appendMonitoringEntries(
+          spreadsheetId,
+          sheetName,
+          sheet,
+          [changes],
+          isAbsentEntry,
+        ),
       );
-      const tardinessRequiredFields: Record<string, string> = {
-        week: "WEEK",
-        date: "DATE",
-        empcode: "EMPCODE",
-        fullname: "FULLNAME",
-        sectionbldg: "SECTION BLDG",
-        position: "POSITION",
-        timein: "TIME IN",
-        lateperminute: "LATE PER MINUTE",
-        label: "LABEL",
-        transfertoidr: "TRANSFER TO IDR",
-      };
-      const absentRequiredFields: Record<string, string> = {
-        week: "WEEK",
-        date: "DATE",
-        empcode: "EMPCODE",
-        fullname: "FULL NAME",
-        sectionbldg: "SECTION-BLDG",
-        position: "POSITION",
-        typeofleave: "TYPE OF LEAVE",
-        withinformtocoordinator: "WITH INFORM TO COOR",
-        withleaveform: "WITH LEAVE FORM",
-        transfertoidr: "TRANSFER TO IDR",
-      };
-      const requiredFields = isAbsentEntry
-        ? absentRequiredFields
-        : tardinessRequiredFields;
-      const missingFields = Object.entries(requiredFields)
-        .filter(([field]) => !changesByField.get(field)?.trim())
-        .map(([, label]) => label);
-      if (missingFields.length) {
-        throw new HttpError(
-          400,
-          `Complete the required fields: ${missingFields.join(", ")}.`,
-        );
-      }
-
-      const date = changesByField.get("date") || "";
-      const dateSerial = googleDateSerial(date, "Enter a valid date.");
-      const monthName = tardinessMonthNames[Number(date.slice(5, 7)) - 1];
-      if (!monthName) throw new HttpError(400, "Enter a valid date.");
-      const employeeCode = requireEmployeeCode(changesByField.get("empcode"));
-
-      const valuesResult = await googleApi(
-        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
-          sheetRange(sheetName, "A1:ZZ10000")
-        }`,
-      );
-      const values = Array.isArray(valuesResult.values)
-        ? valuesResult.values as unknown[][]
-        : [];
-      const monitoringTable = findTardinessHeader(
-        values,
-        isAbsentEntry ? absentEntryColumnAliases : tardinessEntryColumnAliases,
-      );
-      const rowIndex = values.length;
-      if (rowIndex < monitoringTable.headerRowNumber) {
-        throw new HttpError(400, "Could not determine where to add the monitoring entry.");
-      }
-      if (rowIndex >= 10000) {
-        throw new HttpError(
-          400,
-          "The monitoring sheet has reached the 10,000-row entry limit.",
-        );
-      }
-      const rowCount = sheet.gridProperties?.rowCount;
-      if (typeof rowCount !== "number" || rowCount < 1) {
-        throw new HttpError(500, "Could not determine the monitoring sheet row count.");
-      }
-      const occurrenceMonth = googleDateMonthKey(dateSerial);
-      const occurrenceRows: Array<{ rowIndex: number; dateSerial: number }> = [];
-      for (
-        let currentRowIndex = monitoringTable.headerRowNumber;
-        currentRowIndex < values.length;
-        currentRowIndex++
-      ) {
-        const row = values[currentRowIndex] || [];
-        if (
-          String(row[monitoringTable.columnIndexes.empcode] ?? "")
-            .trim()
-            .toUpperCase() !== employeeCode
-        ) {
-          continue;
-        }
-        const existingDateSerial = attendanceHeaderDateSerial(
-          row[monitoringTable.columnIndexes.date],
-        );
-        if (
-          existingDateSerial === null ||
-          googleDateMonthKey(existingDateSerial) !== occurrenceMonth
-        ) {
-          continue;
-        }
-        occurrenceRows.push({
-          rowIndex: currentRowIndex,
-          dateSerial: existingDateSerial,
-        });
-      }
-      occurrenceRows.push({ rowIndex, dateSerial });
-      occurrenceRows.sort((left, right) =>
-        left.dateSerial - right.dateSerial || left.rowIndex - right.rowIndex
-      );
-      const occurrenceAssignments = occurrenceRows.map((entry, index) => ({
-        ...entry,
-        occurrence: index + 1,
-      }));
-      const occurrence = occurrenceAssignments.find((entry) =>
-        entry.rowIndex === rowIndex
-      )?.occurrence;
-      if (!occurrence) {
-        throw new HttpError(500, "Could not assign an occurrence number.");
-      }
-      const updates = isAbsentEntry
-        ? [
-          ...changes,
-          { field: "month", value: monthName },
-          { field: "occurrence", value: String(occurrence) },
-        ]
-        : [
-          ...changes,
-          { field: "month", value: monthName },
-          { field: "occurrence", value: String(occurrence) },
-          {
-            field: "laterange",
-            value: getTardinessLateRange(changesByField.get("label") || ""),
-          },
-        ];
-      const requests: Record<string, unknown>[] = [];
-      if (rowIndex >= rowCount) {
-        requests.push({
-          appendDimension: {
-            sheetId: sheet.sheetId,
-            dimension: "ROWS",
-            length: rowIndex - rowCount + 1,
-          },
-        });
-      }
-      for (const assignment of occurrenceAssignments) {
-        if (assignment.rowIndex === rowIndex) continue;
-        const currentOccurrence = String(
-          values[assignment.rowIndex]?.[monitoringTable.columnIndexes.occurrence] ??
-            "",
-        ).trim();
-        if (currentOccurrence === String(assignment.occurrence)) continue;
-        requests.push({
-          updateCells: {
-            range: {
-              sheetId: sheet.sheetId,
-              startRowIndex: assignment.rowIndex,
-              endRowIndex: assignment.rowIndex + 1,
-              startColumnIndex: monitoringTable.columnIndexes.occurrence,
-              endColumnIndex: monitoringTable.columnIndexes.occurrence + 1,
-            },
-            rows: [{
-              values: [{
-                userEnteredValue: {
-                  stringValue: String(assignment.occurrence),
-                },
-              }],
-            }],
-            fields: "userEnteredValue",
-          },
-        });
-      }
-      for (const { field, value } of updates) {
-        const isDate = field === "date";
-        const cellData = isDate
-          ? {
-            userEnteredValue: { numberValue: dateSerial },
-            userEnteredFormat: {
-              numberFormat: {
-                type: "DATE",
-                pattern: dashboardDateNumberFormat,
-              },
-            },
-          }
-          : value
-          ? { userEnteredValue: { stringValue: value } }
-          : {};
-        requests.push({
-          updateCells: {
-            range: {
-              sheetId: sheet.sheetId,
-              startRowIndex: rowIndex,
-              endRowIndex: rowIndex + 1,
-              startColumnIndex: monitoringTable.columnIndexes[field],
-              endColumnIndex: monitoringTable.columnIndexes[field] + 1,
-            },
-            rows: [{ values: [cellData] }],
-            fields: isDate
-              ? "userEnteredValue,userEnteredFormat.numberFormat"
-              : "userEnteredValue",
-          },
-        });
-      }
-      await googleApi(
-        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
-        {
-          method: "POST",
-          body: JSON.stringify({ requests }),
-        },
-      );
-      return jsonResponse({ added: true, rowNumber: rowIndex + 1 });
     }
 
     if (

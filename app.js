@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v292",
-  "./styles.css?v=pwa-v285",
+  "./app.js?v=pwa-v300",
+  "./styles.css?v=pwa-v288",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -34,6 +34,7 @@ const MIKA_XLSX_CDN_URL =
 const MIKA_XLSX_INTEGRITY =
   "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT";
 const MAX_MIKA_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_TARDINESS_UPLOAD_ROWS = 500;
 let mikaXlsxLibraryPromise = null;
 
 const EMPLOYEE_SUMMARY_HEADERS = ["NO", "EMPCODE", "FULL NAME", "AREA ASSIGNMENT/SECTION", "POSITION"];
@@ -1029,6 +1030,7 @@ const state = {
   reportsClientRequiredByArea: new Map(),
   reportsClientRequiredNotice: "",
   momWeekFilterManuallySelected: false,
+  monitoringWeekFilterManuallySelected: false,
   momCurrentMeetingStartRowNumber: null,
   momDraftRows: [],
   savingMomRows: false,
@@ -1055,6 +1057,10 @@ const state = {
   savingTardinessEntry: false,
   tardinessEmployeeLookupTimer: null,
   tardinessEmployeeLookupRequest: 0,
+  readingTardinessUpload: false,
+  savingTardinessUpload: false,
+  tardinessUploadRows: null,
+  tardinessUploadReadToken: 0,
   rowEmployeeLookupTimer: null,
   rowEmployeeLookupRequest: 0,
   tardinessSummaryRows: [],
@@ -1111,8 +1117,8 @@ const els = {
   mfrMonthlyTitle: document.querySelector("#mfrMonthlyTitle"),
   mfrMonthlyHead: document.querySelector("#mfrMonthlyHead"),
   mfrMonthlyBody: document.querySelector("#mfrMonthlyBody"),
-  mfrMonthFilter: document.querySelector("#mfrMonthFilter"),
-  mfrDayFilter: document.querySelector("#mfrDayFilter"),
+  mfrFromDateFilter: document.querySelector("#mfrFromDateFilter"),
+  mfrToDateFilter: document.querySelector("#mfrToDateFilter"),
   mfrRefreshButton: document.querySelector("#mfrRefreshButton"),
   mfrNotice: document.querySelector("#mfrNotice"),
   mfrLoadErrorsPanel: document.querySelector("#mfrLoadErrorsPanel"),
@@ -1141,6 +1147,10 @@ const els = {
   attendanceFromDate: document.querySelector("#attendanceFromDate"),
   attendanceToDateLabel: document.querySelector("#attendanceToDateLabel"),
   attendanceToDate: document.querySelector("#attendanceToDate"),
+  monitoringWeekFilterLabel: document.querySelector("#monitoringWeekFilterLabel"),
+  monitoringWeekFilter: document.querySelector("#monitoringWeekFilter"),
+  monitoringDateFilterLabel: document.querySelector("#monitoringDateFilterLabel"),
+  monitoringDateFilter: document.querySelector("#monitoringDateFilter"),
   momWeekFilterLabel: document.querySelector("#momWeekFilterLabel"),
   momWeekFilter: document.querySelector("#momWeekFilter"),
   reportsFromDateLabel: document.querySelector("#reportsFromDateLabel"),
@@ -1315,6 +1325,7 @@ const els = {
   tardinessAreaDetailBody: document.querySelector("#tardinessAreaDetailBody"),
   tardinessAreaDetailNotice: document.querySelector("#tardinessAreaDetailNotice"),
   tardinessAddEntryButton: document.querySelector("#tardinessAddEntryButton"),
+  tardinessUploadButton: document.querySelector("#tardinessUploadButton"),
   tardinessEntryDialog: document.querySelector("#tardinessEntryDialog"),
   tardinessEntryForm: document.querySelector("#tardinessEntryForm"),
   tardinessEntryEyebrow: document.querySelector("#tardinessEntryEyebrow"),
@@ -1325,6 +1336,15 @@ const els = {
   tardinessEntryCancelButton: document.querySelector("#tardinessEntryCancelButton"),
   tardinessEntrySaveButton: document.querySelector("#tardinessEntrySaveButton"),
   tardinessEntryLateRange: document.querySelector("#tardinessEntryLateRange"),
+  tardinessUploadDialog: document.querySelector("#tardinessUploadDialog"),
+  tardinessUploadForm: document.querySelector("#tardinessUploadForm"),
+  tardinessUploadFile: document.querySelector("#tardinessUploadFile"),
+  tardinessUploadFileName: document.querySelector("#tardinessUploadFileName"),
+  tardinessUploadRowCount: document.querySelector("#tardinessUploadRowCount"),
+  tardinessUploadMessage: document.querySelector("#tardinessUploadMessage"),
+  closeTardinessUploadButton: document.querySelector("#closeTardinessUploadButton"),
+  cancelTardinessUploadButton: document.querySelector("#cancelTardinessUploadButton"),
+  submitTardinessUploadButton: document.querySelector("#submitTardinessUploadButton"),
   silReportPanel: document.querySelector("#silReportPanel"),
   silMonthSelect: document.querySelector("#silMonthSelect"),
   silYearSelect: document.querySelector("#silYearSelect"),
@@ -1417,6 +1437,16 @@ els.mikaUploadDialog.addEventListener("close", () => {
 });
 els.mikaUploadDialog.addEventListener("cancel", (event) => {
   if (state.savingMikaUpload) event.preventDefault();
+});
+els.tardinessUploadDialog.addEventListener("close", () => {
+  state.tardinessUploadReadToken += 1;
+  state.readingTardinessUpload = false;
+  state.tardinessUploadRows = null;
+  updateCrudControls();
+  applyPendingAppUpdate();
+});
+els.tardinessUploadDialog.addEventListener("cancel", (event) => {
+  if (state.savingTardinessUpload) event.preventDefault();
 });
 els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
 els.leaveSummaryDialog.addEventListener("close", applyPendingAppUpdate);
@@ -1528,11 +1558,8 @@ els.closeAttendanceSummaryButton.addEventListener("click", () =>
 ].forEach((input) => input.addEventListener("change", () => {
   if (els.attendanceSummaryDialog.open) loadAttendanceSummary();
 }));
-els.mfrMonthFilter.addEventListener("change", () => {
-  updateMfrDayOptions();
-  renderMfrReport();
-});
-els.mfrDayFilter.addEventListener("change", renderMfrReport);
+els.mfrFromDateFilter.addEventListener("change", renderMfrReport);
+els.mfrToDateFilter.addEventListener("change", renderMfrReport);
 els.mfrRefreshButton.addEventListener("click", () => {
   if (dashboardKey(state.activeDashboard) === "mfr") {
     loadMfrAttendanceData();
@@ -1579,6 +1606,15 @@ els.closeTardinessSummaryButton.addEventListener("click", () =>
   els.tardinessSummaryDialog.close()
 );
 els.tardinessAddEntryButton.addEventListener("click", openTardinessEntryDialog);
+els.tardinessUploadButton.addEventListener("click", openTardinessUploadDialog);
+els.tardinessUploadForm.addEventListener("submit", saveTardinessUpload);
+els.tardinessUploadFile.addEventListener("change", updateTardinessUploadPreview);
+els.closeTardinessUploadButton.addEventListener("click", () =>
+  els.tardinessUploadDialog.close()
+);
+els.cancelTardinessUploadButton.addEventListener("click", () =>
+  els.tardinessUploadDialog.close()
+);
 els.tardinessEntryForm.addEventListener("submit", saveTardinessEntry);
 els.tardinessEntryCloseButton.addEventListener("click", () =>
   els.tardinessEntryDialog.close()
@@ -1634,6 +1670,16 @@ document.addEventListener("input", (event) => {
 });
 els.momWeekFilter.addEventListener("change", () => {
   state.momWeekFilterManuallySelected = true;
+  renderTable();
+});
+els.monitoringWeekFilter.addEventListener("change", () => {
+  state.monitoringWeekFilterManuallySelected = true;
+  els.monitoringDateFilter.value = "";
+  updateMonitoringDateFilterBounds();
+  renderTable();
+});
+els.monitoringDateFilter.addEventListener("change", () => {
+  syncFormattedDatePicker(els.monitoringDateFilter);
   renderTable();
 });
 els.momAddRowButton.addEventListener("click", addMomDraftRow);
@@ -1914,6 +1960,95 @@ function updateMomWeekOptions() {
   if (!keepSelection) state.momWeekFilterManuallySelected = false;
 }
 
+function resetMonitoringDateFilters() {
+  state.monitoringWeekFilterManuallySelected = false;
+  els.monitoringWeekFilter.value = "";
+  els.monitoringDateFilter.value = "";
+  els.monitoringDateFilter.min = "";
+  els.monitoringDateFilter.max = "";
+  els.monitoringWeekFilter.disabled = true;
+  els.monitoringDateFilter.disabled = true;
+  syncFormattedDatePicker(els.monitoringDateFilter);
+}
+
+function getMonitoringWeekEntries() {
+  const weekIndex = getTardinessColumnIndex(["WEEK"]);
+  const dateIndex = getTardinessColumnIndex(["DATE"]);
+  if (weekIndex < 0 || dateIndex < 0) return [];
+
+  const entries = new Map();
+  state.rows.forEach((row, index) => {
+    const weekLabel = String(row[weekIndex] ?? "").trim();
+    const rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
+    const date = parseDashboardDate(row[dateIndex], rawRow[dateIndex]);
+    if (!weekLabel || !date) return;
+
+    const isoDate = date.toISOString().slice(0, 10);
+    const year = date.getUTCFullYear();
+    const key = `${year}|${normalizeHeader(weekLabel)}`;
+    let entry = entries.get(key);
+    if (!entry) {
+      entry = { key, year, weekLabel, dates: new Set(), latestDate: isoDate };
+      entries.set(key, entry);
+    }
+    entry.dates.add(isoDate);
+    if (isoDate > entry.latestDate) entry.latestDate = isoDate;
+  });
+
+  return [...entries.values()].sort((first, second) =>
+    second.latestDate.localeCompare(first.latestDate)
+  );
+}
+
+function updateMonitoringWeekOptions() {
+  if (!isTardinessSummaryDashboard()) return;
+
+  const selectedWeek = els.monitoringWeekFilter.value;
+  const selectedDate = els.monitoringDateFilter.value;
+  const entries = getMonitoringWeekEntries();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "All weeks";
+  els.monitoringWeekFilter.replaceChildren(placeholder);
+  entries.forEach((entry) => {
+    const option = document.createElement("option");
+    option.value = entry.key;
+    option.textContent = `${entry.weekLabel.toUpperCase()} — ${entry.year}`;
+    els.monitoringWeekFilter.appendChild(option);
+  });
+  els.monitoringWeekFilter.disabled = !entries.length;
+
+  if (!entries.length) {
+    resetMonitoringDateFilters();
+    return;
+  }
+
+  const keepSelection = state.monitoringWeekFilterManuallySelected &&
+    (!selectedWeek || entries.some((entry) => entry.key === selectedWeek));
+  els.monitoringWeekFilter.value = keepSelection ? selectedWeek : "";
+  if (!keepSelection) state.monitoringWeekFilterManuallySelected = false;
+  updateMonitoringDateFilterBounds(selectedDate);
+}
+
+function updateMonitoringDateFilterBounds(previousDate = "") {
+  const entries = getMonitoringWeekEntries();
+  const entry = entries.find(
+    (item) => item.key === els.monitoringWeekFilter.value,
+  );
+  const dates = [...new Set(
+    entry
+      ? [...entry.dates]
+      : entries.flatMap((item) => [...item.dates]),
+  )].sort();
+  els.monitoringDateFilter.min = dates[0] || "";
+  els.monitoringDateFilter.max = dates[dates.length - 1] || "";
+  els.monitoringDateFilter.disabled = !dates.length;
+  els.monitoringDateFilter.value = dates.includes(previousDate)
+    ? previousDate
+    : "";
+  syncFormattedDatePicker(els.monitoringDateFilter);
+}
+
 function dashboardTitle(dashboard) {
   return BUILT_IN_DASHBOARD_TITLES[dashboard] ||
     dashboard;
@@ -1927,6 +2062,9 @@ function isDataDashboard(dashboard) {
 
 function selectDashboardView(dashboard) {
   cancelScheduledSearchRender();
+  if (dashboardKey(dashboard) !== dashboardKey(state.activeDashboard)) {
+    resetMonitoringDateFilters();
+  }
   const title = dashboardTitle(dashboard);
   if (!title) return;
   const isMfrNavigation = dashboardKey(dashboard) === "mfr";
@@ -2015,8 +2153,13 @@ function updateDashboardView(dashboard) {
   els.dashboardTitle.textContent = title;
   const isAttendance = dashboard === "attendance";
   const isMomDashboard = dashboardKey(dashboard) === "dashboard 1";
+  const isMonitoringDashboard = ["dashboard 2", "dashboard 3"].includes(
+    dashboardKey(dashboard),
+  );
   if (!isMomDashboard) els.momCurrentMeetingSection.classList.add("hidden");
   els.momWeekFilterLabel.classList.toggle("hidden", !isMomDashboard);
+  els.monitoringWeekFilterLabel.classList.toggle("hidden", !isMonitoringDashboard);
+  els.monitoringDateFilterLabel.classList.toggle("hidden", !isMonitoringDashboard);
   els.attendanceFromDateLabel.classList.toggle("hidden", !isAttendance);
   els.attendanceToDateLabel.classList.toggle("hidden", !isAttendance);
   updateReportsDateFilterVisibility();
@@ -2074,6 +2217,12 @@ function updateCrudControls() {
     : "+ Add row";
   els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
   els.idrSummaryButton.classList.toggle("hidden", !canAddIdr);
+  const canUploadTardiness = isTardinessSummaryDashboard() &&
+    !isAbsentMonitoringDashboard();
+  els.tardinessUploadButton.classList.toggle("hidden", !canUploadTardiness);
+  els.tardinessUploadButton.disabled =
+    !canUploadTardiness || !state.headers.length ||
+    state.readingTardinessUpload || state.savingTardinessUpload;
   els.mikaUploadButton.classList.toggle("hidden", !canAddMasterlist);
   els.mikaUploadButton.disabled =
     !canAddMasterlist || !state.headers.length || state.readingMikaUpload ||
@@ -2186,6 +2335,7 @@ async function selectSource(sourceKey) {
   if (!source) return;
   const dataLoadId = ++state.dataLoadId;
   const dashboard = dashboardKey(source.category);
+  resetMonitoringDateFilters();
   state.activeDashboard = dashboard;
   updateDashboardView(dashboard);
   state.activeCategory = source.category;
@@ -2323,6 +2473,7 @@ async function selectSheet(name, dataLoadId) {
   }
   if (state.sheetName !== name) {
     state.momDraftRows = [];
+    resetMonitoringDateFilters();
     if (isAttendanceDashboard()) {
       els.attendanceFromDate.value = "";
       els.attendanceToDate.value = "";
@@ -2430,6 +2581,7 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
     await loadManningReferenceEmployees(dataLoadId);
     if (dataLoadId !== state.dataLoadId) return false;
     updateMomWeekOptions();
+    updateMonitoringWeekOptions();
     await loadMemberReportSeparatedSheet(dataLoadId);
     if (dataLoadId !== state.dataLoadId) return false;
     await loadReportsClientRequiredByArea(dataLoadId);
@@ -2830,6 +2982,7 @@ function clearTableData() {
 function updateRefreshButton() {
   els.refreshButton.disabled = state.isRefreshing || state.savingMomRows ||
     state.savingMomCells > 0 || state.savingTardinessEntry ||
+    state.readingTardinessUpload || state.savingTardinessUpload ||
     !getActiveSource();
   els.refreshButtonLabel.textContent = state.isRefreshing ? "Refreshing..." : "Refresh";
 }
@@ -2871,6 +3024,7 @@ function reloadForAppUpdate() {
     state.manningSummarySaveCount > 0 ||
     state.changingPassword || els.changePasswordDialog.open ||
     els.rowDialog.open || els.mikaUploadDialog.open ||
+    els.tardinessUploadDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
@@ -2878,6 +3032,7 @@ function reloadForAppUpdate() {
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
     els.confirmDialog.open ||
     state.isRefreshing || state.savingRow || state.savingMikaUpload ||
+    state.savingTardinessUpload ||
     state.deletingRow ||
     state.savingMomRows || state.savingMomCells > 0 ||
     state.savingTardinessEntry || state.savingDropdownOption ||
@@ -2898,12 +3053,14 @@ function applyPendingAppUpdate() {
     state.changingPassword ||
     state.deletingRow || state.savingMomRows || state.savingMomCells > 0
     || state.savingTardinessEntry || state.savingDropdownOption ||
+    state.savingTardinessUpload ||
     state.isAttendanceSummaryLoading
   ) return;
   if (
     state.manningSectionSummaryOpen ||
     els.changePasswordDialog.open ||
     els.rowDialog.open || els.mikaUploadDialog.open ||
+    els.tardinessUploadDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
@@ -4478,8 +4635,8 @@ function openTardinessEntryDialog() {
   els.tardinessEntryEyebrow.textContent =
     `${getMonitoringLabel()} monitoring`;
   els.tardinessEntryHelp.textContent = absentDashboard
-    ? "MONTH is filled from DATE. Employee details are filled from MIKA."
-    : "MONTH is filled from DATE. LATE RANGE is calculated from LABEL.";
+    ? "MONTH is filled from DATE. Employee details are matched by EMPCODE against employee records and MASTERLIST TEMPLATE."
+    : "MONTH is filled from DATE. LATE RANGE is calculated from LABEL. Employee details are matched by EMPCODE against employee records and MASTERLIST TEMPLATE.";
   els.tardinessEntrySaveButton.disabled = false;
   els.tardinessEntrySaveButton.textContent = "Add entry";
   if (!absentDashboard) updateTardinessEntryLateRange();
@@ -4705,9 +4862,9 @@ async function lookupTardinessEmployee(empCode, requestId) {
     ) return;
     if (!result.found) {
       getMonitoringEntryControl("fullname").placeholder =
-        "EMPLOYEE NOT FOUND IN MIKA";
+        "EMPLOYEE NOT FOUND IN EMPLOYEE RECORDS";
       els.tardinessEntryMessage.textContent =
-        "EMPLOYEE NOT FOUND IN MIKA.";
+        "EMPLOYEE NOT FOUND IN THE ASSIGNED EMPLOYEE RECORDS OR MASTERLIST TEMPLATE.";
       els.tardinessEntryMessage.classList.add("error");
       return;
     }
@@ -4715,8 +4872,8 @@ async function lookupTardinessEmployee(empCode, requestId) {
       getMonitoringEntryControl(field).value = result.employee[field] || "";
     }
     els.tardinessEntryMessage.textContent = result.missingFields?.length
-      ? `FULLNAME filled. MIKA has no value for ${result.missingFields.join(" and ")}.`
-      : "Employee details filled from MIKA.";
+      ? `Employee name filled. Current records have no value for ${result.missingFields.join(" and ")}.`
+      : "Employee details filled from current employee records.";
     els.tardinessEntryMessage.classList.toggle(
       "error",
       Boolean(result.missingFields?.length),
@@ -4732,7 +4889,8 @@ async function lookupTardinessEmployee(empCode, requestId) {
       currentEmpCode !== empCode
     ) return;
     els.tardinessEntryMessage.textContent =
-      error.message || "Could not look up this employee in MIKA.";
+      error.message ||
+      "Could not look up this employee in the assigned employee records.";
     els.tardinessEntryMessage.classList.add("error");
   }
 }
@@ -5042,8 +5200,21 @@ function filteredRows() {
   const isReportsSil = isReportsSilSheet();
   const isSummaryReport = isReportsMainFileReportSheet();
   const isAttendance = isAttendanceDashboard();
+  const isMonitoringDashboard = isTardinessSummaryDashboard();
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
   const selectedMomDate = isMomDashboard ? els.momWeekFilter.value : "";
+  const selectedMonitoringWeek = isMonitoringDashboard
+    ? els.monitoringWeekFilter.value
+    : "";
+  const selectedMonitoringDate = isMonitoringDashboard
+    ? els.monitoringDateFilter.value
+    : "";
+  const monitoringWeekIndex = selectedMonitoringWeek
+    ? getTardinessColumnIndex(["WEEK"])
+    : -1;
+  const monitoringDateIndex = selectedMonitoringWeek || selectedMonitoringDate
+    ? getTardinessColumnIndex(["DATE"])
+    : -1;
   const momDateIndex = selectedMomDate
     ? getMomDateColumnIndex()
     : -1;
@@ -5096,6 +5267,26 @@ function filteredRows() {
     if (selectedMomDate) {
       if (momDateIndex < 0) return false;
       if (currentMomDate !== selectedMomDate) return false;
+    }
+    if (selectedMonitoringWeek || selectedMonitoringDate) {
+      if (monitoringDateIndex < 0) return false;
+      rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
+      const monitoringDate = parseDashboardDate(
+        row[monitoringDateIndex],
+        rawRow[monitoringDateIndex],
+      );
+      if (!monitoringDate) return false;
+      if (selectedMonitoringWeek) {
+        if (monitoringWeekIndex < 0) return false;
+        const weekKey = `${monitoringDate.getUTCFullYear()}|${normalizeHeader(
+          row[monitoringWeekIndex],
+        )}`;
+        if (weekKey !== selectedMonitoringWeek) return false;
+      }
+      if (
+        selectedMonitoringDate &&
+        monitoringDate.toISOString().slice(0, 10) !== selectedMonitoringDate
+      ) return false;
     }
     if (selectedMonth || anniversaryYear) {
       if (hireDateIndex < 0) return false;
@@ -7358,6 +7549,443 @@ async function parseMikaUploadFile(file) {
     sheetRows: 5005,
   });
   return parseMikaUploadWorkbook(XLSX, workbook);
+}
+
+function formatTardinessUploadTime(value, rawValue) {
+  let text = String(value ?? "").trim();
+  let match = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i.exec(text);
+  if (
+    !match && typeof rawValue === "number" &&
+    rawValue >= 0 && rawValue < 1
+  ) {
+    const totalMinutes = Math.round(rawValue * 24 * 60) % (24 * 60);
+    text = `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${
+      String(totalMinutes % 60).padStart(2, "0")
+    }`;
+    match = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i.exec(text);
+  }
+  if (!match) return "";
+  let hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const meridiem = match[3]?.toUpperCase();
+  if (minutes > 59 || hours > (meridiem ? 12 : 23)) return "";
+  if (meridiem) {
+    if (hours < 1) return "";
+    hours = hours % 12 + (meridiem === "PM" ? 12 : 0);
+  }
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+function parseTardinessUploadWorkbook(XLSX, workbook) {
+  const aliases = {
+    empcode: ["empcode", "emploc", "employee code", "emp code"],
+    fullname: ["name", "full name", "fullname", "employee name"],
+    date: ["date"],
+    timein: ["time in", "timein"],
+    lateperminute: ["late (per minute)", "late per minute", "lateperminute"],
+    label: ["label"],
+    laterange: ["late range", "laterange"],
+  };
+  const requiredFields = [
+    "empcode",
+    "fullname",
+    "date",
+    "timein",
+    "lateperminute",
+    "label",
+  ];
+  const normalizedAliases = Object.fromEntries(
+    Object.entries(aliases).map(([field, names]) => [
+      field,
+      new Set(names.map(normalizeHeader)),
+    ]),
+  );
+  const sheets = workbook.SheetNames.map((name) => {
+    const worksheet = workbook.Sheets[name];
+    const options = { header: 1, defval: "", blankrows: true };
+    const formattedRows = XLSX.utils.sheet_to_json(worksheet, {
+      ...options,
+      raw: false,
+    });
+    const rawRows = XLSX.utils.sheet_to_json(worksheet, {
+      ...options,
+      raw: true,
+    });
+    return { name, formattedRows, rawRows };
+  }).filter((sheet) => sheet.formattedRows.some((row) =>
+    row.some((cell) => String(cell ?? "").trim())
+  ));
+  if (!sheets.length) {
+    throw new Error("The workbook has no non-empty worksheets.");
+  }
+
+  const matches = [];
+  let malformedHeaderFound = false;
+  for (const sheet of sheets) {
+    for (let rowIndex = 0; rowIndex < Math.min(sheet.formattedRows.length, 50); rowIndex += 1) {
+      const row = sheet.formattedRows[rowIndex] || [];
+      const columnIndexes = {};
+      for (const [field, fieldAliases] of Object.entries(normalizedAliases)) {
+        const found = row.flatMap((cell, index) =>
+          fieldAliases.has(normalizeHeader(cell)) ? [index] : []
+        );
+        if (found.length === 1) columnIndexes[field] = found[0];
+        else if (found.length > 1) columnIndexes[field] = -1;
+      }
+      if (columnIndexes.empcode === undefined) continue;
+      if (
+        requiredFields.every((field) =>
+          Number.isInteger(columnIndexes[field]) && columnIndexes[field] >= 0
+        ) &&
+        (columnIndexes.laterange === undefined || columnIndexes.laterange >= 0)
+      ) {
+        matches.push({ sheet, headerRowIndex: rowIndex, columnIndexes });
+      } else {
+        malformedHeaderFound = true;
+      }
+    }
+  }
+  if (matches.length > 1) {
+    throw new Error("The workbook has more than one worksheet with tardiness headers.");
+  }
+  if (!matches.length) {
+    if (malformedHeaderFound) {
+      throw new Error(
+        "The header row needs unique EMPCODE/EMPLOC, NAME, DATE, TIME IN, LATE (PER MINUTE), and LABEL columns.",
+      );
+    }
+    throw new Error(
+      "Could not find the tardiness headers. Include EMPCODE or EMPLOC, NAME, DATE, TIME IN, LATE (PER MINUTE), and LABEL.",
+    );
+  }
+
+  const { sheet, headerRowIndex, columnIndexes } = matches[0];
+  const rows = [];
+  const errors = [];
+  for (
+    let rowIndex = headerRowIndex + 1;
+    rowIndex < sheet.formattedRows.length;
+    rowIndex += 1
+  ) {
+    const row = sheet.formattedRows[rowIndex] || [];
+    if (!row.some((cell) => String(cell ?? "").trim())) continue;
+    const rawRow = sheet.rawRows[rowIndex] || [];
+    const excelRowNumber = rowIndex + 1;
+    const value = (field) => String(row[columnIndexes[field]] ?? "").trim();
+    const empcode = value("empcode").toUpperCase();
+    const fullname = value("fullname");
+    const dateValue = String(row[columnIndexes.date] ?? "").trim().replace(
+      /^(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\s*,\s*/i,
+      "",
+    );
+    const date = parseDashboardDate(
+      dateValue,
+      rawRow[columnIndexes.date],
+    );
+    const timein = formatTardinessUploadTime(
+      row[columnIndexes.timein],
+      rawRow[columnIndexes.timein],
+    );
+    const lateperminute = value("lateperminute");
+    const label = value("label").toUpperCase();
+    const expectedLateRange = getTardinessLateRange(label);
+    const excelLateRange = columnIndexes.laterange === undefined
+      ? ""
+      : value("laterange");
+    const issues = [];
+    if (!empcode) issues.push("missing employee code");
+    if (!fullname) issues.push("missing name");
+    if (!date) issues.push("invalid date");
+    if (!timein) issues.push("invalid time in");
+    if (!lateperminute) issues.push("missing late minutes");
+    if (!label) issues.push("missing label");
+    else if (!expectedLateRange) issues.push("label does not map to a late range");
+    if (
+      excelLateRange &&
+      normalizeHeader(excelLateRange) !== normalizeHeader(expectedLateRange)
+    ) {
+      issues.push(`late range "${excelLateRange}" does not match LABEL (${expectedLateRange || "no range"})`);
+    }
+    if (issues.length) {
+      errors.push(`Excel row ${excelRowNumber}: ${issues.join(", ")}.`);
+      continue;
+    }
+    const dateIso = date.toISOString().slice(0, 10);
+    const firstWeekday = new Date(
+      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1),
+    ).getUTCDay();
+    const week = `WEEK ${Math.ceil((date.getUTCDate() + firstWeekday) / 7)}`;
+    rows.push({
+      excelRowNumber,
+      empcode,
+      excelName: fullname,
+      date: dateIso,
+      week,
+      timein: formatTardinessTime(timein),
+      lateperminute,
+      label,
+    });
+  }
+  if (errors.length) {
+    throw new Error(errors.slice(0, 10).join(" ") +
+      (errors.length > 10 ? ` ${errors.length - 10} more row errors.` : ""));
+  }
+  if (!rows.length) {
+    throw new Error("The worksheet contains no tardiness rows below its header.");
+  }
+  if (rows.length > MAX_TARDINESS_UPLOAD_ROWS) {
+    throw new Error(
+      `Upload no more than ${MAX_TARDINESS_UPLOAD_ROWS} tardiness rows at a time.`,
+    );
+  }
+  return rows;
+}
+
+async function parseTardinessUploadFile(file) {
+  const XLSX = await loadMikaXlsx();
+  const workbook = XLSX.read(await file.arrayBuffer(), {
+    type: "array",
+    sheetRows: 10000,
+  });
+  return parseTardinessUploadWorkbook(XLSX, workbook);
+}
+
+function openTardinessUploadDialog() {
+  if (
+    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
+    !state.headers.length
+  ) return;
+  state.tardinessUploadReadToken += 1;
+  state.readingTardinessUpload = false;
+  state.tardinessUploadRows = null;
+  els.tardinessUploadForm.reset();
+  els.tardinessUploadFileName.textContent = "No file selected.";
+  els.tardinessUploadRowCount.textContent = "";
+  els.tardinessUploadRowCount.classList.add("hidden");
+  els.tardinessUploadMessage.textContent = "";
+  els.tardinessUploadMessage.classList.remove("error", "success");
+  els.tardinessUploadMessage.classList.add("hidden");
+  els.submitTardinessUploadButton.disabled = true;
+  els.tardinessUploadDialog.showModal();
+}
+
+async function updateTardinessUploadPreview() {
+  const readToken = ++state.tardinessUploadReadToken;
+  const file = els.tardinessUploadFile.files[0];
+  state.tardinessUploadRows = null;
+  els.tardinessUploadFileName.textContent = file
+    ? file.name
+    : "No file selected.";
+  els.tardinessUploadRowCount.textContent = "";
+  els.tardinessUploadRowCount.classList.add("hidden");
+  els.tardinessUploadMessage.textContent = "";
+  els.tardinessUploadMessage.classList.remove("error", "success");
+  els.tardinessUploadMessage.classList.add("hidden");
+  els.submitTardinessUploadButton.disabled = true;
+
+  if (!file) {
+    state.readingTardinessUpload = false;
+    updateCrudControls();
+    updateRefreshButton();
+    return;
+  }
+  if (!file.name.toLowerCase().endsWith(".xlsx")) {
+    els.tardinessUploadMessage.textContent =
+      "Choose an Excel workbook with the .xlsx extension.";
+    els.tardinessUploadMessage.classList.remove("hidden", "success");
+    els.tardinessUploadMessage.classList.add("error");
+    state.readingTardinessUpload = false;
+    updateCrudControls();
+    updateRefreshButton();
+    return;
+  }
+  if (!file.size || file.size > MAX_MIKA_UPLOAD_FILE_BYTES) {
+    els.tardinessUploadMessage.textContent = file.size
+      ? "The workbook must be 10 MB or smaller."
+      : "The selected workbook is empty.";
+    els.tardinessUploadMessage.classList.remove("hidden", "success");
+    els.tardinessUploadMessage.classList.add("error");
+    state.readingTardinessUpload = false;
+    updateCrudControls();
+    updateRefreshButton();
+    return;
+  }
+
+  state.readingTardinessUpload = true;
+  els.tardinessUploadRowCount.textContent = "Reading workbook...";
+  els.tardinessUploadRowCount.classList.remove("hidden");
+  updateCrudControls();
+  updateRefreshButton();
+  try {
+    const rows = await parseTardinessUploadFile(file);
+    if (readToken !== state.tardinessUploadReadToken) return;
+    const employeeCodes = [...new Set(rows.map((row) => row.empcode))];
+    els.tardinessUploadRowCount.textContent =
+      `Checking ${employeeCodes.length} employee codes in one request...`;
+    const lookup = await api("tardinessEmployeesLookup", {
+      sheetName: state.sheetName,
+      empCodes: employeeCodes,
+    });
+    if (readToken !== state.tardinessUploadReadToken) return;
+    if (
+      !lookup?.employees ||
+      typeof lookup.employees !== "object" ||
+      Array.isArray(lookup.employees)
+    ) {
+      throw new Error("Employee lookup returned an invalid response.");
+    }
+
+    const errors = [];
+    rows.forEach((row) => {
+      const result = Object.prototype.hasOwnProperty.call(
+        lookup.employees,
+        row.empcode,
+      )
+        ? lookup.employees[row.empcode]
+        : null;
+      if (!result) {
+        errors.push(
+          `Excel row ${row.excelRowNumber} (${row.empcode}): no employee lookup result was returned.`,
+        );
+        return;
+      }
+      if (!result.found) {
+        errors.push(
+          `Excel row ${row.excelRowNumber} (${row.empcode}): employee code was not found.`,
+        );
+        return;
+      }
+      const employee = result.employee || {};
+      const missingFields = result.missingFields || [];
+      if (
+        !employee.fullname || !employee.sectionbldg || !employee.position ||
+        missingFields.length
+      ) {
+        errors.push(
+          `Excel row ${row.excelRowNumber} (${row.empcode}): employee lookup is missing ${missingFields.join(", ") || "required details"}.`,
+        );
+        return;
+      }
+      if (normalizeHeader(row.excelName) !== normalizeHeader(employee.fullname)) {
+        errors.push(
+          `Excel row ${row.excelRowNumber} (${row.empcode}): Excel name "${row.excelName}" does not match the employee record "${employee.fullname}".`,
+        );
+        return;
+      }
+      row.fullname = employee.fullname;
+      row.sectionbldg = employee.sectionbldg;
+      row.position = employee.position;
+    });
+    if (errors.length) {
+      els.tardinessUploadRowCount.textContent =
+        `${rows.length} rows read; employee records need attention. No rows will be imported.`;
+      els.tardinessUploadMessage.textContent = errors.slice(0, 10).join(" ") +
+        (errors.length > 10 ? ` ${errors.length - 10} more employee issues.` : "");
+      els.tardinessUploadMessage.classList.remove("hidden", "success");
+      els.tardinessUploadMessage.classList.add("error");
+      return;
+    }
+    state.tardinessUploadRows = rows;
+    els.tardinessUploadRowCount.textContent =
+      `${rows.length} tardiness ${rows.length === 1 ? "entry" : "entries"} ready. Employee details match the current records.`;
+    els.tardinessUploadMessage.textContent =
+      "Transfer to IDR will be set to NO for all imported entries.";
+    els.tardinessUploadMessage.classList.remove("hidden", "error");
+    els.tardinessUploadMessage.classList.add("success");
+  } catch (error) {
+    if (readToken !== state.tardinessUploadReadToken) return;
+    els.tardinessUploadRowCount.textContent = "";
+    els.tardinessUploadRowCount.classList.add("hidden");
+    const errorMessage = error.message || "Could not read the Excel workbook.";
+    els.tardinessUploadMessage.textContent =
+      /quota exceeded|read requests per minute/i.test(errorMessage)
+        ? `Google Sheets is temporarily limiting employee lookups. No rows were imported. Wait a minute, then close and reopen this dialog to retry. Details: ${errorMessage}`
+        : errorMessage;
+    els.tardinessUploadMessage.classList.remove("hidden", "success");
+    els.tardinessUploadMessage.classList.add("error");
+  } finally {
+    if (readToken === state.tardinessUploadReadToken) {
+      state.readingTardinessUpload = false;
+      els.submitTardinessUploadButton.disabled =
+        !state.tardinessUploadRows || state.savingTardinessUpload;
+      updateCrudControls();
+      updateRefreshButton();
+    }
+  }
+}
+
+async function saveTardinessUpload(event) {
+  event.preventDefault();
+  if (state.savingTardinessUpload || state.readingTardinessUpload) return;
+  const rows = state.tardinessUploadRows;
+  const file = els.tardinessUploadFile.files[0];
+  if (!rows || !file) {
+    els.tardinessUploadMessage.textContent =
+      "Choose a valid .xlsx workbook and wait for employee checks to finish.";
+    els.tardinessUploadMessage.classList.remove("hidden", "success");
+    els.tardinessUploadMessage.classList.add("error");
+    return;
+  }
+  const confirmed = await confirmModal(
+    `Append ${rows.length} verified tardiness ${
+      rows.length === 1 ? "entry" : "entries"
+    } from "${file.name}" to ${state.sheetName}? Existing rows and headers will not be replaced. Re-uploading the same file may create duplicate entries.`,
+  );
+  if (!confirmed || !els.tardinessUploadDialog.open) return;
+
+  const spreadsheetId = state.spreadsheetId;
+  const sheetName = state.sheetName;
+  const dataLoadId = state.dataLoadId;
+  state.savingTardinessUpload = true;
+  els.tardinessUploadFile.disabled = true;
+  els.closeTardinessUploadButton.disabled = true;
+  els.cancelTardinessUploadButton.disabled = true;
+  els.submitTardinessUploadButton.disabled = true;
+  els.submitTardinessUploadButton.textContent = "Importing...";
+  els.tardinessUploadMessage.textContent = "Adding entries to the sheet...";
+  els.tardinessUploadMessage.classList.remove("hidden", "error", "success");
+  updateCrudControls();
+  updateRefreshButton();
+  try {
+    const result = await api("tardinessRowsImport", {
+      sheetName,
+      entries: rows.map((row) => ({
+        changes: [
+          { field: "week", value: row.week },
+          { field: "date", value: row.date },
+          { field: "empcode", value: row.empcode },
+          { field: "fullname", value: row.fullname },
+          { field: "sectionbldg", value: row.sectionbldg },
+          { field: "position", value: row.position },
+          { field: "timein", value: row.timein },
+          { field: "lateperminute", value: row.lateperminute },
+          { field: "label", value: row.label },
+          { field: "transfertoidr", value: "NO" },
+        ],
+      })),
+    });
+    const refreshed = await loadSheetData(dataLoadId);
+    els.tardinessUploadDialog.close();
+    toast(refreshed
+      ? `${result.addedRows} tardiness ${
+        result.addedRows === 1 ? "entry" : "entries"
+      } added.`
+      : `${result.addedRows} tardiness entries saved, but the table could not refresh. Use Refresh to reload it.`);
+  } catch (error) {
+    els.tardinessUploadMessage.textContent =
+      error.message || "Could not import the tardiness entries.";
+    els.tardinessUploadMessage.classList.add("error");
+  } finally {
+    state.savingTardinessUpload = false;
+    els.tardinessUploadFile.disabled = false;
+    els.closeTardinessUploadButton.disabled = false;
+    els.cancelTardinessUploadButton.disabled = false;
+    els.submitTardinessUploadButton.disabled = !state.tardinessUploadRows;
+    els.submitTardinessUploadButton.textContent = "Import entries";
+    updateCrudControls();
+    updateRefreshButton();
+    applyPendingAppUpdate();
+  }
 }
 
 async function updateMikaUploadPreview() {
@@ -10098,10 +10726,8 @@ async function loadMfrAttendanceData() {
   setMfrNotice(attendanceRequests.length || tardinessRequests.length
     ? "Loading assigned Attendance and Tardiness tabs..."
     : "No assigned Attendance or Tardiness tabs were found.");
-  els.mfrMonthFilter.replaceChildren(new Option("LOADING MONTHS...", ""));
-  els.mfrDayFilter.replaceChildren(new Option("SELECT A MONTH FIRST", ""));
-  els.mfrMonthFilter.disabled = true;
-  els.mfrDayFilter.disabled = true;
+  els.mfrFromDateFilter.disabled = true;
+  els.mfrToDateFilter.disabled = true;
   els.mfrRefreshButton.disabled = true;
   renderMfrReport();
 
@@ -10109,66 +10735,78 @@ async function loadMfrAttendanceData() {
   const tardinessByDate = new Map();
   let loadedTardinessSheets = 0;
   const loadErrors = [];
+  const sourceRequests = [
+    ...attendanceRequests.map((request) => ({ ...request, kind: "attendance" })),
+    ...tardinessRequests.map((request) => ({ ...request, kind: "tardiness" })),
+  ];
   try {
-    for (const { source, sheetName } of attendanceRequests) {
-      if (loadToken !== state.mfrLoadToken) return;
+    let completedRequests = 0;
+    const results = await Promise.all(sourceRequests.map(async (request) => {
+      const { source, sheetName, kind } = request;
+      let timeoutId;
       try {
-        const payload = await api("values", {
-          category: source.category,
-          spreadsheetId: source.spreadsheetId,
-          sheetName,
-        });
-        loadedSheets.push(parseMfrAttendanceSheet(source, sheetName, payload));
+        const payload = await Promise.race([
+          api("values", {
+            category: source.category,
+            spreadsheetId: source.spreadsheetId,
+            sheetName,
+          }),
+          new Promise((resolve, reject) => {
+            timeoutId = setTimeout(
+              () => reject(new Error("The sheet request timed out after 45 seconds.")),
+              45_000,
+            );
+          }),
+        ]);
+        const data = kind === "attendance"
+          ? parseMfrAttendanceSheet(source, sheetName, payload)
+          : parseMfrTardinessSheet(sheetName, payload);
+        return { ...request, data };
       } catch (error) {
         const errorMessage = error instanceof Error
           ? error.message
           : String(error);
-        loadErrors.push({
-          sourceName: `${source.spreadsheetName || source.spreadsheetId} (ATTENDANCE)`,
-          sheetName,
-          message: (errorMessage || "No error message returned.").slice(0, 500),
-        });
-        console.error(
-          `MFR Attendance tab "${sheetName}" in "${source.spreadsheetName || source.spreadsheetId}" failed to load:`,
-          error,
-        );
+        return { ...request, error, errorMessage };
+      } finally {
+        clearTimeout(timeoutId);
+        completedRequests += 1;
+        if (loadToken === state.mfrLoadToken) {
+          els.mfrNotice.textContent =
+            `LOADING ASSIGNED ATTENDANCE AND TARDINESS TABS (${completedRequests}/${sourceRequests.length})...`;
+        }
       }
-    }
-    for (const { source, sheetName } of tardinessRequests) {
-      if (loadToken !== state.mfrLoadToken) return;
-      try {
-        const payload = await api("values", {
-          category: source.category,
-          spreadsheetId: source.spreadsheetId,
-          sheetName,
-        });
-        const dailyTotals = parseMfrTardinessSheet(sheetName, payload);
-        dailyTotals.forEach((dayTotals, date) => {
-          const totals = tardinessByDate.get(date) || {
-            manpowerLate: 0,
-            minutesLate: 0,
-          };
-          totals.manpowerLate += dayTotals.manpowerLate;
-          totals.minutesLate += dayTotals.minutesLate;
-          tardinessByDate.set(date, totals);
-        });
-        loadedTardinessSheets += 1;
-      } catch (error) {
-        const errorMessage = error instanceof Error
-          ? error.message
-          : String(error);
-        loadErrors.push({
-          sourceName: `${source.spreadsheetName || source.spreadsheetId} (TARDINESS)`,
-          sheetName,
-          message: (errorMessage || "No error message returned.").slice(0, 500),
-        });
-        console.error(
-          `MFR Tardiness tab "${sheetName}" in "${source.spreadsheetName || source.spreadsheetId}" failed to load:`,
-          error,
-        );
-      }
-    }
+    }));
     if (loadToken !== state.mfrLoadToken) return;
+
+    results.forEach((result) => {
+      if (result.error) {
+        loadErrors.push({
+          sourceName: `${result.source.spreadsheetName || result.source.spreadsheetId} (${result.kind.toUpperCase()})`,
+          sheetName: result.sheetName,
+          message: (result.errorMessage || "No error message returned.").slice(0, 500),
+        });
+        console.error(
+          `MFR ${result.kind} tab "${result.sheetName}" in "${result.source.spreadsheetName || result.source.spreadsheetId}" failed to load:`,
+          result.error,
+        );
+        return;
+      }
+      if (result.kind === "attendance") {
+        loadedSheets.push(result.data);
+        return;
+      }
+
+      result.data.forEach((dayTotals, date) => {
+        const totals = tardinessByDate.get(date) || {
+          manpowerLate: 0,
+          minutesLate: 0,
+        };
+        totals.manpowerLate += dayTotals.manpowerLate;
+        totals.minutesLate += dayTotals.minutesLate;
+        tardinessByDate.set(date, totals);
+      });
+      loadedTardinessSheets += 1;
+    });
 
     state.mfrAttendanceSheets = loadedSheets;
     state.mfrTardinessByDate = tardinessByDate;
@@ -10188,11 +10826,10 @@ async function loadMfrAttendanceData() {
         `${loadErrors.length} tab(s) failed to load. Expand failed tab details below.`,
       );
     }
+    populateMfrDateRangeOptions();
     if (state.mfrAvailableDates.length) {
-      populateMfrMonthOptions();
       setMfrNotice(loadSummary.join(" "), loadErrors);
     } else {
-      populateMfrMonthOptions();
       loadSummary.unshift("No Attendance dates were found.");
       setMfrNotice(loadSummary.join(" "), loadErrors);
     }
@@ -10204,8 +10841,8 @@ async function loadMfrAttendanceData() {
   } finally {
     if (loadToken === state.mfrLoadToken) {
       state.mfrLoading = false;
-      els.mfrMonthFilter.disabled = !state.mfrAvailableDates.length;
-      els.mfrDayFilter.disabled = !state.mfrAvailableDates.length;
+      els.mfrFromDateFilter.disabled = !state.mfrAvailableDates.length;
+      els.mfrToDateFilter.disabled = !state.mfrAvailableDates.length;
       els.mfrRefreshButton.disabled = false;
     }
   }
@@ -10866,72 +11503,71 @@ function setMfrNotice(message, errors = []) {
   els.mfrLoadErrorsPanel.classList.toggle("hidden", !errors.length);
 }
 
-function populateMfrMonthOptions() {
-  const previousMonth = els.mfrMonthFilter.value;
-  const months = [...new Set(
-    state.mfrAvailableDates.map((date) => date.slice(0, 7)),
-  )].sort();
-  const placeholder = new Option(
-    months.length ? "SELECT MONTH" : "NO MONTHS AVAILABLE",
-    "",
-  );
-  els.mfrMonthFilter.replaceChildren(placeholder);
-  months.forEach((month) => {
-    const [year, monthNumber] = month.split("-").map(Number);
-    const option = new Option(
-      `${DASHBOARD_MONTH_NAMES[monthNumber - 1]} ${year}`.toUpperCase(),
-      month,
-    );
-    els.mfrMonthFilter.appendChild(option);
-  });
-  const latestMonth = months[months.length - 1] || "";
-  els.mfrMonthFilter.value = months.includes(previousMonth)
-    ? previousMonth
-    : latestMonth;
-  updateMfrDayOptions();
-}
-
-function updateMfrDayOptions() {
-  const selectedMonth = els.mfrMonthFilter.value;
-  const previousDay = els.mfrDayFilter.value;
-  const dates = state.mfrAvailableDates.filter((date) =>
-    date.startsWith(`${selectedMonth}-`)
-  );
-  els.mfrDayFilter.replaceChildren(
-    new Option(dates.length ? "SELECT DAY" : "NO DAYS AVAILABLE", ""),
-  );
-  dates.forEach((date) => {
-    const parsedDate = parseDashboardDate(date, date);
-    els.mfrDayFilter.appendChild(new Option(
-      parsedDate ? formatDashboardDate(parsedDate) : date,
-      date,
-    ));
-  });
+function populateMfrDateRangeOptions() {
+  const dates = state.mfrAvailableDates;
+  const firstDate = dates[0] || "";
   const latestDate = dates[dates.length - 1] || "";
-  els.mfrDayFilter.value = dates.includes(previousDay) ? previousDay : latestDate;
-  els.mfrDayFilter.disabled = !dates.length || state.mfrLoading;
+  const isAvailableRangeDate = (date) =>
+    Boolean(date && firstDate && date >= firstDate && date <= latestDate);
+  const previousFromDate = els.mfrFromDateFilter.value;
+  const previousToDate = els.mfrToDateFilter.value;
+  let fromDate = isAvailableRangeDate(previousFromDate)
+    ? previousFromDate
+    : latestDate;
+  let toDate = isAvailableRangeDate(previousToDate)
+    ? previousToDate
+    : latestDate;
+  if (fromDate && toDate && fromDate > toDate) {
+    fromDate = latestDate;
+    toDate = latestDate;
+  }
+
+  els.mfrFromDateFilter.min = firstDate;
+  els.mfrFromDateFilter.max = latestDate;
+  els.mfrToDateFilter.min = firstDate;
+  els.mfrToDateFilter.max = latestDate;
+  els.mfrFromDateFilter.value = fromDate;
+  els.mfrToDateFilter.value = toDate;
+  syncFormattedDatePicker(els.mfrFromDateFilter);
+  syncFormattedDatePicker(els.mfrToDateFilter);
+  els.mfrFromDateFilter.disabled = !dates.length || state.mfrLoading;
+  els.mfrToDateFilter.disabled = !dates.length || state.mfrLoading;
 }
 
 function renderMfrReport() {
-  const selectedDate = els.mfrDayFilter.value;
-  const selectedDateValue = parseDashboardDate(selectedDate, selectedDate);
-  const dateLabel = selectedDateValue
-    ? formatDashboardDate(selectedDateValue)
-    : "";
-  els.mfrDailyTitle.textContent = dateLabel
-    ? `DAILY MANNING ATTENDANCE - ${dateLabel}`
+  const fromDate = els.mfrFromDateFilter.value;
+  const toDate = els.mfrToDateFilter.value;
+  const hasValidRange = Boolean(fromDate && toDate && fromDate <= toDate);
+  const selectedDates = hasValidRange
+    ? state.mfrAvailableDates.filter((date) =>
+      date >= fromDate && date <= toDate
+    )
+    : [];
+  const formatDate = (date) => {
+    const parsedDate = parseDashboardDate(date, date);
+    return parsedDate ? formatDashboardDate(parsedDate) : date;
+  };
+  const dateRangeLabel = hasValidRange
+    ? fromDate === toDate
+      ? formatDate(fromDate)
+      : `FROM ${formatDate(fromDate)} TO ${formatDate(toDate)}`
+    : fromDate && toDate
+      ? "INVALID DATE RANGE"
+      : "";
+  els.mfrDailyTitle.textContent = dateRangeLabel
+    ? `DAILY MANNING ATTENDANCE - ${dateRangeLabel}`
     : "DAILY MANNING ATTENDANCE";
-  els.mfrShiftSummaryTitle.textContent = dateLabel
-    ? `MANNING BY SHIFT - ${dateLabel}`
+  els.mfrShiftSummaryTitle.textContent = dateRangeLabel
+    ? `MANNING BY SHIFT - ${dateRangeLabel}`
     : "MANNING BY SHIFT";
-  const { rows, total, shifts } = getMfrDailyAttendanceSummary(selectedDate);
+  const { rows, total, shifts } = getMfrDailyAttendanceSummary(selectedDates);
   els.mfrOverallRequirement.textContent = String(total.requirement);
   els.mfrOverallActual.textContent = String(total.actual);
   els.mfrOverallAverage.textContent = total.requirement
     ? `${(total.actual / total.requirement * 100).toFixed(2)}%`
     : "0%";
-  renderMfrDailyAttendanceTable(rows, total, Boolean(selectedDate));
-  renderMfrShiftSummaryTable(shifts, Boolean(selectedDate));
+  renderMfrDailyAttendanceTable(rows, total, hasValidRange);
+  renderMfrShiftSummaryTable(shifts, hasValidRange);
   render3dPieChart(
     els.mfrSummaryChart,
     els.mfrSummaryChartLegend,
@@ -10947,12 +11583,12 @@ function renderMfrReport() {
       ["CROSS TRAINEE", "#fbbf24"],
       ["ABSENT", "#ef4444"],
     ]),
-    "NO ATTENDANCE DATA FOR THIS DATE",
-    `Three-dimensional Daily Manning attendance chart for ${dateLabel || "the selected date"}`,
+    "NO ATTENDANCE DATA FOR THIS DATE RANGE",
+    `Three-dimensional Daily Manning attendance chart for ${dateRangeLabel || "the selected date range"}`,
   );
 }
 
-function getMfrDailyAttendanceSummary(date) {
+function getMfrDailyAttendanceSummary(dates) {
   const aggregates = new Map();
   const areaOrder = new Map();
   const getAggregate = (areaValue, shiftValue) => {
@@ -10980,7 +11616,7 @@ function getMfrDailyAttendanceSummary(date) {
     return aggregates.get(key);
   };
 
-  if (!date) {
+  if (!Array.isArray(dates) || !dates.length) {
     return {
       rows: [],
       total: {
@@ -10998,33 +11634,35 @@ function getMfrDailyAttendanceSummary(date) {
     };
   }
 
-  state.mfrAttendanceSheets.forEach((sheet) => {
-    sheet.rows.forEach((employee) => {
-      const attendance = employee.byDate.get(date);
-      if (sheet.kind === "roster") {
-        const shift = normalizeMfrShift(attendance?.shift || employee.shift);
-        if (!shift) return;
-        if (["RDOD", "NS", "NON OPS"].includes(attendance?.status)) return;
-        const aggregate = getAggregate(employee.area, shift);
-        aggregate.requirement += 1;
-        const isCoordinator = normalizeHeader(employee.position).includes("coor");
-        if (isCoordinator) aggregate.coordinatorRequirement += 1;
-        if (attendance?.status === "√") {
-          aggregate.actual += 1;
-          if (isCoordinator) aggregate.coordinatorActual += 1;
-        } else if (attendance?.status === "AB") {
-          aggregate.absent += 1;
+  dates.forEach((date) => {
+    state.mfrAttendanceSheets.forEach((sheet) => {
+      sheet.rows.forEach((employee) => {
+        const attendance = employee.byDate.get(date);
+        if (sheet.kind === "roster") {
+          const shift = normalizeMfrShift(attendance?.shift || employee.shift);
+          if (!shift) return;
+          if (["RDOD", "NS", "NON OPS"].includes(attendance?.status)) return;
+          const aggregate = getAggregate(employee.area, shift);
+          aggregate.requirement += 1;
+          const isCoordinator = normalizeHeader(employee.position).includes("coor");
+          if (isCoordinator) aggregate.coordinatorRequirement += 1;
+          if (attendance?.status === "√") {
+            aggregate.actual += 1;
+            if (isCoordinator) aggregate.coordinatorActual += 1;
+          } else if (attendance?.status === "AB") {
+            aggregate.absent += 1;
+          }
+          return;
         }
-        return;
-      }
 
-      if (attendance?.status !== "√") return;
-      const shift = normalizeMfrShift(attendance.shift || employee.shift);
-      if (!shift) return;
-      const area = attendance.area || employee.area;
-      const aggregate = getAggregate(area, shift);
-      if (sheet.kind === "reliever") aggregate.reliever += 1;
-      else aggregate.crossTrainee += 1;
+        if (attendance?.status !== "√") return;
+        const shift = normalizeMfrShift(attendance.shift || employee.shift);
+        if (!shift) return;
+        const area = attendance.area || employee.area;
+        const aggregate = getAggregate(area, shift);
+        if (sheet.kind === "reliever") aggregate.reliever += 1;
+        else aggregate.crossTrainee += 1;
+      });
     });
   });
 
@@ -11075,10 +11713,7 @@ function getMfrDailyAttendanceSummary(date) {
 function renderMfrDailyAttendanceTable(rows, total, hasDate) {
   const columns = [
     "AREA",
-    "AM REQ.",
-    "AM ACTUAL",
-    "PM REQ.",
-    "PM ACTUAL",
+    "SHIFT",
     "TOTAL REQ.",
     "TOTAL MANPOWER",
     "ACTUAL",
@@ -11098,9 +11733,10 @@ function renderMfrDailyAttendanceTable(rows, total, hasDate) {
   });
   els.mfrDailyHead.replaceChildren(header);
   els.mfrDailyBody.replaceChildren();
-  const appendCell = (row, value, isHeader = false) => {
+  const appendCell = (row, value, isHeader = false, rowSpan = 1) => {
     const cell = document.createElement(isHeader ? "th" : "td");
     cell.textContent = String(value).toUpperCase();
+    if (rowSpan > 1) cell.rowSpan = rowSpan;
     row.appendChild(cell);
   };
   const formatPercent = (numerator, denominator) =>
@@ -11110,8 +11746,8 @@ function renderMfrDailyAttendanceTable(rows, total, hasDate) {
     const cell = document.createElement("td");
     cell.colSpan = columns.length;
     cell.textContent = hasDate
-      ? "NO ATTENDANCE ROWS FOUND FOR THIS DATE."
-      : "SELECT A DAY TO VIEW ATTENDANCE.";
+      ? "NO ATTENDANCE ROWS FOUND FOR THIS DATE RANGE."
+      : "SELECT A VALID FROM/TO DATE RANGE.";
     row.appendChild(cell);
     els.mfrDailyBody.appendChild(row);
     return;
@@ -11125,10 +11761,6 @@ function renderMfrDailyAttendanceTable(rows, total, hasDate) {
     }
     areaGroups.get(key).rows.push(entry);
   });
-  const sumField = (entries, field) => entries.reduce(
-    (sum, entry) => sum + (entry[field] || 0),
-    0,
-  );
   const emptyShift = (shift) => ({
     shift,
     requirement: 0,
@@ -11141,61 +11773,35 @@ function renderMfrDailyAttendanceTable(rows, total, hasDate) {
     coordinatorActual: 0,
     totalManpower: 0,
   });
-  const totalByShift = new Map(["AM", "PM"].map((shift) => {
-    const shiftRows = rows.filter((entry) => entry.shift === shift);
-    return [shift, {
-      requirement: sumField(shiftRows, "requirement"),
-      actual: sumField(shiftRows, "actual"),
-    }];
-  }));
   areaGroups.forEach((group) => {
-    const areaTotal = {
-      requirement: sumField(group.rows, "requirement"),
-      totalManpower: sumField(group.rows, "totalManpower"),
-      actual: sumField(group.rows, "actual"),
-      absent: sumField(group.rows, "absent"),
-      vacancy: sumField(group.rows, "vacancy"),
-      reliever: sumField(group.rows, "reliever"),
-      crossTrainee: sumField(group.rows, "crossTrainee"),
-      coordinatorRequirement: sumField(group.rows, "coordinatorRequirement"),
-      coordinatorActual: sumField(group.rows, "coordinatorActual"),
-    };
-    const am = group.rows.find((entry) => entry.shift === "AM") ||
-      emptyShift("AM");
-    const pm = group.rows.find((entry) => entry.shift === "PM") ||
-      emptyShift("PM");
-    const row = document.createElement("tr");
-    appendCell(row, group.area, true);
-    appendCell(row, am.requirement);
-    appendCell(row, am.actual);
-    appendCell(row, pm.requirement);
-    appendCell(row, pm.actual);
-    appendCell(row, areaTotal.requirement);
-    appendCell(row, areaTotal.totalManpower);
-    appendCell(row, areaTotal.actual);
-    appendCell(row, areaTotal.reliever);
-    appendCell(row, formatPercent(areaTotal.actual, areaTotal.requirement));
-    appendCell(row, areaTotal.coordinatorRequirement
-      ? formatPercent(
-        areaTotal.coordinatorActual,
-        areaTotal.coordinatorRequirement,
-      )
-      : "—");
-    appendCell(row, areaTotal.crossTrainee);
-    appendCell(row, areaTotal.vacancy);
-    appendCell(row, areaTotal.absent);
-    els.mfrDailyBody.appendChild(row);
+    ["AM", "PM"].forEach((shift, index) => {
+      const entry = group.rows.find((row) => row.shift === shift) ||
+        emptyShift(shift);
+      const row = document.createElement("tr");
+      if (index === 0) appendCell(row, group.area, true, 2);
+      appendCell(row, shift);
+      appendCell(row, entry.requirement);
+      appendCell(row, entry.totalManpower);
+      appendCell(row, entry.actual);
+      appendCell(row, entry.reliever);
+      appendCell(row, formatPercent(entry.actual, entry.requirement));
+      appendCell(row, entry.coordinatorRequirement
+        ? formatPercent(
+          entry.coordinatorActual,
+          entry.coordinatorRequirement,
+        )
+        : "—");
+      appendCell(row, entry.crossTrainee);
+      appendCell(row, entry.vacancy);
+      appendCell(row, entry.absent);
+      els.mfrDailyBody.appendChild(row);
+    });
   });
 
   const totalRow = document.createElement("tr");
   totalRow.className = "mfr-total-row";
   appendCell(totalRow, "TOTAL", true);
-  const amTotal = totalByShift.get("AM") || emptyShift("AM");
-  const pmTotal = totalByShift.get("PM") || emptyShift("PM");
-  appendCell(totalRow, amTotal.requirement);
-  appendCell(totalRow, amTotal.actual);
-  appendCell(totalRow, pmTotal.requirement);
-  appendCell(totalRow, pmTotal.actual);
+  appendCell(totalRow, "");
   appendCell(totalRow, total.requirement);
   appendCell(totalRow, total.totalManpower);
   appendCell(totalRow, total.actual);
@@ -11233,11 +11839,13 @@ function renderMfrShiftSummaryTable(shifts, hasDate) {
   });
   els.mfrShiftSummaryHead.replaceChildren(header);
   els.mfrShiftSummaryBody.replaceChildren();
-  if (!hasDate) {
+  if (!hasDate || !shifts.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = columns.length;
-    cell.textContent = "SELECT A DAY TO VIEW ATTENDANCE.";
+    cell.textContent = hasDate
+      ? "NO ATTENDANCE ROWS FOUND FOR THIS DATE RANGE."
+      : "SELECT A VALID FROM/TO DATE RANGE.";
     row.appendChild(cell);
     els.mfrShiftSummaryBody.appendChild(row);
     return;
