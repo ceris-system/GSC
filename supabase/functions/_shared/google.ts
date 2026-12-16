@@ -171,7 +171,7 @@ export async function googleDriveApi(
   if (!response.ok) {
     const googleError = result.error as { message?: string } | undefined;
     throw new HttpError(
-      502,
+      response.status === 404 ? 404 : 502,
       googleError?.message ||
         `Google Drive request failed (${response.status}).`,
     );

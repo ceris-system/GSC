@@ -1399,7 +1399,7 @@ async function createTardinessArchive(
         source_spreadsheet_id: spreadsheetId,
         source_sheet_name: sheetName,
         archive_spreadsheet_id: archiveSpreadsheetId,
-        archive_sheet_name: sheetName,
+        archive_sheet_name: archiveName,
         archive_name: archiveName,
         archive_url: created.webViewLink ||
           `https://docs.google.com/spreadsheets/d/${archiveSpreadsheetId}/edit`,
@@ -3311,7 +3311,7 @@ Deno.serve(async (request: Request) => {
       const { data: archives, error } = await adminClient
         .from("tardiness_archives")
         .select(
-          "id, archive_name, archive_url, archived_at, record_count",
+          "id, archive_spreadsheet_id, archive_name, archive_url, archived_at, record_count",
         )
         .eq("source_spreadsheet_id", spreadsheetId)
         .eq("source_sheet_name", sheetName)
@@ -3319,7 +3319,42 @@ Deno.serve(async (request: Request) => {
       if (error) {
         throw new HttpError(500, "Could not load tardiness archives.");
       }
-      return jsonResponse({ archives: archives || [] });
+      const availableArchives: typeof archives = [];
+      const deletedArchiveIds: string[] = [];
+      for (const archive of archives || []) {
+        try {
+          const driveFile = await googleDriveApi(
+            `files/${encodeURIComponent(archive.archive_spreadsheet_id)}?fields=id,trashed&supportsAllDrives=true`,
+          ) as { id?: string; trashed?: boolean };
+          if (driveFile.trashed) {
+            deletedArchiveIds.push(archive.id);
+          } else {
+            availableArchives.push(archive);
+          }
+        } catch (archiveError) {
+          if (
+            archiveError instanceof HttpError &&
+            archiveError.status === 404
+          ) {
+            deletedArchiveIds.push(archive.id);
+            continue;
+          }
+          throw archiveError;
+        }
+      }
+      if (deletedArchiveIds.length) {
+        const { error: cleanupError } = await adminClient
+          .from("tardiness_archives")
+          .delete()
+          .in("id", deletedArchiveIds);
+        if (cleanupError) {
+          throw new HttpError(
+            500,
+            "Could not remove deleted backup entries from the archive list.",
+          );
+        }
+      }
+      return jsonResponse({ archives: availableArchives });
     }
 
     if (action === "tardinessArchiveValues") {
@@ -3331,7 +3366,7 @@ Deno.serve(async (request: Request) => {
       }
       const { data: archive, error } = await adminClient
         .from("tardiness_archives")
-        .select("archive_spreadsheet_id, archive_sheet_name")
+        .select("archive_spreadsheet_id, archive_sheet_name, archive_name")
         .eq("id", archiveId)
         .eq("source_spreadsheet_id", spreadsheetId)
         .eq("source_sheet_name", sheetName)
@@ -3345,10 +3380,29 @@ Deno.serve(async (request: Request) => {
           "That archive is not available for the selected tardiness table.",
         );
       }
+      const archiveMetadata = await googleApi(
+        spreadsheetMetadataPath(archive.archive_spreadsheet_id),
+      ) as SheetMetadata;
+      const archiveSheetNames = (archiveMetadata.sheets || [])
+        .map((item) => item.properties?.title)
+        .filter((title): title is string => Boolean(title));
+      const archiveSheetName = archiveSheetNames.includes(
+          archive.archive_sheet_name,
+        )
+        ? archive.archive_sheet_name
+        : archiveSheetNames.includes(archive.archive_name)
+        ? archive.archive_name
+        : "";
+      if (!archiveSheetName) {
+        throw new HttpError(
+          404,
+          "The selected backup no longer contains its archived table.",
+        );
+      }
       const archiveValues = await googleApi(
         `spreadsheets/${
           encodeURIComponent(archive.archive_spreadsheet_id)
-        }/values/${sheetRange(archive.archive_sheet_name, "A1:ZZ10000")}`,
+        }/values/${sheetRange(archiveSheetName, "A1:ZZ10000")}`,
       );
       return jsonResponse({
         values: Array.isArray(archiveValues.values)
