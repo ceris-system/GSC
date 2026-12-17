@@ -89,6 +89,15 @@ body {
   text-align: left;
   line-height: 1.2;
 }
+.nav-item[data-dashboard="dashboard 5"] {
+  height: auto;
+  min-height: 46px;
+  padding-block: 6px;
+}
+.nav-item[data-dashboard="dashboard 5"] span {
+  font-size: 10px;
+  line-height: 1.1;
+}
 .nav-item.active {
   background: #4668cf;
   color: #fff;
