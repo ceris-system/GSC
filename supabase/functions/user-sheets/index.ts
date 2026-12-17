@@ -2534,14 +2534,12 @@ async function createAttendanceArchive(
       employeeRowSegments.push({ start: rowIndex, end: rowIndex });
     }
   });
+  const escapedSheetName = `'${sheetName.replace(/'/g, "''")}'!`;
   const clearRanges = employeeRowSegments.flatMap((rows) =>
     columnSegments.map((columns) =>
-      sheetRange(
-        sheetName,
-        `${spreadsheetColumnName(columns.start)}${rows.start + 1}:${
-          spreadsheetColumnName(columns.end)
-        }${rows.end + 1}`,
-      )
+      `${escapedSheetName}${spreadsheetColumnName(columns.start)}${
+        rows.start + 1
+      }:${spreadsheetColumnName(columns.end)}${rows.end + 1}`
     )
   );
 
@@ -2581,133 +2579,214 @@ async function createAttendanceArchive(
   const archiveName =
     `# ATTENDANCE MONITORING ARCHIVED - ${monthNames[Number(dateValues.month) - 1]} ${dateValues.day}, ${dateValues.year}`;
   let archiveSpreadsheetId = "";
+  let archiveUrl = "";
   let archiveVerified = false;
+  const archiveRange = sheetRange(archiveName, sourceRangeSuffix);
+  const normalizeRows = (rows: unknown[][]) =>
+    rows.map((row) => {
+      const cells = Array.isArray(row) ? [...row] : [];
+      while (
+        cells.length &&
+        (cells[cells.length - 1] === "" || cells[cells.length - 1] == null)
+      ) {
+        cells.pop();
+      }
+      return cells;
+    });
   try {
-    const createQuery = new URLSearchParams({
+    const existingQuery = new URLSearchParams({
+      q: `'${archiveFolderId}' in parents and name = '${archiveName}' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false`,
+      fields: "files(id,name,webViewLink,appProperties)",
+      pageSize: "100",
       supportsAllDrives: "true",
-      fields: "id,name,parents,webViewLink",
+      includeItemsFromAllDrives: "true",
     });
-    const created = await googleDriveApi(
-      `files?${createQuery}`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          name: archiveName,
-          mimeType: "application/vnd.google-apps.spreadsheet",
-          parents: [archiveFolderId],
-          appProperties: {
-            madamArchiveType: "attendance",
-            sourceSpreadsheetId: spreadsheetId,
-            sourceSheetName: sheetName,
-          },
-        }),
-      },
-      googleDriveAccessToken,
-    ) as { id?: string; webViewLink?: string };
-    if (!created.id) {
-      throw new HttpError(502, "Google Drive did not return the archive file ID.");
-    }
-    archiveSpreadsheetId = created.id;
-
-    const archiveMetadata = await googleApi(
-      spreadsheetMetadataPath(archiveSpreadsheetId),
-    ) as SheetMetadata;
-    const defaultSheetId = archiveMetadata.sheets?.[0]?.properties?.sheetId;
-    if (typeof defaultSheetId !== "number") {
-      throw new HttpError(502, "Could not find the Attendance archive's initial tab.");
-    }
-    const copiedSheet = await googleApi(
-      `spreadsheets/${encodeURIComponent(spreadsheetId)}/sheets/${
-        sheet.sheetId
-      }:copyTo`,
-      {
-        method: "POST",
-        body: JSON.stringify({ destinationSpreadsheetId: archiveSpreadsheetId }),
-      },
-    ) as { sheetId?: number };
-    if (typeof copiedSheet.sheetId !== "number") {
-      throw new HttpError(502, "Google Sheets did not return the copied Attendance tab.");
-    }
-    const sheetRequests: Record<string, unknown>[] = [{
-      updateSheetProperties: {
-        properties: { sheetId: copiedSheet.sheetId, title: archiveName },
-        fields: "title",
-      },
-    }];
-    if (defaultSheetId !== copiedSheet.sheetId) {
-      sheetRequests.push({ deleteSheet: { sheetId: defaultSheetId } });
-    }
-    await googleApi(
-      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}:batchUpdate`,
-      {
-        method: "POST",
-        body: JSON.stringify({ requests: sheetRequests }),
-      },
-    );
-
-    const archiveRange = sheetRange(archiveName, sourceRangeSuffix);
-    await googleApi(
-      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${archiveRange}:clear`,
-      { method: "POST", body: "{}" },
-    );
-    const rawInputQuery = new URLSearchParams({ valueInputOption: "RAW" });
-    const nonEmptyRowBlocks: Array<{ start: number; end: number }> = [];
-    sourceValues.forEach((row, rowIndex) => {
-      if (!Array.isArray(row) || !row.some(hasCellData)) return;
-      const currentBlock = nonEmptyRowBlocks[nonEmptyRowBlocks.length - 1];
-      if (currentBlock && rowIndex === currentBlock.end) {
-        currentBlock.end += 1;
-      } else {
-        nonEmptyRowBlocks.push({ start: rowIndex, end: rowIndex + 1 });
-      }
+    const existingResult = await googleDriveApi(
+      `files?${existingQuery}`,
+    ) as {
+      files?: Array<{
+        id?: string;
+        webViewLink?: string;
+        appProperties?: Record<string, string>;
+      }>;
+    };
+    const existingArchives = (existingResult.files || []).filter((file) => {
+      const properties = file.appProperties || {};
+      return typeof file.id === "string" &&
+        (!properties.madamArchiveType ||
+          properties.madamArchiveType === "attendance") &&
+        (!properties.sourceSpreadsheetId ||
+          properties.sourceSpreadsheetId === spreadsheetId) &&
+        (!properties.sourceSheetName ||
+          properties.sourceSheetName === sheetName);
     });
-    for (const block of nonEmptyRowBlocks) {
-      for (let startIndex = block.start; startIndex < block.end; startIndex += 200) {
-        const endIndex = Math.min(startIndex + 200, block.end);
-        const valuesRange = sheetRange(
-          archiveName,
-          `A${startIndex + 1}:${spreadsheetColumnName(lastUsedColumnIndex)}${endIndex}`,
-        );
-        await googleApi(
-          `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${valuesRange}?${rawInputQuery}`,
-          {
-            method: "PUT",
-            body: JSON.stringify({
-              values: sourceValues.slice(startIndex, endIndex),
-            }),
-          },
-        );
-      }
-    }
-    const archiveResult = await googleApi(
-      `spreadsheets/${
-        encodeURIComponent(archiveSpreadsheetId)
-      }/values/${archiveRange}?${rawValueQuery}`,
-    );
-    const archiveValues = Array.isArray(archiveResult.values)
-      ? archiveResult.values as unknown[][]
-      : [];
-    const normalizeRows = (rows: unknown[][]) =>
-      rows.map((row) => {
-        const cells = Array.isArray(row) ? [...row] : [];
-        while (
-          cells.length &&
-          (cells[cells.length - 1] === "" || cells[cells.length - 1] == null)
-        ) {
-          cells.pop();
-        }
-        return cells;
-      });
-    if (
-      JSON.stringify(normalizeRows(sourceValues)) !==
-        JSON.stringify(normalizeRows(archiveValues))
-    ) {
-      throw new HttpError(
-        502,
-        "The Attendance archive did not match the live sheet. The source data was left unchanged.",
+    for (const existingArchive of existingArchives) {
+      const candidateId = existingArchive.id;
+      if (!candidateId) continue;
+      const candidateMetadata = await googleApi(
+        spreadsheetMetadataPath(candidateId),
+      ) as SheetMetadata;
+      const hasArchiveTab = candidateMetadata.sheets?.some((candidateSheet) =>
+        candidateSheet.properties?.title === archiveName
       );
+      if (!hasArchiveTab) continue;
+      const candidateResult = await googleApi(
+        `spreadsheets/${
+          encodeURIComponent(candidateId)
+        }/values/${archiveRange}?${rawValueQuery}`,
+      );
+      const candidateValues = Array.isArray(candidateResult.values)
+        ? candidateResult.values as unknown[][]
+        : [];
+      if (
+        JSON.stringify(normalizeRows(sourceValues)) !==
+          JSON.stringify(normalizeRows(candidateValues))
+      ) continue;
+      archiveSpreadsheetId = candidateId;
+      archiveUrl = existingArchive.webViewLink ||
+        `https://docs.google.com/spreadsheets/d/${candidateId}/edit`;
+      archiveVerified = true;
+      break;
     }
-    archiveVerified = true;
+
+    if (!archiveVerified) {
+      const createQuery = new URLSearchParams({
+        supportsAllDrives: "true",
+        fields: "id,name,parents,webViewLink",
+      });
+      const created = await googleDriveApi(
+        `files?${createQuery}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: archiveName,
+            mimeType: "application/vnd.google-apps.spreadsheet",
+            parents: [archiveFolderId],
+            appProperties: {
+              madamArchiveType: "attendance",
+              sourceSpreadsheetId: spreadsheetId,
+              sourceSheetName: sheetName,
+            },
+          }),
+        },
+        googleDriveAccessToken,
+      ) as { id?: string; webViewLink?: string };
+      if (!created.id) {
+        throw new HttpError(
+          502,
+          "Google Drive did not return the archive file ID.",
+        );
+      }
+      archiveSpreadsheetId = created.id;
+      archiveUrl = created.webViewLink ||
+        `https://docs.google.com/spreadsheets/d/${archiveSpreadsheetId}/edit`;
+
+      const archiveMetadata = await googleApi(
+        spreadsheetMetadataPath(archiveSpreadsheetId),
+      ) as SheetMetadata;
+      const defaultSheetId = archiveMetadata.sheets?.[0]?.properties?.sheetId;
+      if (typeof defaultSheetId !== "number") {
+        throw new HttpError(
+          502,
+          "Could not find the Attendance archive's initial tab.",
+        );
+      }
+      const copiedSheet = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/sheets/${
+          sheet.sheetId
+        }:copyTo`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            destinationSpreadsheetId: archiveSpreadsheetId,
+          }),
+        },
+      ) as { sheetId?: number };
+      if (typeof copiedSheet.sheetId !== "number") {
+        throw new HttpError(
+          502,
+          "Google Sheets did not return the copied Attendance tab.",
+        );
+      }
+      const sheetRequests: Record<string, unknown>[] = [{
+        updateSheetProperties: {
+          properties: { sheetId: copiedSheet.sheetId, title: archiveName },
+          fields: "title",
+        },
+      }];
+      if (defaultSheetId !== copiedSheet.sheetId) {
+        sheetRequests.push({ deleteSheet: { sheetId: defaultSheetId } });
+      }
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({ requests: sheetRequests }),
+        },
+      );
+
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${archiveRange}:clear`,
+        { method: "POST", body: "{}" },
+      );
+      const rawInputQuery = new URLSearchParams({ valueInputOption: "RAW" });
+      const nonEmptyRowBlocks: Array<{ start: number; end: number }> = [];
+      sourceValues.forEach((row, rowIndex) => {
+        if (!Array.isArray(row) || !row.some(hasCellData)) return;
+        const currentBlock = nonEmptyRowBlocks[
+          nonEmptyRowBlocks.length - 1
+        ];
+        if (currentBlock && rowIndex === currentBlock.end) {
+          currentBlock.end += 1;
+        } else {
+          nonEmptyRowBlocks.push({ start: rowIndex, end: rowIndex + 1 });
+        }
+      });
+      for (const block of nonEmptyRowBlocks) {
+        for (
+          let startIndex = block.start;
+          startIndex < block.end;
+          startIndex += 200
+        ) {
+          const endIndex = Math.min(startIndex + 200, block.end);
+          const valuesRange = sheetRange(
+            archiveName,
+            `A${startIndex + 1}:${
+              spreadsheetColumnName(lastUsedColumnIndex)
+            }${endIndex}`,
+          );
+          await googleApi(
+            `spreadsheets/${
+              encodeURIComponent(archiveSpreadsheetId)
+            }/values/${valuesRange}?${rawInputQuery}`,
+            {
+              method: "PUT",
+              body: JSON.stringify({
+                values: sourceValues.slice(startIndex, endIndex),
+              }),
+            },
+          );
+        }
+      }
+      const archiveResult = await googleApi(
+        `spreadsheets/${
+          encodeURIComponent(archiveSpreadsheetId)
+        }/values/${archiveRange}?${rawValueQuery}`,
+      );
+      const archiveValues = Array.isArray(archiveResult.values)
+        ? archiveResult.values as unknown[][]
+        : [];
+      if (
+        JSON.stringify(normalizeRows(sourceValues)) !==
+          JSON.stringify(normalizeRows(archiveValues))
+      ) {
+        throw new HttpError(
+          502,
+          "The Attendance archive did not match the live sheet. The source data was left unchanged.",
+        );
+      }
+      archiveVerified = true;
+    }
 
     const currentResult = await googleApi(
       `spreadsheets/${
@@ -2745,8 +2824,7 @@ async function createAttendanceArchive(
     }
     return {
       archiveName,
-      archiveUrl: created.webViewLink ||
-        `https://docs.google.com/spreadsheets/d/${archiveSpreadsheetId}/edit`,
+      archiveUrl,
       archivedRows: employeeRowIndexes.length,
       clearedEntries: archivedEntries,
     };
