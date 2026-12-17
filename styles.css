@@ -2678,6 +2678,7 @@ dialog.side-drawer {
 .detail-item dt { color: var(--muted); font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .detail-item dd { margin: 0; color: var(--ink); font-size: 13px; font-weight: 500; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-edit-input { width: 100%; min-width: 0; min-height: 36px; border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 12px; text-transform: uppercase; }
+.absent-detail-edit-input { text-transform: none; }
 .detail-edit-input:focus { border-color: #91a6ea; outline: 2px solid rgba(85,118,223,.15); }
 .detail-edit-input[readonly] { background: #f6f7fa; color: var(--muted); }
 .drawer-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }

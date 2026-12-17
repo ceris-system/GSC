@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v327",
-  "./styles.css?v=pwa-v327",
+  "./app.js?v=pwa-v328",
+  "./styles.css?v=pwa-v328",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -41,15 +41,44 @@ const MAX_MIKA_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_TARDINESS_UPLOAD_ROWS = 500;
 let mikaXlsxLibraryPromise = null;
 const ABSENT_ATTENDANCE_HEADERS = [
+  "MONTH",
+  "WEEK",
   "DATE",
   "EMPCODE",
   "FULL NAME",
   "SECTION-BLDG",
   "POSITION",
-  "SHIFT",
-  "A.STAT",
-  "SOURCE SHEET",
+  "OCCURRENCE",
 ];
+const ABSENT_DETAIL_FIELDS = [
+  { field: "relievers", label: "RELIEVERS", type: "text" },
+  { field: "specificreasonofabsent", label: "SPECIFIC REASON OF ABSENT", type: "textarea" },
+  { field: "typeofleave", label: "TYPE OF LEAVE", type: "leaveType" },
+  {
+    field: "withinformtocoordinator",
+    label: "WITH INFORM TO COOR",
+    type: "yesNo",
+  },
+  {
+    field: "withleaveform",
+    label: "WITH LEAVE FORM (YES OR NO)",
+    type: "yesNo",
+  },
+  { field: "remarks", label: "REMARKS", type: "textarea" },
+  {
+    field: "transfertoidr",
+    label: "TRANSFER TO IDR (YES OR NO)",
+    type: "yesNo",
+  },
+];
+const ABSENT_LEAVE_TYPE_OPTIONS = [
+  "EMERGENCY LEAVE",
+  "PERSONAL LEAVE/AUTHORIZED",
+  "SICK LEAVE",
+  "OTHER/SUSPENDED",
+  "PENDING/REPEAT APE",
+];
+const ABSENT_YES_NO_OPTIONS = ["YES", "NO"];
 
 const EMPLOYEE_SUMMARY_HEADERS = ["NO", "EMPCODE", "FULL NAME", "AREA ASSIGNMENT/SECTION", "POSITION"];
 const MIKA_TABLE_COLUMNS = [
@@ -1015,6 +1044,12 @@ const state = {
   absentAttendanceLoadErrors: [],
   absentAttendanceSheetCount: 0,
   absentAttendanceLoading: false,
+  absentDetailsByKey: new Map(),
+  absentDetailsLoaded: false,
+  absentDetailsLoadError: "",
+  absentDetailsRowIndex: null,
+  absentEditRowIndex: null,
+  savingAbsentDetails: false,
   mfrAttendanceSheets: [],
   mfrTardinessByDate: new Map(),
   mfrTardinessSourceCount: 0,
@@ -1532,14 +1567,24 @@ els.tardinessEntryDialog.addEventListener("cancel", (event) => {
 });
 els.detailsDrawer.addEventListener("close", () => {
   state.tardinessEditRowIndex = null;
+  state.absentDetailsRowIndex = null;
+  state.absentEditRowIndex = null;
   state.idrDetailsRowIndex = null;
   state.idrEditRowIndex = null;
-  if (!state.savingTardinessRow && !state.savingIdrRow) {
+  if (
+    !state.savingTardinessRow &&
+    !state.savingIdrRow &&
+    !state.savingAbsentDetails
+  ) {
     applyPendingAppUpdate();
   }
 });
 els.detailsDrawer.addEventListener("cancel", (event) => {
-  if (state.savingTardinessRow || state.savingIdrRow) event.preventDefault();
+  if (
+    state.savingTardinessRow ||
+    state.savingIdrRow ||
+    state.savingAbsentDetails
+  ) event.preventDefault();
 });
 els.noticeDialog.addEventListener("close", applyPendingAppUpdate);
 els.dropdownOptionsDialog.addEventListener("close", () => {
@@ -1880,11 +1925,17 @@ document.querySelector("#closeRowDialogButton").addEventListener("click", () => 
 document.querySelector("#closeRowEditDialogButton").addEventListener("click", () => els.rowDialog.close());
 els.closeDetailsDrawerButton.addEventListener("click", () => els.detailsDrawer.close());
 els.cancelDetailsEditButton.addEventListener("click", () => els.detailsDrawer.close());
-els.editIdrStatusRemarksButton.addEventListener("click", () =>
-  openIdrStatusRemarksEditDrawer()
-);
+els.editIdrStatusRemarksButton.addEventListener("click", () => {
+  if (isAbsentMonitoringDashboard()) {
+    openAbsentDetailsEditDrawer();
+  } else {
+    openIdrStatusRemarksEditDrawer();
+  }
+});
 els.saveDetailsEditButton.addEventListener("click", () => {
-  if (Number.isInteger(state.idrEditRowIndex)) {
+  if (Number.isInteger(state.absentEditRowIndex)) {
+    saveAbsentDetails();
+  } else if (Number.isInteger(state.idrEditRowIndex)) {
     saveIdrStatusRemarks();
   } else {
     saveTardinessRow();
@@ -2389,7 +2440,8 @@ function updateCrudControls() {
       : !state.rows.length) ||
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
-    state.savingTardinessRow || state.isRefreshing;
+    state.savingTardinessRow || state.savingAbsentDetails ||
+    state.isRefreshing;
   els.tardinessViewArchivesButton.classList.toggle(
     "hidden",
     !canBackupTardiness,
@@ -2592,6 +2644,9 @@ function updateAbsentAttendanceNotice() {
   } else if (!filteredRows().length) {
     message = "No A.STAT = AB records match the selected date range.";
   }
+  if (state.absentDetailsLoadError) {
+    message = [message, state.absentDetailsLoadError].filter(Boolean).join(" ");
+  }
   els.absentAttendanceNotice.textContent = message;
   els.absentAttendanceNotice.classList.toggle("hidden", !message);
 }
@@ -2625,6 +2680,11 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
   state.absentAttendanceDates = [];
   state.absentAttendanceLoadErrors = [];
   state.absentAttendanceSheetCount = 0;
+  state.absentDetailsByKey = new Map();
+  state.absentDetailsLoaded = false;
+  state.absentDetailsLoadError = "";
+  state.absentDetailsRowIndex = null;
+  state.absentEditRowIndex = null;
   state.headers = [...ABSENT_ATTENDANCE_HEADERS];
   state.headerRowNumber = 1;
   state.rows = [];
@@ -2653,6 +2713,55 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
   }
 
   try {
+    let dropdownOptionsLoaded = false;
+    let absentDetailsLoaded = false;
+    const detailLoadErrors = [];
+    try {
+      const dropdownData = await api("dropdownOptions");
+      if (dataLoadId !== state.dataLoadId || !isAbsentMonitoringDashboard()) {
+        return false;
+      }
+      state.dashboardDropdownOptions = dropdownData.options || {};
+      state.dashboardHiddenDropdownOptions = dropdownData.hiddenOptions || {};
+      dropdownOptionsLoaded = true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      detailLoadErrors.push(`Dropdown choices could not load: ${message}`);
+      console.error("Could not load Absent Monitoring dropdown choices:", error);
+    }
+    try {
+      const detailData = await api("absentDetailsList");
+      if (dataLoadId !== state.dataLoadId || !isAbsentMonitoringDashboard()) {
+        return false;
+      }
+      const detailRows = Array.isArray(detailData.records)
+        ? detailData.records
+        : [];
+      state.absentDetailsByKey = new Map(
+        detailRows.flatMap((record) => {
+          const employeeCode = String(record.employeeCode ?? "").trim();
+          const date = String(record.date ?? "").trim();
+          if (!employeeCode || !date) return [];
+          return [[
+            getAbsentDetailsKey(employeeCode, date),
+            record.values && typeof record.values === "object" &&
+                !Array.isArray(record.values)
+              ? record.values
+              : {},
+          ]];
+        }),
+      );
+      absentDetailsLoaded = true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      detailLoadErrors.push(`Saved Absent details could not load: ${message}`);
+      console.error("Could not load saved Absent Monitoring details:", error);
+    }
+    state.absentDetailsLoaded = dropdownOptionsLoaded && absentDetailsLoaded;
+    state.absentDetailsLoadError = state.absentDetailsLoaded
+      ? ""
+      : `${detailLoadErrors.join(" ")} Editing is disabled until saved details and dropdown choices load.`;
+
     for (let startIndex = 0; startIndex < requests.length; startIndex += 3) {
       const batch = requests.slice(startIndex, startIndex + 3);
       const batchResults = await Promise.all(batch.map(async (request) => {
@@ -2710,8 +2819,6 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
               : `NAME:${normalizeHeader(name)}`;
             if (!identity || identity === "NAME:") return;
             const key = `${date}|${identity}`;
-            const sourceName = result.data.sourceName;
-            const sheetSource = `${sourceName} / ${result.data.sheetName}`;
             const section = String(attendance.area || employee.area || "").trim();
             let record = absentRowsByKey.get(key);
             if (!record) {
@@ -2721,8 +2828,6 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
                 name,
                 section,
                 position: String(employee.position ?? "").trim(),
-                shift: String(attendance.shift || employee.shift || "").trim(),
-                sources: new Set(),
               };
               absentRowsByKey.set(key, record);
             } else {
@@ -2730,11 +2835,7 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
               if (!record.name) record.name = name;
               if (attendance.area || !record.section) record.section = section;
               if (!record.position) record.position = String(employee.position ?? "").trim();
-              if (!record.shift) {
-                record.shift = String(attendance.shift || employee.shift || "").trim();
-              }
             }
-            record.sources.add(sheetSource);
           });
         });
       });
@@ -2744,22 +2845,35 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
     }
 
     const headers = [...ABSENT_ATTENDANCE_HEADERS];
+    const occurrenceCounts = new Map();
     const rows = [...absentRowsByKey.values()]
       .sort((first, second) =>
         first.date.localeCompare(second.date) ||
         first.name.localeCompare(second.name) ||
         first.empCode.localeCompare(second.empCode)
       )
-      .map((record) => [
-        record.date,
-        record.empCode,
-        record.name,
-        record.section,
-        record.position,
-        record.shift,
-        "AB",
-        [...record.sources].sort().join("; "),
-      ]);
+      .map((record) => {
+        const date = parseDashboardDate(record.date);
+        const month = date
+          ? DASHBOARD_MONTH_NAMES[date.getUTCMonth()].toUpperCase()
+          : "";
+        const week = date ? String(getMfrIsoWeekNumber(date)) : "";
+        const employeeKey = record.empCode.trim().toUpperCase() ||
+          normalizeHeader(record.name);
+        const occurrenceKey = `${employeeKey}|${record.date.slice(0, 7)}`;
+        const occurrence = (occurrenceCounts.get(occurrenceKey) || 0) + 1;
+        occurrenceCounts.set(occurrenceKey, occurrence);
+        return [
+          month,
+          week,
+          record.date,
+          record.empCode,
+          record.name,
+          record.section,
+          record.position,
+          String(occurrence),
+        ];
+      });
     state.absentAttendanceDates = [...availableDates].sort();
     state.absentAttendanceSheetCount = loadedSheets.length;
     state.absentAttendanceLoadErrors = loadErrors;
@@ -3439,6 +3553,7 @@ function clearTableData() {
 function updateRefreshButton() {
   els.refreshButton.disabled = state.isRefreshing || state.savingMomRows ||
     state.savingMomCells > 0 || state.savingTardinessEntry ||
+    state.savingAbsentDetails ||
     state.readingTardinessUpload || state.validatingTardinessUpload ||
     state.savingTardinessUpload ||
     state.savingTardinessBackup ||
@@ -3518,7 +3633,7 @@ function applyPendingAppUpdate() {
     || state.savingTardinessEntry || state.savingDropdownOption ||
     state.savingTardinessUpload ||
     state.savingTardinessBackup || state.loadingTardinessArchives ||
-    state.isAttendanceSummaryLoading
+    state.isAttendanceSummaryLoading || state.savingAbsentDetails
   ) return;
   if (
     state.manningSectionSummaryOpen ||
@@ -4917,14 +5032,14 @@ function renderFetchedAbsentAttendanceSummary(rows) {
   els.tardinessSummaryBody.appendChild(totalRow);
 
   const fields = [
+    { label: "MONTH", aliases: ["MONTH"] },
+    { label: "WEEK", aliases: ["WEEK"] },
     { label: "DATE", aliases: ["DATE"] },
     { label: "EMPCODE", aliases: ["EMPCODE"] },
     { label: "FULL NAME", aliases: ["FULL NAME"] },
     { label: "SECTION-BLDG", aliases: ["SECTION-BLDG"] },
     { label: "POSITION", aliases: ["POSITION"] },
-    { label: "SHIFT", aliases: ["SHIFT"] },
-    { label: "A.STAT", aliases: ["A.STAT"] },
-    { label: "SOURCE SHEET", aliases: ["SOURCE SHEET"] },
+    { label: "OCCURRENCE", aliases: ["OCCURRENCE"] },
   ].map((field) => ({
     ...field,
     index: getTardinessColumnIndex(field.aliases),
@@ -9431,7 +9546,8 @@ async function backupTardinessData() {
     state.tardinessArchiveMode ||
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
-    state.savingTardinessRow || state.savingRow || state.isRefreshing
+    state.savingTardinessRow || state.savingAbsentDetails ||
+    state.savingRow || state.isRefreshing
   ) return;
   const archiveRows = isAbsentSnapshot
     ? getAbsentAttendanceArchiveRows()
@@ -14376,6 +14492,29 @@ function normalizeHeader(header) {
   return String(header).toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+function getAbsentDetailsKey(employeeCode, date) {
+  return JSON.stringify([
+    state.spreadsheetId,
+    String(date ?? "").trim(),
+    String(employeeCode ?? "").trim().toUpperCase(),
+  ]);
+}
+
+function getAbsentAttendanceIdentity(row) {
+  if (!Array.isArray(row)) return null;
+  const dateIndex = state.headers.findIndex((header) =>
+    normalizeHeader(header) === "date"
+  );
+  const employeeCodeIndex = state.headers.findIndex((header) =>
+    ["empcode", "employeecode"].includes(normalizeHeader(header))
+  );
+  const employeeCode = employeeCodeIndex >= 0
+    ? String(row[employeeCodeIndex] ?? "").trim()
+    : "";
+  const date = dateIndex >= 0 ? String(row[dateIndex] ?? "").trim() : "";
+  return employeeCode && date ? { employeeCode, date } : null;
+}
+
 function editableFieldName(header) {
   const field = normalizeHeader(header);
   return field === "postingnonposting" ? "posting" : field;
@@ -14390,9 +14529,11 @@ function getPlantillaDetailsCutoffIndex() {
 
 function openDetailsDrawer(rowIndex) {
   const isTardinessSummary = isTardinessSummaryDashboard();
+  const isAbsent = isAbsentMonitoringDashboard();
   const isIdr = isIdrSheet();
   const isLeaveMonitoring = isLeaveMonitoringSheet();
   if (
+    !isAbsent &&
     !isEmployeeSummarySheet() &&
     !isTardinessSummary &&
     !isIdr &&
@@ -14402,12 +14543,24 @@ function openDetailsDrawer(rowIndex) {
   if (!row) return;
 
   state.tardinessEditRowIndex = null;
+  state.absentDetailsRowIndex = isAbsent ? rowIndex : null;
+  state.absentEditRowIndex = null;
   state.idrEditRowIndex = null;
   state.idrDetailsRowIndex = isIdr ? rowIndex : null;
   els.detailsEditActions.classList.add("hidden");
   els.cancelDetailsEditButton.classList.add("hidden");
   els.saveDetailsEditButton.classList.add("hidden");
-  els.editIdrStatusRemarksButton.classList.toggle("hidden", !isIdr);
+  els.editIdrStatusRemarksButton.classList.toggle(
+    "hidden",
+    !isIdr && !(isAbsent && state.absentDetailsLoaded),
+  );
+  els.editIdrStatusRemarksButton.setAttribute(
+    "aria-label",
+    isAbsent ? "Edit absent details" : "Edit status and remarks",
+  );
+  els.editIdrStatusRemarksButton.title = isAbsent
+    ? "Edit absent details"
+    : "Edit status and remarks";
   const masterlistColumns = isMasterlistDashboard() ? getMasterlistColumns() : [];
   const tardinessColumns = isTardinessSummary
     ? getTardinessSummaryColumns()
@@ -14429,12 +14582,16 @@ function openDetailsDrawer(rowIndex) {
   els.detailsTitle.textContent = fullName ||
     (isTardinessSummary
       ? `${getMonitoringLabel()} record`
+      : isAbsent
+      ? "Absent record"
       : isIdr
       ? "IDR record"
       : "Employee details");
   const initials = fullName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("");
   els.detailsAvatar.textContent = initials || "?";
-  document.querySelector("#detailsDrawer .eyebrow").textContent = isIdr
+  document.querySelector("#detailsDrawer .eyebrow").textContent = isAbsent
+    ? "Absent record"
+    : isIdr
     ? "Incident record"
     : isLeaveMonitoring
     ? "Leave record"
@@ -14444,6 +14601,8 @@ function openDetailsDrawer(rowIndex) {
     : "";
   document.querySelector("#detailsSectionTitle").textContent = isMasterlistDashboard()
     ? "View details"
+    : isAbsent
+    ? "Absent details"
     : isTardinessSummary
     ? `${getMonitoringLabel()} details`
     : isIdr
@@ -14453,7 +14612,9 @@ function openDetailsDrawer(rowIndex) {
     : "Personal details";
   els.detailsFields.innerHTML = "";
 
-  const hiddenColumns = isMasterlistDashboard()
+  const hiddenColumns = isAbsentMonitoringDashboard()
+    ? new Set(["empcode", "fullname"])
+    : isMasterlistDashboard()
     ? new Set(MASTERLIST_SUMMARY_COLUMNS.flatMap(({ aliases }) => aliases.map(normalizeHeader)))
     : isTardinessSummary
     ? new Set(TARDINESS_SUMMARY_COLUMNS.flatMap(({ aliases }) => aliases.map(normalizeHeader)))
@@ -14496,12 +14657,129 @@ function openDetailsDrawer(rowIndex) {
     els.detailsFields.appendChild(item);
   });
 
+  if (isAbsent) {
+    const identity = getAbsentAttendanceIdentity(row);
+    const details = identity
+      ? state.absentDetailsByKey.get(
+        getAbsentDetailsKey(identity.employeeCode, identity.date),
+      ) || {}
+      : {};
+    ABSENT_DETAIL_FIELDS.forEach(({ field, label }) => {
+      const item = document.createElement("div");
+      item.className = "detail-item";
+      item.dataset.detailField = field;
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const value = document.createElement("dd");
+      value.textContent = state.absentDetailsLoaded
+        ? String(details[field] ?? "").trim() || "—"
+        : "Saved details are unavailable";
+      item.append(term, value);
+      els.detailsFields.appendChild(item);
+    });
+  }
+
   if (!els.detailsFields.children.length) {
     const emptyMessage = document.createElement("p");
     emptyMessage.className = "drawer-empty";
     emptyMessage.textContent = "There are no additional fields for this employee.";
     els.detailsFields.appendChild(emptyMessage);
   }
+  els.detailsDrawer.showModal();
+}
+
+function openAbsentDetailsEditDrawer() {
+  if (!isAbsentMonitoringDashboard() || !state.absentDetailsLoaded) {
+    toast("Saved Absent details are unavailable. Refresh and try again.");
+    return;
+  }
+  const rowIndex = state.absentDetailsRowIndex;
+  const row = Number.isInteger(rowIndex) ? state.rows[rowIndex] : null;
+  const identity = getAbsentAttendanceIdentity(row);
+  if (!row || !identity) {
+    toast("This record needs an employee code and absence date before its details can be edited.");
+    return;
+  }
+  const details = state.absentDetailsByKey.get(
+    getAbsentDetailsKey(identity.employeeCode, identity.date),
+  ) || {};
+  state.absentEditRowIndex = rowIndex;
+  state.idrEditRowIndex = null;
+  els.editIdrStatusRemarksButton.classList.add("hidden");
+  els.detailsEditActions.classList.remove("hidden");
+  els.cancelDetailsEditButton.classList.remove("hidden");
+  els.saveDetailsEditButton.classList.remove("hidden");
+  els.detailsTitle.textContent = String(
+    row[state.headers.findIndex((header) =>
+      normalizeHeader(header) === "fullname"
+    )] ?? "",
+  ).trim() || "Absent record";
+  document.querySelector("#detailsSectionTitle").textContent =
+    "Edit absent details";
+  els.detailsFields.replaceChildren();
+
+  ABSENT_DETAIL_FIELDS.forEach(({ field, label, type }) => {
+    const item = document.createElement("div");
+    item.className = "detail-item";
+    item.dataset.detailField = field;
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const description = document.createElement("dd");
+    const control = type === "textarea"
+      ? document.createElement("textarea")
+      : type === "text"
+      ? document.createElement("input")
+      : document.createElement("select");
+    control.className = "detail-edit-input";
+    control.classList.add("absent-detail-edit-input");
+    control.dataset.absentDetailField = field;
+    const originalValue = String(details[field] ?? "");
+    control.dataset.originalValue = originalValue;
+
+    if (control instanceof HTMLSelectElement) {
+      const emptyOption = document.createElement("option");
+      emptyOption.value = "";
+      emptyOption.textContent = "Select...";
+      control.appendChild(emptyOption);
+      const options = type === "leaveType"
+        ? getDashboardDropdownOptionValues(
+          field,
+          ABSENT_LEAVE_TYPE_OPTIONS,
+        )
+        : ABSENT_YES_NO_OPTIONS;
+      if (originalValue && !options.includes(originalValue)) {
+        options.push(originalValue);
+      }
+      options.forEach((value) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value;
+        control.appendChild(option);
+      });
+      control.value = originalValue;
+    } else {
+      if (control instanceof HTMLInputElement) {
+        control.type = "text";
+        control.autocomplete = "off";
+      } else {
+        control.rows = 3;
+      }
+      control.maxLength = 5000;
+      control.value = originalValue;
+    }
+
+    description.appendChild(
+      type === "leaveType"
+        ? addDropdownOptionEditor(control, field, label)
+        : control,
+    );
+    item.append(term, description);
+    els.detailsFields.appendChild(item);
+  });
+
+  els.detailsEditActions.classList.remove("hidden");
+  els.saveDetailsEditButton.disabled = false;
+  els.saveDetailsEditButton.textContent = "Save changes";
   els.detailsDrawer.showModal();
 }
 
@@ -14666,6 +14944,80 @@ async function saveIdrStatusRemarks() {
 function getTardinessLateRange(label) {
   const match = /(?:^|\D)([0-6])(?=\D|$)/.exec(String(label ?? ""));
   return match ? TARDINESS_LATE_RANGES[match[1]] : "";
+}
+
+async function saveAbsentDetails() {
+  if (state.savingAbsentDetails) return;
+  const rowIndex = state.absentEditRowIndex;
+  const row = Number.isInteger(rowIndex) ? state.rows[rowIndex] : null;
+  const identity = getAbsentAttendanceIdentity(row);
+  if (!row || !identity) {
+    toast("The selected absent record is no longer available. Refresh and try again.");
+    return;
+  }
+  const changes = Array.from(
+    els.detailsFields.querySelectorAll("[data-absent-detail-field]"),
+  ).flatMap((control) => {
+    const field = control.dataset.absentDetailField;
+    const value = control.value.trim();
+    return field && value !== control.dataset.originalValue.trim()
+      ? [{ field, value }]
+      : [];
+  });
+  if (!changes.length) {
+    els.detailsDrawer.close();
+    toast("No changes to save.");
+    return;
+  }
+
+  const spreadsheetId = state.spreadsheetId;
+  const dataLoadId = state.dataLoadId;
+  state.savingAbsentDetails = true;
+  els.saveDetailsEditButton.disabled = true;
+  els.saveDetailsEditButton.textContent = "Saving...";
+  els.cancelDetailsEditButton.disabled = true;
+  els.closeDetailsDrawerButton.disabled = true;
+  try {
+    const result = await api("absentDetailsUpdate", {
+      employeeCode: identity.employeeCode,
+      date: identity.date,
+      changes,
+    });
+    if (result?.unchanged) {
+      els.detailsDrawer.close();
+      toast("No changes to save.");
+      return;
+    }
+    if (
+      state.spreadsheetId !== spreadsheetId ||
+      state.dataLoadId !== dataLoadId
+    ) {
+      els.detailsDrawer.close();
+      toast("Absent details saved.");
+      return;
+    }
+    const key = getAbsentDetailsKey(identity.employeeCode, identity.date);
+    const savedValues = {
+      ...(state.absentDetailsByKey.get(key) || {}),
+    };
+    changes.forEach(({ field, value }) => {
+      savedValues[field] = value;
+    });
+    state.absentDetailsByKey.set(key, savedValues);
+    els.detailsDrawer.close();
+    toast("Absent details updated.");
+  } catch (error) {
+    toast(error.message || "Could not save Absent Monitoring details.");
+  } finally {
+    state.savingAbsentDetails = false;
+    els.saveDetailsEditButton.disabled = false;
+    els.saveDetailsEditButton.textContent = "Save changes";
+    els.cancelDetailsEditButton.disabled = false;
+    els.closeDetailsDrawerButton.disabled = false;
+    updateCrudControls();
+    updateRefreshButton();
+    applyPendingAppUpdate();
+  }
 }
 
 function openTardinessEditDrawer(rowIndex) {

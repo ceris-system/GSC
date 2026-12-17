@@ -384,25 +384,33 @@ const absentEntryFields = new Set([
   "remarks",
   "transfertoidr",
 ]);
+const absentSupplementalFields = new Set([
+  "relievers",
+  "specificreasonofabsent",
+  "typeofleave",
+  "withinformtocoordinator",
+  "withleaveform",
+  "remarks",
+  "transfertoidr",
+]);
+const absentTextFields = new Set([
+  "relievers",
+  "specificreasonofabsent",
+  "remarks",
+]);
 const monitoringFieldValues: Record<string, Set<string>> = {
   statusidr: new Set(["", "TRANSFER"]),
-  transfertoidr: new Set(["YES", "NO"]),
+  transfertoidr: new Set(["", "YES", "NO"]),
   typeofleave: new Set([
-    "PERSONAL LEAVE/UNAUTHORIZED",
+    "",
     "EMERGENCY LEAVE",
-    "FUNERAL LEAVE",
-    "N/A",
-    "OTHER/SUSPENDED",
-    "PATERNITY LEAVE",
     "PERSONAL LEAVE/AUTHORIZED",
     "SICK LEAVE",
-    "VACANT",
+    "OTHER/SUSPENDED",
     "PENDING/REPEAT APE",
-    "RESIGNED",
-    "RD 24/7",
   ]),
-  withinformtocoordinator: new Set(["YES", "NO"]),
-  withleaveform: new Set(["YES", "NO"]),
+  withinformtocoordinator: new Set(["", "YES", "NO"]),
+  withleaveform: new Set(["", "YES", "NO"]),
 };
 const tardinessColumnAliases: Record<string, string[]> = {
   empcode: ["EMPCODE", "EMPLOYEE CODE", "EMP CODE"],
@@ -1273,14 +1281,14 @@ async function createAbsentAttendanceArchive(
   rawRows: unknown,
 ) {
   const headers = [
+    "MONTH",
+    "WEEK",
     "DATE",
     "EMPCODE",
     "FULL NAME",
     "SECTION-BLDG",
     "POSITION",
-    "SHIFT",
-    "A.STAT",
-    "SOURCE SHEET",
+    "OCCURRENCE",
   ];
   if (!Array.isArray(rawRows) || !rawRows.length) {
     throw new HttpError(400, "There are no absent records in the selected date range to back up.");
@@ -1304,8 +1312,22 @@ async function createAbsentAttendanceArchive(
       }
       return String(value ?? "");
     });
-    if (normalizeHeader(values[6]) !== "ab") {
-      throw new HttpError(400, `Absent record ${rowIndex + 1} is not marked A.STAT = AB.`);
+    const date = values[2];
+    googleDateSerial(
+      date,
+      `Absent record ${rowIndex + 1} has an invalid date.`,
+    );
+    const monthName = tardinessMonthNames[Number(date.slice(5, 7)) - 1];
+    if (normalizeHeader(values[0]) !== normalizeHeader(monthName)) {
+      throw new HttpError(400, `Absent record ${rowIndex + 1} has an invalid month.`);
+    }
+    const week = Number(values[1]);
+    if (!Number.isInteger(week) || week < 1 || week > 53) {
+      throw new HttpError(400, `Absent record ${rowIndex + 1} has an invalid week.`);
+    }
+    const occurrence = Number(values[7]);
+    if (!Number.isInteger(occurrence) || occurrence < 1) {
+      throw new HttpError(400, `Absent record ${rowIndex + 1} has an invalid occurrence.`);
     }
     return values;
   });
@@ -3118,6 +3140,8 @@ Deno.serve(async (request: Request) => {
         "tardinessArchiveList",
         "tardinessArchiveValues",
         "absentArchiveCreate",
+        "absentDetailsList",
+        "absentDetailsUpdate",
         "absentRowAppend",
         "idrRowAppend",
         "idrRowUpdate",
@@ -3287,6 +3311,15 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
+      ["absentDetailsList", "absentDetailsUpdate"].includes(action) &&
+      assignmentCategory !== "dashboard3"
+    ) {
+      throw new HttpError(
+        403,
+        "Absent details can only be accessed in the ABSENT MONITORING dashboard.",
+      );
+    }
+    if (
       action === "tardinessArchiveCreate" &&
       profile.role !== "master_admin"
     ) {
@@ -3377,6 +3410,121 @@ Deno.serve(async (request: Request) => {
       );
     }
     const spreadsheetId = assignment.spreadsheet_id;
+    if (action === "absentDetailsList") {
+      const pageSize = 1000;
+      const records = new Map<
+        string,
+        { employeeCode: string; date: string; values: Record<string, string> }
+      >();
+      for (let offset = 0;; offset += pageSize) {
+        const { data, error } = await adminClient
+          .from("absent_monitoring_details")
+          .select("employee_code, absence_date, field, value")
+          .eq("source_spreadsheet_id", spreadsheetId)
+          .order("absence_date")
+          .range(offset, offset + pageSize - 1);
+        if (error) {
+          console.error("Could not load saved absent details:", error);
+          throw new HttpError(500, "Could not load saved Absent Monitoring details.");
+        }
+        for (const record of data || []) {
+          const employeeCode = String(record.employee_code ?? "");
+          const date = String(record.absence_date ?? "");
+          const key = JSON.stringify([employeeCode, date]);
+          let grouped = records.get(key);
+          if (!grouped) {
+            grouped = { employeeCode, date, values: {} };
+            records.set(key, grouped);
+          }
+          grouped.values[String(record.field ?? "")] = String(record.value ?? "");
+        }
+        if (!data || data.length < pageSize) break;
+      }
+      return jsonResponse({ records: [...records.values()] });
+    }
+    if (action === "absentDetailsUpdate") {
+      const employeeCode = requireEmployeeCode(body.employeeCode);
+      const date = typeof body.date === "string" ? body.date.trim() : "";
+      const year = Number(date.slice(0, 4));
+      const parsedDate = new Date(`${date}T00:00:00.000Z`);
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) || year < 1 ||
+        Number.isNaN(parsedDate.getTime()) ||
+        parsedDate.toISOString().slice(0, 10) !== date
+      ) {
+        throw new HttpError(400, "Choose a valid absence date.");
+      }
+      if (
+        !Array.isArray(body.changes) ||
+        body.changes.length > absentSupplementalFields.size
+      ) {
+        throw new HttpError(400, "Choose valid Absent Monitoring fields.");
+      }
+
+      const dropdownOptions = await getDashboardDropdownOptions(
+        assignmentCategory,
+        spreadsheetId,
+      );
+      const seenFields = new Set<string>();
+      const changes = body.changes.map((entry) => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+          throw new HttpError(400, "Each change must contain a field and text value.");
+        }
+        const change = entry as { field?: unknown; value?: unknown };
+        const field = normalizeHeader(change.field);
+        if (!absentSupplementalFields.has(field) || seenFields.has(field)) {
+          throw new HttpError(400, "Choose each Absent Monitoring field only once.");
+        }
+        if (typeof change.value !== "string" || change.value.length > 5000) {
+          throw new HttpError(400, "Field values must be text up to 5000 characters.");
+        }
+        seenFields.add(field);
+        if (absentTextFields.has(field)) {
+          return { field, value: change.value.trim() };
+        }
+        const value = change.value.trim().toUpperCase();
+        const allowedValues = getActiveDropdownValues(
+          field,
+          [...(monitoringFieldValues[field] || [])],
+          dropdownOptions,
+        );
+        if (!allowedValues.includes(value)) {
+          throw new HttpError(
+            400,
+            field === "typeofleave"
+              ? "Choose a valid Type of Leave option."
+              : "Choose Yes or No for this field.",
+          );
+        }
+        return { field, value };
+      });
+
+      if (!changes.length) return jsonResponse({ unchanged: true });
+
+      const { error: saveError } = await adminClient
+        .from("absent_monitoring_details")
+        .upsert(changes.map(({ field, value }) => ({
+          source_spreadsheet_id: spreadsheetId,
+          employee_code: employeeCode,
+          absence_date: date,
+          field,
+          value,
+          updated_by: user.id,
+          updated_at: new Date().toISOString(),
+        })), {
+          onConflict: "source_spreadsheet_id,employee_code,absence_date,field",
+        });
+      if (saveError) {
+        console.error("Could not save absent details:", saveError);
+        throw new HttpError(500, "Could not save Absent Monitoring details.");
+      }
+      return jsonResponse({
+        saved: true,
+        values: Object.fromEntries(
+          changes.map(({ field, value }) => [field, value]),
+        ),
+      });
+    }
     const assignedSheetNames: string[] =
       Array.isArray(assignment.allowed_sheets) &&
         assignment.allowed_sheets.length
