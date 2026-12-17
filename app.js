@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v324",
-  "./styles.css?v=pwa-v324",
+  "./app.js?v=pwa-v326",
+  "./styles.css?v=pwa-v326",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -2589,7 +2589,7 @@ function updateAbsentAttendanceNotice() {
 async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
   const previousFrom = els.absentAttendanceFromDate.value;
   const previousTo = els.absentAttendanceToDate.value;
-  const requests = getAbsentAttendanceRequests();
+  const requests = getMfrAttendanceRequests();
   const loadedSheets = [];
   const loadErrors = [];
   const absentRowsByKey = new Map();
@@ -12084,21 +12084,6 @@ function getMfrAttendanceRequests() {
   return requests;
 }
 
-function getAbsentAttendanceRequests() {
-  const requests = [];
-  const seen = new Set();
-  state.sources.forEach((source) => {
-    if (dashboardKey(source.category) !== "attendance") return;
-    (source.allowedSheets || []).forEach((sheetName) => {
-      const key = `${source.spreadsheetId}\u0000${sheetName}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      requests.push({ source, sheetName });
-    });
-  });
-  return requests;
-}
-
 function getMfrTardinessRequests() {
   const requests = [];
   const seen = new Set();
@@ -13992,6 +13977,9 @@ function getVisibleColumns() {
   }
   if (isReportsMainFileReportSheet()) {
     return getReportsVisibleColumns();
+  }
+  if (isAbsentMonitoringDashboard()) {
+    return state.headers.map((label, index) => ({ index, label }));
   }
   if (isTardinessSummaryDashboard()) {
     return getTardinessSummaryColumns().filter((column) => column.index >= 0);
