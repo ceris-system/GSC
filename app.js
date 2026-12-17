@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v339",
-  "./styles.css?v=pwa-v339",
+  "./app.js?v=pwa-v341",
+  "./styles.css?v=pwa-v341",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -13302,9 +13302,7 @@ function renderMfrWeeklyReport() {
       label: "TOTAL REQUIRED",
       target: "",
       total: weekTotal.required,
-      average: state.mfrPlantillaSourceCount
-        ? percentage(weekTotal.regularPost, weekTotal.required)
-        : "—",
+      average: "",
     },
     {
       key: "regularPost",
@@ -13333,9 +13331,16 @@ function renderMfrWeeklyReport() {
       key: "attendanceAverage",
       label: "ATTENDANCE AVERAGE",
       target: "95%",
-      dailyValue: (day) => percentage(day.present, day.required),
-      total: percentage(weekTotal.present, weekTotal.required),
-      average: "",
+      dailyValue: (day) => state.mfrPlantillaSourceCount
+        ? percentage(day.regularPost + day.reliever, day.required)
+        : "—",
+      total: "",
+      average: state.mfrPlantillaSourceCount
+        ? percentage(
+          weekTotal.regularPost + weekTotal.reliever,
+          weekTotal.required,
+        )
+        : "—",
     },
     {
       key: "manpowerLate",
@@ -13384,7 +13389,7 @@ function renderMfrWeeklyReport() {
       target: "5%",
       dailyValue: (day) => percentage(day.absent, day.present),
       total: "",
-      average: percentage(weekTotal.absent, weekTotal.required),
+      average: percentage(weekTotal.absent, weekTotal.present),
     },
   ];
   metrics.forEach((metric) => {
@@ -13518,9 +13523,7 @@ function renderMfrMonthlyReport() {
       label: "TOTAL REQUIRED",
       target: "",
       total: total.required,
-      average: state.mfrPlantillaSourceCount
-        ? percentage(total.regularPost, total.required)
-        : "—",
+      average: "",
     },
     {
       key: "regularPost",
@@ -13549,8 +13552,16 @@ function renderMfrMonthlyReport() {
       key: "attendanceAverage",
       label: "ATTENDANCE AVERAGE",
       target: "95%",
-      dailyValue: (day) => percentage(day.present, day.required),
-      total: percentage(total.present, total.required),
+      dailyValue: (day) => state.mfrPlantillaSourceCount
+        ? percentage(day.regularPost + day.reliever, day.required)
+        : "—",
+      total: "",
+      average: state.mfrPlantillaSourceCount
+        ? percentage(
+          total.regularPost + total.reliever,
+          total.required,
+        )
+        : "—",
     },
     {
       key: "manpowerLate",
@@ -13598,7 +13609,7 @@ function renderMfrMonthlyReport() {
       label: "ABSENTEEISM AVERAGE",
       target: "5%",
       dailyValue: (day) => percentage(day.absent, day.present),
-      average: percentage(total.absent, total.required),
+      average: percentage(total.absent, total.present),
     },
   ];
   metrics.forEach((metric) => {
