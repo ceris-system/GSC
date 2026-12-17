@@ -7454,6 +7454,7 @@ function getIdrAgingValue(rawDate) {
 }
 
 function renderIdrDashboardSummaries() {
+  const rows = filteredRows();
   const areaIndex = getIdrSummaryAreaColumnIndex();
   const caseIndex = getIdrSummaryColumnIndex(["INFRACTIONS"]);
   const remarksIndex = getIdrSummaryColumnIndex(["REMARKS"]);
@@ -7471,7 +7472,7 @@ function renderIdrDashboardSummaries() {
   );
 
   const areaGroups = new Map();
-  state.rows.forEach((sourceRow) => {
+  rows.forEach((sourceRow) => {
     const area = getIdrSummaryGroup(
       areaIndex < 0 ? "" : sourceRow[areaIndex],
       "UNSPECIFIED",
@@ -7504,7 +7505,7 @@ function renderIdrDashboardSummaries() {
   els.idrSummaryAreaFilter.value = selectedArea;
 
   const caseGroups = new Map();
-  state.rows.forEach((sourceRow) => {
+  rows.forEach((sourceRow) => {
     const area = getIdrSummaryGroup(
       areaIndex < 0 ? "" : sourceRow[areaIndex],
       "UNSPECIFIED",
