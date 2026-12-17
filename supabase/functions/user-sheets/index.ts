@@ -2474,8 +2474,13 @@ async function createAttendanceArchive(
   const sourceRangeSuffix =
     `A1:${spreadsheetColumnName(lastUsedColumnIndex)}${rowCount}`;
   const sourceRange = sheetRange(sheetName, sourceRangeSuffix);
+  const rawValueQuery = new URLSearchParams({
+    valueRenderOption: "UNFORMATTED_VALUE",
+  });
   const sourceResult = await googleApi(
-    `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${sourceRange}`,
+    `spreadsheets/${
+      encodeURIComponent(spreadsheetId)
+    }/values/${sourceRange}?${rawValueQuery}`,
   );
   const sourceValues = Array.isArray(sourceResult.values)
     ? sourceResult.values as unknown[][]
@@ -2641,8 +2646,43 @@ async function createAttendanceArchive(
     );
 
     const archiveRange = sheetRange(archiveName, sourceRangeSuffix);
+    await googleApi(
+      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${archiveRange}:clear`,
+      { method: "POST", body: "{}" },
+    );
+    const rawInputQuery = new URLSearchParams({ valueInputOption: "RAW" });
+    const nonEmptyRowBlocks: Array<{ start: number; end: number }> = [];
+    sourceValues.forEach((row, rowIndex) => {
+      if (!Array.isArray(row) || !row.some(hasCellData)) return;
+      const currentBlock = nonEmptyRowBlocks[nonEmptyRowBlocks.length - 1];
+      if (currentBlock && rowIndex === currentBlock.end) {
+        currentBlock.end += 1;
+      } else {
+        nonEmptyRowBlocks.push({ start: rowIndex, end: rowIndex + 1 });
+      }
+    });
+    for (const block of nonEmptyRowBlocks) {
+      for (let startIndex = block.start; startIndex < block.end; startIndex += 200) {
+        const endIndex = Math.min(startIndex + 200, block.end);
+        const valuesRange = sheetRange(
+          archiveName,
+          `A${startIndex + 1}:${spreadsheetColumnName(lastUsedColumnIndex)}${endIndex}`,
+        );
+        await googleApi(
+          `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${valuesRange}?${rawInputQuery}`,
+          {
+            method: "PUT",
+            body: JSON.stringify({
+              values: sourceValues.slice(startIndex, endIndex),
+            }),
+          },
+        );
+      }
+    }
     const archiveResult = await googleApi(
-      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${archiveRange}`,
+      `spreadsheets/${
+        encodeURIComponent(archiveSpreadsheetId)
+      }/values/${archiveRange}?${rawValueQuery}`,
     );
     const archiveValues = Array.isArray(archiveResult.values)
       ? archiveResult.values as unknown[][]
@@ -2670,7 +2710,9 @@ async function createAttendanceArchive(
     archiveVerified = true;
 
     const currentResult = await googleApi(
-      `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${sourceRange}`,
+      `spreadsheets/${
+        encodeURIComponent(spreadsheetId)
+      }/values/${sourceRange}?${rawValueQuery}`,
     );
     const currentValues = Array.isArray(currentResult.values)
       ? currentResult.values as unknown[][]
