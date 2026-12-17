@@ -17,7 +17,6 @@ type QueueItem = {
 };
 
 const maxAttempts = 12;
-const maxItemsPerRun = 1;
 
 function isRetryable(status: number, message: string): boolean {
   return status === 429 ||
@@ -42,7 +41,9 @@ async function updateQueueItem(
   }
 }
 
-async function claimNextQueueItem(workerToken: string): Promise<QueueItem | null> {
+async function claimNextQueueItem(
+  workerToken: string,
+): Promise<QueueItem | null> {
   const { data, error } = await adminClient.rpc(
     "claim_dashboard_edit_queue_item",
     { worker_token: workerToken },
@@ -60,11 +61,14 @@ async function releaseWorkerLock(workerToken: string): Promise<void> {
     { worker_token: workerToken },
   );
   if (error) {
-    throw new HttpError(500, "Could not release the dashboard edit queue lock.");
+    throw new HttpError(
+      500,
+      "Could not release the dashboard edit queue lock.",
+    );
   }
 }
 
-async function processQueueItem(item: QueueItem): Promise<boolean> {
+async function processQueueItem(item: QueueItem): Promise<void> {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!supabaseUrl || !serviceRoleKey) {
@@ -104,7 +108,9 @@ async function processQueueItem(item: QueueItem): Promise<boolean> {
         body = parsed as Record<string, unknown>;
       }
     } catch {
-      body = { error: "The spreadsheet service returned an unreadable response." };
+      body = {
+        error: "The spreadsheet service returned an unreadable response.",
+      };
     }
   }
 
@@ -116,7 +122,7 @@ async function processQueueItem(item: QueueItem): Promise<boolean> {
       last_error: null,
       payload: {},
     });
-    return false;
+    return;
   }
 
   const message = typeof body.error === "string"
@@ -131,7 +137,7 @@ async function processQueueItem(item: QueueItem): Promise<boolean> {
       ).toISOString(),
       last_error: message,
     });
-    return true;
+    return;
   }
 
   await updateQueueItem(item.id, {
@@ -140,7 +146,6 @@ async function processQueueItem(item: QueueItem): Promise<boolean> {
     last_error: message,
     payload: {},
   });
-  return false;
 }
 
 Deno.serve(async (request: Request) => {
@@ -164,10 +169,10 @@ Deno.serve(async (request: Request) => {
 
     workerToken = crypto.randomUUID();
     let processed = 0;
-    for (; processed < maxItemsPerRun; processed += 1) {
-      const item = await claimNextQueueItem(workerToken);
-      if (!item) break;
-      if (await processQueueItem(item)) break;
+    const item = await claimNextQueueItem(workerToken);
+    if (item) {
+      await processQueueItem(item);
+      processed = 1;
     }
 
     await releaseWorkerLock(workerToken);
@@ -176,7 +181,10 @@ Deno.serve(async (request: Request) => {
     try {
       if (workerToken) await releaseWorkerLock(workerToken);
     } catch (releaseError) {
-      console.error("Could not release the dashboard edit queue lock:", releaseError);
+      console.error(
+        "Could not release the dashboard edit queue lock:",
+        releaseError,
+      );
     }
     return errorResponse(error);
   }

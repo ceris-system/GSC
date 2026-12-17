@@ -3276,16 +3276,53 @@ function waitForQueueDelay(milliseconds) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
-async function waitForQueuedDashboardEdit(queueId) {
+const queuedDashboardEditWaiters = new Map();
+let queuedDashboardEditMonitorActive = false;
+
+function waitForQueuedDashboardEdit(queueId) {
+  return new Promise((resolve, reject) => {
+    queuedDashboardEditWaiters.set(queueId, { resolve, reject });
+    void monitorQueuedDashboardEdits();
+  });
+}
+
+async function monitorQueuedDashboardEdits() {
+  if (queuedDashboardEditMonitorActive) return;
+  queuedDashboardEditMonitorActive = true;
   let delay = 1000;
-  while (true) {
-    const status = await invokeApi("dashboardEditQueueStatus", { queueId });
-    if (status.status === "done") return status.result;
-    if (status.status === "failed") {
-      throw new Error(status.error || "The queued dashboard edit could not be saved.");
+  try {
+    while (queuedDashboardEditWaiters.size) {
+      const [queueId, waiter] = queuedDashboardEditWaiters.entries().next().value;
+      let status;
+      try {
+        status = await invokeApi("dashboardEditQueueStatus", { queueId });
+      } catch (error) {
+        console.error("Could not check queued dashboard edit status:", error);
+        await waitForQueueDelay(5000);
+        continue;
+      }
+      if (status.status === "done") {
+        queuedDashboardEditWaiters.delete(queueId);
+        waiter.resolve(status.result);
+        delay = 1000;
+        continue;
+      }
+      if (status.status === "failed") {
+        queuedDashboardEditWaiters.delete(queueId);
+        waiter.reject(new Error(
+          status.error || "The queued dashboard edit could not be saved.",
+        ));
+        delay = 1000;
+        continue;
+      }
+      await waitForQueueDelay(delay);
+      delay = Math.min(5000, delay + 500);
     }
-    await waitForQueueDelay(delay);
-    delay = Math.min(5000, delay + 500);
+  } finally {
+    queuedDashboardEditMonitorActive = false;
+    if (queuedDashboardEditWaiters.size) {
+      void monitorQueuedDashboardEdits();
+    }
   }
 }
 
