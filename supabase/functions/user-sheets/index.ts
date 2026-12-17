@@ -1826,6 +1826,73 @@ async function getTardinessDriveAccessToken(): Promise<string> {
   return cachedTardinessDriveToken.accessToken;
 }
 
+async function getMonitoringArchiveDestination(folderName: string): Promise<{
+  folderId: string;
+  accessToken: string;
+}> {
+  const rootFolderId = Deno.env.get("TARDINESS_ARCHIVE_FOLDER_ID")?.trim();
+  if (!rootFolderId) {
+    throw new HttpError(
+      503,
+      "The Google Drive monitoring archive folder is not configured.",
+    );
+  }
+  const rootFolder = await googleDriveApi(
+    `files/${encodeURIComponent(rootFolderId)}?fields=id,mimeType&supportsAllDrives=true`,
+  ) as { id?: string; mimeType?: string };
+  if (
+    rootFolder.id !== rootFolderId ||
+    rootFolder.mimeType !== "application/vnd.google-apps.folder"
+  ) {
+    throw new HttpError(
+      500,
+      "The configured Google Drive monitoring archive location is unavailable.",
+    );
+  }
+
+  const query = new URLSearchParams({
+    q: `'${rootFolderId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+    fields: "files(id,name,mimeType)",
+    pageSize: "1000",
+    supportsAllDrives: "true",
+    includeItemsFromAllDrives: "true",
+  });
+  const listing = await googleDriveApi(`files?${query}`) as {
+    files?: Array<{ id?: string; name?: string; mimeType?: string }>;
+  };
+  const matchingFolders = (listing.files || []).filter((folder) =>
+    folder.name === folderName &&
+    folder.mimeType === "application/vnd.google-apps.folder" &&
+    typeof folder.id === "string"
+  );
+  if (matchingFolders.length !== 1) {
+    throw new HttpError(
+      matchingFolders.length ? 409 : 404,
+      matchingFolders.length
+        ? `More than one "${folderName}" folder exists in the configured Drive archive location.`
+        : `Could not find the "${folderName}" folder in the configured Drive archive location.`,
+    );
+  }
+
+  const folderId = matchingFolders[0].id!;
+  const accessToken = await getTardinessDriveAccessToken();
+  const authorizedFolder = await googleDriveApi(
+    `files/${encodeURIComponent(folderId)}?fields=id,mimeType&supportsAllDrives=true`,
+    {},
+    accessToken,
+  ) as { id?: string; mimeType?: string };
+  if (
+    authorizedFolder.id !== folderId ||
+    authorizedFolder.mimeType !== "application/vnd.google-apps.folder"
+  ) {
+    throw new HttpError(
+      403,
+      `The authorized Google account cannot access the "${folderName}" folder.`,
+    );
+  }
+  return { folderId, accessToken };
+}
+
 async function createAbsentAttendanceArchive(
   spreadsheetId: string,
   sheetName: string,
@@ -1885,34 +1952,13 @@ async function createAbsentAttendanceArchive(
   });
 
   const sourceFile = await googleDriveApi(
-    `files/${encodeURIComponent(spreadsheetId)}?fields=mimeType,parents&supportsAllDrives=true`,
-  ) as { mimeType?: string; parents?: string[] };
+    `files/${encodeURIComponent(spreadsheetId)}?fields=mimeType&supportsAllDrives=true`,
+  ) as { mimeType?: string };
   if (sourceFile.mimeType !== "application/vnd.google-apps.spreadsheet") {
     throw new HttpError(400, "The assigned file is not a Google spreadsheet.");
   }
-  const parentFolderId = sourceFile.parents?.[0] ||
-    Deno.env.get("TARDINESS_ARCHIVE_FOLDER_ID")?.trim();
-  if (!parentFolderId) {
-    throw new HttpError(
-      500,
-      "Could not determine the current spreadsheet's Drive folder. Configure TARDINESS_ARCHIVE_FOLDER_ID and try again.",
-    );
-  }
-  const googleDriveAccessToken = await getTardinessDriveAccessToken();
-  const authorizedFolder = await googleDriveApi(
-    `files/${encodeURIComponent(parentFolderId)}?fields=id,mimeType&supportsAllDrives=true`,
-    {},
-    googleDriveAccessToken,
-  ) as { id?: string; mimeType?: string };
-  if (
-    authorizedFolder.id !== parentFolderId ||
-    authorizedFolder.mimeType !== "application/vnd.google-apps.folder"
-  ) {
-    throw new HttpError(
-      400,
-      "The selected Google Drive folder is unavailable to the authorized account.",
-    );
-  }
+  const { folderId: archiveFolderId, accessToken: googleDriveAccessToken } =
+    await getMonitoringArchiveDestination("ABSENT MONITORING ARCHIVE");
 
   const dateParts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Manila",
@@ -1956,7 +2002,7 @@ async function createAbsentAttendanceArchive(
         body: JSON.stringify({
           name: archiveName,
           mimeType: "application/vnd.google-apps.spreadsheet",
-          parents: [parentFolderId],
+          parents: [archiveFolderId],
           appProperties: {
             madamArchiveType: "absent",
             sourceSpreadsheetId: spreadsheetId,
@@ -2108,45 +2154,16 @@ async function createTardinessArchive(
   }
 
   const sourceFile = await googleDriveApi(
-    `files/${encodeURIComponent(spreadsheetId)}?fields=mimeType,parents&supportsAllDrives=true`,
-  ) as { mimeType?: string; parents?: string[] };
+    `files/${encodeURIComponent(spreadsheetId)}?fields=mimeType&supportsAllDrives=true`,
+  ) as { mimeType?: string };
   if (sourceFile.mimeType !== "application/vnd.google-apps.spreadsheet") {
     throw new HttpError(400, "The assigned file is not a Google spreadsheet.");
   }
-  const parentFolderId = sourceFile.parents?.[0] ||
-    Deno.env.get("TARDINESS_ARCHIVE_FOLDER_ID")?.trim();
-  if (!parentFolderId) {
-    throw new HttpError(
-      500,
-      "Could not determine the current spreadsheet's Drive folder. Configure TARDINESS_ARCHIVE_FOLDER_ID and try again.",
+  const archiveType = isAbsentEntry ? "ABSENT" : "TARDINESS";
+  const { folderId: archiveFolderId, accessToken: googleDriveAccessToken } =
+    await getMonitoringArchiveDestination(
+      `${archiveType} MONITORING ARCHIVE`,
     );
-  }
-  const googleDriveAccessToken = await getTardinessDriveAccessToken();
-  const authorizedFolder = await googleDriveApi(
-    `files/${encodeURIComponent(parentFolderId)}?fields=id,mimeType&supportsAllDrives=true`,
-    {},
-    googleDriveAccessToken,
-  ) as { id?: string; mimeType?: string };
-  if (
-    authorizedFolder.id !== parentFolderId ||
-    authorizedFolder.mimeType !== "application/vnd.google-apps.folder"
-  ) {
-    throw new HttpError(
-      400,
-      "The selected Google Drive folder is unavailable to the authorized account.",
-    );
-  }
-  if (!sourceFile.parents?.[0]) {
-    const parentFolder = await googleDriveApi(
-      `files/${encodeURIComponent(parentFolderId)}?fields=mimeType&supportsAllDrives=true`,
-    ) as { mimeType?: string };
-    if (parentFolder.mimeType !== "application/vnd.google-apps.folder") {
-      throw new HttpError(
-        400,
-        "The configured tardiness archive destination is not a Google Drive folder.",
-      );
-    }
-  }
 
   const timestamp = new Date();
   const dateParts = new Intl.DateTimeFormat("en-US", {
@@ -2193,7 +2210,7 @@ async function createTardinessArchive(
         body: JSON.stringify({
           name: archiveName,
           mimeType: "application/vnd.google-apps.spreadsheet",
-          parents: [parentFolderId],
+          parents: [archiveFolderId],
           appProperties: {
             madamArchiveType: isAbsentEntry ? "absent" : "tardiness",
             sourceSpreadsheetId: spreadsheetId,
@@ -2332,6 +2349,378 @@ async function createTardinessArchive(
         );
       } catch (cleanupError) {
         console.error("Could not remove incomplete monitoring backup:", cleanupError);
+      }
+    }
+    throw error;
+  }
+}
+
+async function createAttendanceArchive(
+  spreadsheetId: string,
+  sheetName: string,
+  sheet: DashboardSheetProperties,
+  spreadsheetName: string,
+) {
+  const rowCount = sheet.gridProperties?.rowCount;
+  const columnCount = sheet.gridProperties?.columnCount;
+  if (
+    typeof rowCount !== "number" || rowCount < 1 ||
+    typeof columnCount !== "number" || columnCount < 1
+  ) {
+    throw new HttpError(
+      500,
+      "Could not determine the size of the selected Attendance sheet.",
+    );
+  }
+  const scanEndColumnIndex = Math.min(
+    columnCount - 1,
+    googleSheetsMaxColumnIndex,
+  );
+  const headerRange = sheetRange(
+    sheetName,
+    `A1:${spreadsheetColumnName(scanEndColumnIndex)}50`,
+  );
+  const headerQuery = new URLSearchParams({
+    valueRenderOption: "UNFORMATTED_VALUE",
+  });
+  const headerResult = await googleApi(
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${headerRange}?${headerQuery}`,
+  );
+  const headerValues = Array.isArray(headerResult.values)
+    ? headerResult.values as unknown[][]
+    : [];
+  const attendanceHeader = findAttendanceHeader(headerValues);
+  const headerRow = headerValues[attendanceHeader.rowNumber - 1] || [];
+  const subheaderRow = headerValues[attendanceHeader.rowNumber] || [];
+  const normalizedSheetName = normalizeHeader(sheetName);
+  const isManningSheet = ["manning", "manningsheet"].includes(
+    normalizedSheetName,
+  );
+  const isRelieverSheet = normalizedSheetName === "attendancereliever";
+  const isCrossTrainingSheet =
+    normalizedSheetName === "attendancecrosstraining";
+  const isMainFileAttendance = normalizeHeader(spreadsheetName) === "mainfile" &&
+    normalizedSheetName === "attendance";
+  const isGroupedSheet = isManningSheet || isRelieverSheet ||
+    isCrossTrainingSheet ||
+    isMainFileAttendance;
+  const dateColumnStartIndex = isGroupedSheet ? 22 : 5;
+  const fieldLayouts: Array<Array<{ label: string; offset: number }>> =
+    isManningSheet || isMainFileAttendance
+      ? [
+        attendanceManningFields,
+        attendanceManningShiftOnlyFields,
+        attendanceManningStatusOnlyFields,
+      ]
+      : isRelieverSheet
+      ? [attendanceRelieverFields, attendanceRelieverLegacyFields]
+      : isCrossTrainingSheet
+      ? [attendanceCrossTrainingFields, attendanceCrossTrainingLegacyFields]
+      : [];
+  const dateColumnIndexes = new Set<number>();
+  let hasSubheaderRow = false;
+  for (
+    let columnIndex = dateColumnStartIndex;
+    columnIndex < headerRow.length;
+    columnIndex += 1
+  ) {
+    if (attendanceHeaderDateSerial(headerRow[columnIndex]) === null) continue;
+    const matchingLayout = fieldLayouts.find((layout) =>
+      layout.every(({ label, offset }) =>
+        normalizeHeader(subheaderRow[columnIndex + offset]) ===
+          normalizeHeader(label)
+      )
+    );
+    if (matchingLayout) {
+      hasSubheaderRow = true;
+      matchingLayout.forEach(({ offset }) =>
+        dateColumnIndexes.add(columnIndex + offset)
+      );
+    } else {
+      dateColumnIndexes.add(columnIndex);
+    }
+  }
+  if (!dateColumnIndexes.size) {
+    throw new HttpError(
+      400,
+      "No dated attendance columns were found. The Attendance sheet was not changed.",
+    );
+  }
+
+  const firstEmployeeRowIndex = attendanceHeader.rowNumber +
+    (hasSubheaderRow ? 1 : 0);
+  const nameColumnIndexes = headerRow
+    .map((value, index) =>
+      ["fullname", "employee", "employeename", "name"].includes(
+        normalizeHeader(value),
+      )
+        ? index
+        : -1
+    )
+    .filter((index) => index >= 0);
+  let lastUsedColumnIndex = attendanceMaxColumnIndex;
+  headerValues.forEach((row) => {
+    if (!Array.isArray(row)) return;
+    row.forEach((value, index) => {
+      if (hasCellData(value)) {
+        lastUsedColumnIndex = Math.max(lastUsedColumnIndex, index);
+      }
+    });
+  });
+  lastUsedColumnIndex = Math.min(
+    lastUsedColumnIndex,
+    googleSheetsMaxColumnIndex,
+  );
+  const sourceRangeSuffix =
+    `A1:${spreadsheetColumnName(lastUsedColumnIndex)}${rowCount}`;
+  const sourceRange = sheetRange(sheetName, sourceRangeSuffix);
+  const sourceResult = await googleApi(
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${sourceRange}`,
+  );
+  const sourceValues = Array.isArray(sourceResult.values)
+    ? sourceResult.values as unknown[][]
+    : [];
+  const employeeRowIndexes: number[] = [];
+  let archivedEntries = 0;
+  for (
+    let rowIndex = firstEmployeeRowIndex;
+    rowIndex < sourceValues.length && rowIndex < rowCount;
+    rowIndex += 1
+  ) {
+    const row = sourceValues[rowIndex] || [];
+    const hasEmployeeIdentity = hasCellData(
+      row[attendanceHeader.empCodeColumnIndex],
+    ) || nameColumnIndexes.some((columnIndex) =>
+      hasCellData(row[columnIndex])
+    );
+    if (!hasEmployeeIdentity) continue;
+    employeeRowIndexes.push(rowIndex);
+    dateColumnIndexes.forEach((columnIndex) => {
+      if (hasCellData(row[columnIndex])) archivedEntries += 1;
+    });
+  }
+  if (!employeeRowIndexes.length || !archivedEntries) {
+    throw new HttpError(
+      400,
+      "There are no dated attendance entries to back up. The Attendance sheet was not changed.",
+    );
+  }
+
+  const dateColumns = [...dateColumnIndexes].sort((first, second) =>
+    first - second
+  );
+  const columnSegments: Array<{ start: number; end: number }> = [];
+  dateColumns.forEach((columnIndex) => {
+    const currentSegment = columnSegments[columnSegments.length - 1];
+    if (currentSegment && columnIndex === currentSegment.end + 1) {
+      currentSegment.end = columnIndex;
+    } else {
+      columnSegments.push({ start: columnIndex, end: columnIndex });
+    }
+  });
+  const employeeRowSegments: Array<{ start: number; end: number }> = [];
+  employeeRowIndexes.forEach((rowIndex) => {
+    const currentSegment = employeeRowSegments[
+      employeeRowSegments.length - 1
+    ];
+    if (currentSegment && rowIndex === currentSegment.end + 1) {
+      currentSegment.end = rowIndex;
+    } else {
+      employeeRowSegments.push({ start: rowIndex, end: rowIndex });
+    }
+  });
+  const clearRanges = employeeRowSegments.flatMap((rows) =>
+    columnSegments.map((columns) =>
+      sheetRange(
+        sheetName,
+        `${spreadsheetColumnName(columns.start)}${rows.start + 1}:${
+          spreadsheetColumnName(columns.end)
+        }${rows.end + 1}`,
+      )
+    )
+  );
+
+  const sourceFile = await googleDriveApi(
+    `files/${encodeURIComponent(spreadsheetId)}?fields=mimeType&supportsAllDrives=true`,
+  ) as { mimeType?: string };
+  if (sourceFile.mimeType !== "application/vnd.google-apps.spreadsheet") {
+    throw new HttpError(400, "The assigned file is not a Google spreadsheet.");
+  }
+  const { folderId: archiveFolderId, accessToken: googleDriveAccessToken } =
+    await getMonitoringArchiveDestination("ATTENDANCE MONITORING ARCHIVE");
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const dateValues = Object.fromEntries(
+    dateParts
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  const monthNames = [
+    "JANUARY",
+    "FEBRUARY",
+    "MARCH",
+    "APRIL",
+    "MAY",
+    "JUNE",
+    "JULY",
+    "AUGUST",
+    "SEPTEMBER",
+    "OCTOBER",
+    "NOVEMBER",
+    "DECEMBER",
+  ];
+  const archiveName =
+    `# ATTENDANCE MONITORING ARCHIVED - ${monthNames[Number(dateValues.month) - 1]} ${dateValues.day}, ${dateValues.year}`;
+  let archiveSpreadsheetId = "";
+  let archiveVerified = false;
+  try {
+    const createQuery = new URLSearchParams({
+      supportsAllDrives: "true",
+      fields: "id,name,parents,webViewLink",
+    });
+    const created = await googleDriveApi(
+      `files?${createQuery}`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name: archiveName,
+          mimeType: "application/vnd.google-apps.spreadsheet",
+          parents: [archiveFolderId],
+          appProperties: {
+            madamArchiveType: "attendance",
+            sourceSpreadsheetId: spreadsheetId,
+            sourceSheetName: sheetName,
+          },
+        }),
+      },
+      googleDriveAccessToken,
+    ) as { id?: string; webViewLink?: string };
+    if (!created.id) {
+      throw new HttpError(502, "Google Drive did not return the archive file ID.");
+    }
+    archiveSpreadsheetId = created.id;
+
+    const archiveMetadata = await googleApi(
+      spreadsheetMetadataPath(archiveSpreadsheetId),
+    ) as SheetMetadata;
+    const defaultSheetId = archiveMetadata.sheets?.[0]?.properties?.sheetId;
+    if (typeof defaultSheetId !== "number") {
+      throw new HttpError(502, "Could not find the Attendance archive's initial tab.");
+    }
+    const copiedSheet = await googleApi(
+      `spreadsheets/${encodeURIComponent(spreadsheetId)}/sheets/${
+        sheet.sheetId
+      }:copyTo`,
+      {
+        method: "POST",
+        body: JSON.stringify({ destinationSpreadsheetId: archiveSpreadsheetId }),
+      },
+    ) as { sheetId?: number };
+    if (typeof copiedSheet.sheetId !== "number") {
+      throw new HttpError(502, "Google Sheets did not return the copied Attendance tab.");
+    }
+    const sheetRequests: Record<string, unknown>[] = [{
+      updateSheetProperties: {
+        properties: { sheetId: copiedSheet.sheetId, title: archiveName },
+        fields: "title",
+      },
+    }];
+    if (defaultSheetId !== copiedSheet.sheetId) {
+      sheetRequests.push({ deleteSheet: { sheetId: defaultSheetId } });
+    }
+    await googleApi(
+      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}:batchUpdate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ requests: sheetRequests }),
+      },
+    );
+
+    const archiveRange = sheetRange(archiveName, sourceRangeSuffix);
+    const archiveResult = await googleApi(
+      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${archiveRange}`,
+    );
+    const archiveValues = Array.isArray(archiveResult.values)
+      ? archiveResult.values as unknown[][]
+      : [];
+    const normalizeRows = (rows: unknown[][]) =>
+      rows.map((row) => {
+        const cells = Array.isArray(row) ? [...row] : [];
+        while (
+          cells.length &&
+          (cells[cells.length - 1] === "" || cells[cells.length - 1] == null)
+        ) {
+          cells.pop();
+        }
+        return cells;
+      });
+    if (
+      JSON.stringify(normalizeRows(sourceValues)) !==
+        JSON.stringify(normalizeRows(archiveValues))
+    ) {
+      throw new HttpError(
+        502,
+        "The Attendance archive did not match the live sheet. The source data was left unchanged.",
+      );
+    }
+    archiveVerified = true;
+
+    const currentResult = await googleApi(
+      `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${sourceRange}`,
+    );
+    const currentValues = Array.isArray(currentResult.values)
+      ? currentResult.values as unknown[][]
+      : [];
+    if (
+      JSON.stringify(normalizeRows(sourceValues)) !==
+        JSON.stringify(normalizeRows(currentValues))
+    ) {
+      throw new HttpError(
+        409,
+        "The Attendance sheet changed during backup. The archive was saved, but live data was left unchanged.",
+      );
+    }
+    try {
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchClear`,
+        {
+          method: "POST",
+          body: JSON.stringify({ ranges: clearRanges }),
+        },
+      );
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : "Google Sheets returned an unexpected error.";
+      throw new HttpError(
+        502,
+        `The Attendance archive was saved, but its dated entries were not cleared: ${message}`,
+      );
+    }
+    return {
+      archiveName,
+      archiveUrl: created.webViewLink ||
+        `https://docs.google.com/spreadsheets/d/${archiveSpreadsheetId}/edit`,
+      archivedRows: employeeRowIndexes.length,
+      clearedEntries: archivedEntries,
+    };
+  } catch (error) {
+    if (archiveSpreadsheetId && !archiveVerified) {
+      try {
+        await googleDriveApi(
+          `files/${encodeURIComponent(archiveSpreadsheetId)}?supportsAllDrives=true`,
+          { method: "DELETE" },
+          googleDriveAccessToken,
+        );
+      } catch (cleanupError) {
+        console.error(
+          "Could not remove incomplete Attendance archive:",
+          cleanupError,
+        );
       }
     }
     throw error;
@@ -3702,6 +4091,7 @@ Deno.serve(async (request: Request) => {
         "tardinessRowsImport",
         "monitoringRowsImport",
         "tardinessArchiveCreate",
+        "attendanceArchiveCreate",
         "tardinessArchiveList",
         "tardinessArchiveValues",
         "absentArchiveCreate",
@@ -3858,6 +4248,7 @@ Deno.serve(async (request: Request) => {
         "tardinessArchiveList",
         "tardinessArchiveValues",
         "tardinessArchiveCreate",
+        "attendanceArchiveCreate",
         "absentArchiveCreate",
       ].includes(action) &&
       profile.role !== "master_admin"
@@ -3874,6 +4265,15 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Tardiness backups are only available in the TARDINESS MONITORING dashboard.",
+      );
+    }
+    if (
+      action === "attendanceArchiveCreate" &&
+      assignmentCategory !== "attendance"
+    ) {
+      throw new HttpError(
+        403,
+        "Attendance backups are only available in the ATTENDANCE dashboard.",
       );
     }
     if (
@@ -3905,6 +4305,15 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Only a master administrator can back up and clear the tardiness table.",
+      );
+    }
+    if (
+      action === "attendanceArchiveCreate" &&
+      profile.role !== "master_admin"
+    ) {
+      throw new HttpError(
+        403,
+        "Only a master administrator can back up and clear Attendance data.",
       );
     }
     if (
@@ -4537,6 +4946,74 @@ Deno.serve(async (request: Request) => {
 
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
+
+    if (action === "attendanceArchiveCreate") {
+      const lockToken = crypto.randomUUID();
+      const { data: lockAcquired, error: lockError } = await adminClient.rpc(
+        "try_acquire_tardiness_backup_lock",
+        {
+          p_source_spreadsheet_id: spreadsheetId,
+          p_source_sheet_name: sheetName,
+          p_lock_token: lockToken,
+          p_lease_seconds: 900,
+        },
+      );
+      if (lockError) {
+        console.error("Could not acquire Attendance archive lock:", lockError);
+        throw new HttpError(
+          503,
+          "Could not confirm whether another Attendance backup is running. Please try again.",
+        );
+      }
+      if (lockAcquired !== true) {
+        throw new HttpError(
+          409,
+          "Another backup is already running for this Attendance sheet. Wait for it to finish before starting another.",
+        );
+      }
+
+      let archiveError: unknown;
+      try {
+        return jsonResponse(await createAttendanceArchive(
+          spreadsheetId,
+          sheetName,
+          sheet,
+          assignment.spreadsheet_name || "",
+        ));
+      } catch (error) {
+        archiveError = error;
+        throw error;
+      } finally {
+        let lockReleased = false;
+        let releaseError: unknown;
+        try {
+          const result = await adminClient.rpc(
+            "release_tardiness_backup_lock",
+            {
+              p_source_spreadsheet_id: spreadsheetId,
+              p_source_sheet_name: sheetName,
+              p_lock_token: lockToken,
+            },
+          );
+          lockReleased = result.data === true;
+          releaseError = result.error;
+        } catch (error) {
+          releaseError = error;
+        }
+        if (releaseError || !lockReleased) {
+          console.error(
+            "Could not release Attendance archive lock:",
+            releaseError || "The lock token was not found.",
+          );
+          if (!archiveError) {
+            throw new HttpError(
+              500,
+              "The Attendance archive was created, but its lock could not be released. It will expire automatically; verify the archive before retrying.",
+            );
+          }
+        }
+      }
+    }
 
     if (action === "absentArchiveCreate") {
       const lockToken = crypto.randomUUID();

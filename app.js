@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v332",
-  "./styles.css?v=pwa-v332",
+  "./app.js?v=pwa-v333",
+  "./styles.css?v=pwa-v333",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1098,6 +1098,7 @@ const state = {
   leaveEmployeeLookupRequest: 0,
   openingRow: false,
   savingRow: false,
+  attendanceCellSaveCount: 0,
   readingMikaUpload: false,
   savingMikaUpload: false,
   mikaUploadRows: null,
@@ -1313,6 +1314,7 @@ const els = {
   tableProgressBar: document.querySelector("#tableProgressBar"),
   searchInput: document.querySelector("#searchInput"),
   attendanceSummaryButton: document.querySelector("#attendanceSummaryButton"),
+  attendanceBackupButton: document.querySelector("#attendanceBackupButton"),
   attendanceSummaryDialog: document.querySelector("#attendanceSummaryDialog"),
   attendanceSummaryFromDate: document.querySelector("#attendanceSummaryFromDate"),
   attendanceSummaryToDate: document.querySelector("#attendanceSummaryToDate"),
@@ -1671,6 +1673,7 @@ els.attendanceSummaryButton.addEventListener("click", () => {
   els.attendanceSummaryDialog.showModal();
   loadAttendanceSummary();
 });
+els.attendanceBackupButton.addEventListener("click", backupTardinessData);
 els.closeAttendanceSummaryButton.addEventListener("click", () =>
   els.attendanceSummaryDialog.close()
 );
@@ -2327,6 +2330,13 @@ function updateDashboardView(dashboard) {
   );
   const canShowTardinessActions = dashboardKey(dashboard) === "dashboard 2";
   const canShowAbsentArchiveActions = dashboardKey(dashboard) === "dashboard 3";
+  if (isAttendance) {
+    els.attendanceSummaryButton.parentElement.appendChild(
+      els.attendanceBackupButton,
+    );
+  } else {
+    els.attendanceBackupButton.remove();
+  }
   const monitoringActionButtons = [
     [els.tardinessUploadButton, canShowTardinessActions],
     [els.tardinessBackupButton, canShowTardinessActions || canShowAbsentArchiveActions],
@@ -2422,6 +2432,18 @@ function updateCrudControls() {
     dashboardKey(state.activeDashboard) === "dashboard 2";
   const canMonitoringArchiveActions = canTardinessActions ||
     isAbsentMonitoringDashboard();
+  const canShowAttendanceBackup = isAttendanceDashboard() &&
+    state.profile?.role === "master_admin" && !state.tardinessArchiveMode;
+  els.attendanceBackupButton.classList.toggle(
+    "hidden",
+    !canShowAttendanceBackup,
+  );
+  els.attendanceBackupButton.disabled =
+    !canShowAttendanceBackup || !state.headers.length ||
+    !getAttendanceDateColumns().length ||
+    state.savingTardinessBackup || state.isRefreshing ||
+    state.savingTardinessRow || state.savingRow ||
+    state.attendanceCellSaveCount > 0;
   const isTardinessArchiveView = state.tardinessArchiveMode;
   els.tardinessUploadButton.classList.toggle(
     "hidden",
@@ -2445,6 +2467,7 @@ function updateCrudControls() {
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
     state.savingTardinessRow || state.savingAbsentDetails ||
+    state.attendanceCellSaveCount > 0 ||
     state.isRefreshing;
   els.tardinessViewArchivesButton.classList.toggle(
     "hidden",
@@ -7750,6 +7773,11 @@ async function saveAttendanceCell(
   const previousValue = editor.dataset.savedValue ?? "";
   if (value === previousValue) return;
 
+  if (state.savingTardinessBackup) {
+    editor.value = previousValue;
+    toast("Wait for the current backup to finish before editing Attendance.");
+    return;
+  }
   if (!empCode) {
     editor.value = previousValue;
     toast("This employee has no EMPCODE. The attendance value was not saved.");
@@ -7759,6 +7787,8 @@ async function saveAttendanceCell(
   const spreadsheetId = state.spreadsheetId;
   const sheetName = state.sheetName;
   const cell = editor.closest("td");
+  state.attendanceCellSaveCount += 1;
+  updateCrudControls();
   editor.disabled = true;
   if (cell) cell.dataset.saveState = "saving";
   try {
@@ -7846,7 +7876,12 @@ async function saveAttendanceCell(
     `Could not save ${attendanceField} for ${dateLabel || "this row"}.`,
     );
   } finally {
+    state.attendanceCellSaveCount = Math.max(
+      0,
+      state.attendanceCellSaveCount - 1,
+    );
     editor.disabled = false;
+    updateCrudControls();
   }
 }
 
@@ -9729,10 +9764,11 @@ function setTardinessBackupProgress(percent, message) {
 }
 
 async function backupTardinessData() {
+  const isAttendanceBackup = isAttendanceDashboard();
   const isAbsentSnapshot = isAbsentMonitoringDashboard();
   if (
     state.profile?.role !== "master_admin" ||
-    !isTardinessSummaryDashboard() ||
+    (!isTardinessSummaryDashboard() && !isAttendanceBackup) ||
     state.tardinessArchiveMode ||
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
@@ -9742,8 +9778,12 @@ async function backupTardinessData() {
   const archiveRows = isAbsentSnapshot
     ? getAbsentAttendanceArchiveRows()
     : state.rows;
-  const recordCount = archiveRows.length;
-  const monitoringLabel = getMonitoringLabel().toLowerCase();
+  const recordCount = isAttendanceBackup
+    ? Number(state.headers.length > 0)
+    : archiveRows.length;
+  const monitoringLabel = isAttendanceBackup
+    ? "Attendance Monitoring"
+    : getMonitoringLabel();
   if (!recordCount) {
     toast(`There are no ${monitoringLabel} entries to back up.`);
     return;
@@ -9755,7 +9795,9 @@ async function backupTardinessData() {
   updateCrudControls();
   updateRefreshButton();
   els.tardinessBackupProgressDialog.querySelector(".eyebrow").textContent =
-    `${getMonitoringLabel()} monitoring`;
+    isAttendanceBackup
+      ? "Attendance monitoring"
+      : `${getMonitoringLabel()} monitoring`;
   setTardinessBackupProgress(5, "Preparing the secure Google Drive backup...");
   els.tardinessBackupProgressDialog.showModal();
   try {
@@ -9769,6 +9811,8 @@ async function backupTardinessData() {
       55,
       isAbsentSnapshot
         ? "Saving the Attendance-derived snapshot..."
+        : isAttendanceBackup
+        ? "Copying and verifying the Attendance sheet..."
         : "Copying and verifying the backup...",
     );
     const result = isAbsentSnapshot
@@ -9776,6 +9820,8 @@ async function backupTardinessData() {
         sheetName,
         rows: archiveRows,
       })
+      : isAttendanceBackup
+      ? await api("attendanceArchiveCreate", { sheetName })
       : await api("tardinessArchiveCreate", { sheetName });
     let refreshed = true;
     if (!isAbsentSnapshot) {
@@ -9791,6 +9837,8 @@ async function backupTardinessData() {
     }
     toast(isAbsentSnapshot
       ? `${result.archivedRows} absent records were backed up as "${result.archiveName}". Attendance was not changed.`
+      : isAttendanceBackup
+      ? `${result.archivedRows} Attendance employee rows were backed up as "${result.archiveName}" in Google Drive. Dated attendance entries were cleared; employee information and headers were kept.`
       : refreshed
       ? `${result.archivedRows} entries were backed up as "${result.archiveName}" in Google Drive, and the current table was cleared.`
       : `Backup "${result.archiveName}" was saved and the current table was cleared, but the table could not refresh. Use Refresh to reload it.`);
