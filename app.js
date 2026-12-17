@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v335",
-  "./styles.css?v=pwa-v335",
+  "./app.js?v=pwa-v336",
+  "./styles.css?v=pwa-v336",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -9138,6 +9138,43 @@ function showTardinessUploadSuccess(rows, addedCount, refreshed) {
   els.tardinessUploadSuccessDialog.showModal();
 }
 
+function setAttendanceArchiveDateRange(values, subheaderRowNumber) {
+  const dateGroups = isAttendanceGroupedDateSheet()
+    ? getAttendanceDateGroups()
+    : getAttendanceDateColumns().map((column) => ({
+      ...column,
+      columns: [{ index: column.index }],
+    }));
+  const groupsWithValues = dateGroups.filter((group) => {
+    for (
+      let rowIndex = state.headerRowNumber;
+      rowIndex < values.length;
+      rowIndex += 1
+    ) {
+      if (rowIndex + 1 === subheaderRowNumber) continue;
+      if (
+        group.columns.some((column) =>
+          String(values[rowIndex]?.[column.index] ?? "").trim()
+        )
+      ) return true;
+    }
+    return false;
+  });
+  const groupsToShow = groupsWithValues.length ? groupsWithValues : dateGroups;
+  if (!groupsToShow.length) {
+    updateAttendanceDateDefaults();
+    return;
+  }
+  const dates = groupsToShow.map((group) => group.date).sort(
+    (first, second) => first - second,
+  );
+  const formatInputDate = (date) => date.toISOString().slice(0, 10);
+  els.attendanceFromDate.value = formatInputDate(dates[0]);
+  els.attendanceToDate.value = formatInputDate(dates[dates.length - 1]);
+  syncFormattedDatePicker(els.attendanceFromDate);
+  syncFormattedDatePicker(els.attendanceToDate);
+}
+
 function loadTardinessArchiveIntoDashboard(values, archive, rawValues = values) {
   const headerRowNumber = detectHeaderRow(values);
   if (!headerRowNumber) {
@@ -9159,7 +9196,10 @@ function loadTardinessArchiveIntoDashboard(values, archive, rawValues = values) 
   if (isAttendanceDashboard()) {
     els.attendanceFromDate.value = "";
     els.attendanceToDate.value = "";
-    updateAttendanceDateDefaults();
+    const subheaderRowNumber = isAttendanceGroupedDateSheet()
+      ? getAttendanceDateSubheaderRowNumber()
+      : -1;
+    setAttendanceArchiveDateRange(values, subheaderRowNumber);
   }
   const attendanceSubheaderRowNumber =
     isAttendanceDashboard() && isAttendanceGroupedDateSheet()
