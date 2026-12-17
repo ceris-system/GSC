@@ -7346,6 +7346,10 @@ Deno.serve(async (request: Request) => {
         rangeSuffix =
           `A1:${spreadsheetColumnName(lastUsedColumnIndex)}10000`;
       }
+      const sheetRowCount = sheet.gridProperties?.rowCount;
+      if (typeof sheetRowCount === "number" && sheetRowCount > 0) {
+        rangeSuffix = rangeSuffix.replace(/10000$/, String(sheetRowCount));
+      }
       if (
         normalizeHeader(assignment.category) === "dashboard5" &&
         normalizeHeader(sheetName) === "idr"

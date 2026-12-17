@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v329",
-  "./styles.css?v=pwa-v329",
+  "./app.js?v=pwa-v330",
+  "./styles.css?v=pwa-v330",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1306,6 +1306,7 @@ const els = {
   refreshButton: document.querySelector("#refreshButton"),
   refreshButtonLabel: document.querySelector("#refreshButtonLabel"),
   tableLoading: document.querySelector("#tableLoading"),
+  tableLoadingLabel: document.querySelector("#tableLoadingLabel"),
   tableProgressPercent: document.querySelector("#tableProgressPercent"),
   tableProgressBar: document.querySelector("#tableProgressBar"),
   searchInput: document.querySelector("#searchInput"),
@@ -3193,6 +3194,9 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
       : -1;
     const isCustomPlantillaDataSheet = isManningAttendanceRelieverSheet() ||
       isManningCrossTrainingSheet();
+    const displayedColumnIndexes = getVisibleColumns()
+      .map((column) => column.index)
+      .filter((index) => Number.isInteger(index) && index >= 0);
     const plantillaEmpCodeIndex = isCustomPlantillaDataSheet
       ? state.headers.findIndex((header) => normalizeHeader(header) === "empcode")
       : -1;
@@ -3217,6 +3221,10 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
         const rowHasData = isCustomPlantillaDataSheet &&
             plantillaEmpCodeIndex >= 0
           ? Boolean(String(row[plantillaEmpCodeIndex] ?? "").trim())
+          : displayedColumnIndexes.length
+          ? displayedColumnIndexes.some((columnIndex) =>
+            String(row[columnIndex] ?? "").trim()
+          )
           : row.some((cell) => String(cell ?? "").trim());
         if (rowHasData) {
           state.rows.push(row);
@@ -3535,9 +3543,14 @@ function startTableProgress() {
   state.tableProgress = 0;
   updateTableProgress();
   els.tableLoading.classList.remove("hidden");
+  els.tableProgressBar.classList.remove("is-indeterminate");
   state.tableProgressTimer = window.setInterval(() => {
     state.tableProgress = Math.min(90, state.tableProgress + 2);
     updateTableProgress();
+    if (state.tableProgress === 90) {
+      clearInterval(state.tableProgressTimer);
+      state.tableProgressTimer = null;
+    }
   }, 180);
 }
 
@@ -3563,7 +3576,14 @@ function finishTableProgress(success) {
 
 function updateTableProgress() {
   const progress = state.tableProgress;
-  els.tableProgressPercent.textContent = `${progress}%`;
+  const isFinishing = progress === 90;
+  els.tableLoadingLabel.textContent = isFinishing
+    ? "Finishing load"
+    : "Reloading table";
+  els.tableProgressPercent.textContent = isFinishing
+    ? "Almost done"
+    : `${progress}%`;
+  els.tableProgressBar.classList.toggle("is-indeterminate", isFinishing);
   els.tableProgressBar.firstElementChild.style.width = `${progress}%`;
   els.tableProgressBar.setAttribute("aria-valuenow", String(progress));
 }
