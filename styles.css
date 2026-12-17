@@ -1006,6 +1006,14 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .table-toolbar.summary-toolbar-layout #searchInput {
   height: 38px;
 }
+.table-toolbar.summary-toolbar-layout .dashboard-load-notice {
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: #fff8e8;
+  color: #8f1d2c;
+  font-size: 12px;
+}
 .table-toolbar.summary-toolbar-layout .table-toolbar-actions {
   display: flex;
   align-items: center;

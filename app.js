@@ -1365,6 +1365,7 @@ const els = {
   tableHead: document.querySelector("#tableHead"),
   tableBody: document.querySelector("#tableBody"),
   emptyState: document.querySelector("#emptyState"),
+  dashboardLoadNotice: document.querySelector("#dashboardLoadNotice"),
   readOnlyNotice: document.querySelector("#readOnlyNotice"),
   totalCount: document.querySelector("#totalCount"),
   visibleCount: document.querySelector("#visibleCount"),
@@ -3464,6 +3465,9 @@ async function selectSheet(name, dataLoadId) {
 
 async function loadSheetData(dataLoadId = state.dataLoadId) {
   if (!state.spreadsheetId || !state.sheetName) return false;
+  let dashboardLoadWarning = "";
+  els.dashboardLoadNotice.textContent = "";
+  els.dashboardLoadNotice.classList.add("hidden");
   try {
     if (isMasterlistTemplateSheet()) {
       const now = new Date();
@@ -3472,7 +3476,13 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
         String(now.getMonth() + 1).padStart(2, "0"),
         String(now.getDate()).padStart(2, "0"),
       ].join("-");
-      await api("masterlistRegularize", { sheetName: state.sheetName, today });
+      try {
+        await api("masterlistRegularize", { sheetName: state.sheetName, today });
+      } catch (error) {
+        if (error.message !== "Unsupported spreadsheet action.") throw error;
+        dashboardLoadWarning =
+          "Masterlist data loaded, but automatic six-month status updates were skipped because the deployed spreadsheet service does not support them. Deploy the latest user-sheets Edge Function to restore automatic updates.";
+      }
       if (dataLoadId !== state.dataLoadId) return false;
     }
     if (dashboardKey(state.activeDashboard) === "dashboard 1") {
@@ -3604,6 +3614,10 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
     }
     if (dataWarnings.length) toast(dataWarnings.join(" "));
     renderTable();
+    if (dashboardLoadWarning) {
+      els.dashboardLoadNotice.textContent = dashboardLoadWarning;
+      els.dashboardLoadNotice.classList.remove("hidden");
+    }
     els.connectionLabel.textContent = `Connected: ${state.profile.username}`;
     document.querySelector(".status-dot").classList.add("online");
     els.lastUpdated.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -3926,6 +3940,8 @@ function showEmptyState(title, message) {
 
 function clearTableData() {
   els.emptyState.classList.add("hidden");
+  els.dashboardLoadNotice.textContent = "";
+  els.dashboardLoadNotice.classList.add("hidden");
   state.headerRowNumber = 0;
   state.headers = [];
   state.rows = [];
