@@ -4212,6 +4212,8 @@ Deno.serve(async (request: Request) => {
         "monitoringRowsImport",
         "tardinessArchiveCreate",
         "attendanceArchiveCreate",
+        "attendanceArchiveList",
+        "attendanceArchiveValues",
         "tardinessArchiveList",
         "tardinessArchiveValues",
         "absentArchiveCreate",
@@ -4364,10 +4366,21 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
+      ["attendanceArchiveList", "attendanceArchiveValues"].includes(action) &&
+      assignmentCategory !== "attendance"
+    ) {
+      throw new HttpError(
+        403,
+        "Attendance archives are only available in the ATTENDANCE dashboard.",
+      );
+    }
+    if (
       [
         "tardinessArchiveList",
         "tardinessArchiveValues",
         "tardinessArchiveCreate",
+        "attendanceArchiveList",
+        "attendanceArchiveValues",
         "attendanceArchiveCreate",
         "absentArchiveCreate",
       ].includes(action) &&
@@ -5380,6 +5393,123 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({
         values: Array.isArray(archiveValues.values)
           ? archiveValues.values
+          : [],
+      });
+    }
+
+    if (action === "attendanceArchiveList") {
+      const {
+        folderId: archiveFolderId,
+        accessToken: googleDriveAccessToken,
+      } = await getMonitoringArchiveDestination("ATTENDANCE MONITORING ARCHIVE");
+      const archiveQuery = new URLSearchParams({
+        q: `'${archiveFolderId}' in parents and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false`,
+        fields: "files(id,name,webViewLink,createdTime,parents,mimeType,appProperties)",
+        orderBy: "createdTime desc",
+        pageSize: "1000",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+      });
+      const archiveResult = await googleDriveApi(
+        `files?${archiveQuery}`,
+        {},
+        googleDriveAccessToken,
+      ) as {
+        files?: Array<{
+          id?: string;
+          name?: string;
+          webViewLink?: string;
+          createdTime?: string;
+          parents?: string[];
+          mimeType?: string;
+          appProperties?: Record<string, string>;
+        }>;
+      };
+      const archives = (archiveResult.files || [])
+        .filter((file) =>
+          typeof file.id === "string" &&
+          typeof file.name === "string" &&
+          file.name.startsWith("# ATTENDANCE MONITORING ARCHIVED -") &&
+          file.mimeType === "application/vnd.google-apps.spreadsheet" &&
+          file.parents?.includes(archiveFolderId) &&
+          file.appProperties?.sourceSpreadsheetId === spreadsheetId &&
+          file.appProperties?.sourceSheetName === sheetName
+        )
+        .map((file) => ({
+          id: file.id!,
+          archive_name: file.name!,
+          archive_url: file.webViewLink ||
+            `https://docs.google.com/spreadsheets/d/${file.id}/edit`,
+          archived_at: file.createdTime || null,
+        }));
+      return jsonResponse({ archives });
+    }
+
+    if (action === "attendanceArchiveValues") {
+      const archiveId = typeof body.archiveId === "string"
+        ? body.archiveId.trim()
+        : "";
+      if (!archiveId) {
+        throw new HttpError(400, "Choose an Attendance archive.");
+      }
+      const {
+        folderId: archiveFolderId,
+        accessToken: googleDriveAccessToken,
+      } = await getMonitoringArchiveDestination("ATTENDANCE MONITORING ARCHIVE");
+      const archiveFile = await googleDriveApi(
+        `files/${encodeURIComponent(archiveId)}?fields=id,name,mimeType,parents,trashed,appProperties&supportsAllDrives=true`,
+        {},
+        googleDriveAccessToken,
+      ) as {
+        id?: string;
+        name?: string;
+        mimeType?: string;
+        parents?: string[];
+        trashed?: boolean;
+        appProperties?: Record<string, string>;
+      };
+      if (
+        archiveFile.trashed ||
+        archiveFile.mimeType !== "application/vnd.google-apps.spreadsheet" ||
+        !archiveFile.parents?.includes(archiveFolderId) ||
+        !archiveFile.name?.startsWith("# ATTENDANCE MONITORING ARCHIVED -") ||
+        archiveFile.appProperties?.sourceSpreadsheetId !== spreadsheetId ||
+        archiveFile.appProperties?.sourceSheetName !== sheetName
+      ) {
+        throw new HttpError(
+          404,
+          "That file is not an archive for the selected Attendance sheet.",
+        );
+      }
+      const archiveMetadata = await googleApi(
+        spreadsheetMetadataPath(archiveId),
+      ) as SheetMetadata;
+      const archiveSheetName = (archiveMetadata.sheets || [])
+        .map((item) => item.properties?.title)
+        .find((title) => title === archiveFile.name);
+      if (!archiveSheetName) {
+        throw new HttpError(
+          404,
+          "The selected archive no longer contains its Attendance sheet.",
+        );
+      }
+      const archiveValuesPath =
+        `spreadsheets/${encodeURIComponent(archiveId)}/values/${
+          sheetRange(archiveSheetName, "A1:ZZ10000")
+        }`;
+      const rawValueQuery = new URLSearchParams({
+        valueRenderOption: "UNFORMATTED_VALUE",
+      });
+      const [archiveValues, archiveRawValues] = await Promise.all([
+        googleApi(archiveValuesPath),
+        googleApi(`${archiveValuesPath}?${rawValueQuery}`),
+      ]);
+      return jsonResponse({
+        values: Array.isArray(archiveValues.values)
+          ? archiveValues.values
+          : [],
+        rawValues: Array.isArray(archiveRawValues.values)
+          ? archiveRawValues.values
           : [],
       });
     }

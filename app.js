@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v333",
-  "./styles.css?v=pwa-v333",
+  "./app.js?v=pwa-v335",
+  "./styles.css?v=pwa-v335",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1315,6 +1315,8 @@ const els = {
   searchInput: document.querySelector("#searchInput"),
   attendanceSummaryButton: document.querySelector("#attendanceSummaryButton"),
   attendanceBackupButton: document.querySelector("#attendanceBackupButton"),
+  attendanceViewArchivesButton: document.querySelector("#attendanceViewArchivesButton"),
+  attendanceArchiveExitButton: document.querySelector("#attendanceArchiveExitButton"),
   attendanceSummaryDialog: document.querySelector("#attendanceSummaryDialog"),
   attendanceSummaryFromDate: document.querySelector("#attendanceSummaryFromDate"),
   attendanceSummaryToDate: document.querySelector("#attendanceSummaryToDate"),
@@ -1674,6 +1676,8 @@ els.attendanceSummaryButton.addEventListener("click", () => {
   loadAttendanceSummary();
 });
 els.attendanceBackupButton.addEventListener("click", backupTardinessData);
+els.attendanceViewArchivesButton.addEventListener("click", openTardinessArchives);
+els.attendanceArchiveExitButton.addEventListener("click", exitTardinessArchiveView);
 els.closeAttendanceSummaryButton.addEventListener("click", () =>
   els.attendanceSummaryDialog.close()
 );
@@ -1735,14 +1739,7 @@ els.tardinessUploadButton.addEventListener("click", openTardinessUploadDialog);
 els.tardinessBackupButton.addEventListener("click", backupTardinessData);
 els.tardinessViewArchivesButton.addEventListener("click", openTardinessArchives);
 els.tardinessArchiveSelect.addEventListener("change", loadTardinessArchiveValues);
-els.tardinessArchiveExitButton.addEventListener("click", () => {
-  if (!state.tardinessArchiveMode) return;
-  state.tardinessArchiveMode = false;
-  state.tardinessArchiveName = "";
-  els.dashboardTitle.textContent = dashboardTitle(state.activeDashboard);
-  updateCrudControls();
-  refreshSpreadsheet();
-});
+els.tardinessArchiveExitButton.addEventListener("click", exitTardinessArchiveView);
 els.closeTardinessArchiveDialogButton.addEventListener("click", () =>
   els.tardinessArchiveDialog.close()
 );
@@ -1751,6 +1748,21 @@ els.tardinessUploadFile.addEventListener("change", updateTardinessUploadPreview)
 els.closeTardinessDuplicateReviewButton.addEventListener("click", () =>
   els.tardinessUploadDuplicateDialog.close()
 );
+
+function exitTardinessArchiveView() {
+  if (!state.tardinessArchiveMode) return;
+  state.tardinessArchiveMode = false;
+  state.tardinessArchiveName = "";
+  if (isAttendanceDashboard()) {
+    els.attendanceFromDate.value = "";
+    els.attendanceToDate.value = "";
+    syncFormattedDatePicker(els.attendanceFromDate);
+    syncFormattedDatePicker(els.attendanceToDate);
+  }
+  els.dashboardTitle.textContent = dashboardTitle(state.activeDashboard);
+  updateCrudControls();
+  refreshSpreadsheet();
+}
 els.cancelTardinessDuplicateReviewButton.addEventListener("click", () =>
   els.tardinessUploadDuplicateDialog.close()
 );
@@ -2334,8 +2346,16 @@ function updateDashboardView(dashboard) {
     els.attendanceSummaryButton.parentElement.appendChild(
       els.attendanceBackupButton,
     );
+    els.attendanceSummaryButton.parentElement.appendChild(
+      els.attendanceViewArchivesButton,
+    );
+    els.attendanceSummaryButton.parentElement.appendChild(
+      els.attendanceArchiveExitButton,
+    );
   } else {
     els.attendanceBackupButton.remove();
+    els.attendanceViewArchivesButton.remove();
+    els.attendanceArchiveExitButton.remove();
   }
   const monitoringActionButtons = [
     [els.tardinessUploadButton, canShowTardinessActions],
@@ -2444,6 +2464,20 @@ function updateCrudControls() {
     state.savingTardinessBackup || state.isRefreshing ||
     state.savingTardinessRow || state.savingRow ||
     state.attendanceCellSaveCount > 0;
+  const canShowAttendanceArchives = isAttendanceDashboard() &&
+    state.profile?.role === "master_admin" && !state.tardinessArchiveMode;
+  els.attendanceViewArchivesButton.classList.toggle(
+    "hidden",
+    !canShowAttendanceArchives,
+  );
+  els.attendanceViewArchivesButton.disabled =
+    !canShowAttendanceArchives || state.loadingTardinessArchives ||
+    state.savingTardinessBackup;
+  els.attendanceArchiveExitButton.classList.toggle(
+    "hidden",
+    !isAttendanceDashboard() || !state.tardinessArchiveMode,
+  );
+  els.attendanceArchiveExitButton.disabled = state.loadingTardinessArchives;
   const isTardinessArchiveView = state.tardinessArchiveMode;
   els.tardinessUploadButton.classList.toggle(
     "hidden",
@@ -6344,7 +6378,8 @@ function renderTable() {
   const showActions = canEdit || showDetails;
   const isAttendance = isAttendanceDashboard();
   const canEditAttendanceCells =
-    isAttendance && !isMainFileConsolidatedAttendanceSheet();
+    isAttendance && !state.tardinessArchiveMode &&
+    !isMainFileConsolidatedAttendanceSheet();
   const attendanceDateGroups = isAttendanceGroupedDateSheet()
     ? getAttendanceVisibleDateGroups()
     : [];
@@ -9103,7 +9138,7 @@ function showTardinessUploadSuccess(rows, addedCount, refreshed) {
   els.tardinessUploadSuccessDialog.showModal();
 }
 
-function loadTardinessArchiveIntoDashboard(values, archive) {
+function loadTardinessArchiveIntoDashboard(values, archive, rawValues = values) {
   const headerRowNumber = detectHeaderRow(values);
   if (!headerRowNumber) {
     throw new Error("The selected archive does not contain a recognizable header row.");
@@ -9116,15 +9151,34 @@ function loadTardinessArchiveIntoDashboard(values, archive) {
     throw new Error("The selected archive does not contain table columns.");
   }
   state.displayRows = values;
-  state.rawRows = values;
+  state.rawRows = rawValues;
   state.headerRowNumber = headerRowNumber;
   state.headers = headers;
   state.rows = [];
   state.rowNumbers = [];
+  if (isAttendanceDashboard()) {
+    els.attendanceFromDate.value = "";
+    els.attendanceToDate.value = "";
+    updateAttendanceDateDefaults();
+  }
+  const attendanceSubheaderRowNumber =
+    isAttendanceDashboard() && isAttendanceGroupedDateSheet()
+      ? getAttendanceDateSubheaderRowNumber()
+      : -1;
+  const displayedColumnIndexes = isAttendanceDashboard()
+    ? getVisibleColumns().map((column) => column.index)
+    : [];
   values.slice(headerRowNumber).forEach((row, index) => {
-    if (!row?.some((value) => String(value ?? "").trim())) return;
+    const rowNumber = headerRowNumber + index + 1;
+    if (rowNumber === attendanceSubheaderRowNumber) return;
+    const rowHasData = isAttendanceDashboard() && displayedColumnIndexes.length
+      ? displayedColumnIndexes.some((columnIndex) =>
+        String(row[columnIndex] ?? "").trim()
+      )
+      : row?.some((value) => String(value ?? "").trim());
+    if (!rowHasData) return;
     state.rows.push(row);
-    state.rowNumbers.push(headerRowNumber + index + 1);
+    state.rowNumbers.push(rowNumber);
   });
   state.rowIndexByReference = new Map(
     state.rows.map((row, index) => [row, index]),
@@ -9152,10 +9206,15 @@ async function loadTardinessArchiveValues() {
   updateCrudControls();
   updateRefreshButton();
   try {
-    const result = await api("tardinessArchiveValues", {
-      sheetName: state.sheetName,
-      archiveId,
-    });
+    const result = await api(
+      isAttendanceDashboard()
+        ? "attendanceArchiveValues"
+        : "tardinessArchiveValues",
+      {
+        sheetName: state.sheetName,
+        archiveId,
+      },
+    );
     if (
       readToken !== state.tardinessArchiveReadToken ||
       !els.tardinessArchiveDialog.open ||
@@ -9165,7 +9224,11 @@ async function loadTardinessArchiveValues() {
     if (!archive) {
       throw new Error("The selected archived backup is no longer available.");
     }
-    loadTardinessArchiveIntoDashboard(result.values || [], archive);
+    loadTardinessArchiveIntoDashboard(
+      result.values || [],
+      archive,
+      result.rawValues || result.values || [],
+    );
     els.tardinessArchiveDialog.close();
   } catch (error) {
     if (readToken !== state.tardinessArchiveReadToken) return;
@@ -9184,13 +9247,16 @@ async function loadTardinessArchiveValues() {
 
 async function openTardinessArchives() {
   if (
-    !isTardinessSummaryDashboard() ||
+    (!isTardinessSummaryDashboard() && !isAttendanceDashboard()) ||
     state.profile?.role !== "master_admin" ||
     state.loadingTardinessArchives ||
     state.savingTardinessBackup ||
     state.tardinessArchiveMode
   ) return;
-  const monitoringLabel = getMonitoringLabel().toLowerCase();
+  const monitoringTitle = isAttendanceDashboard()
+    ? "Attendance"
+    : getMonitoringLabel();
+  const monitoringLabel = monitoringTitle.toLowerCase();
   const readToken = ++state.tardinessArchiveReadToken;
   state.loadingTardinessArchives = true;
   state.tardinessArchives = [];
@@ -9199,15 +9265,18 @@ async function openTardinessArchives() {
   els.tardinessArchiveStatus.classList.remove("error");
   els.tardinessArchiveStatus.textContent = "Loading available backups...";
   els.tardinessArchiveDialog.querySelector(".eyebrow").textContent =
-    `${getMonitoringLabel()} monitoring`;
+    `${monitoringTitle} monitoring`;
   els.tardinessArchiveTitle.textContent = `Choose an archived ${monitoringLabel} backup`;
   els.tardinessArchiveDialog.showModal();
   updateCrudControls();
   updateRefreshButton();
   try {
-    const result = await api("tardinessArchiveList", {
-      sheetName: state.sheetName,
-    });
+    const result = await api(
+      isAttendanceDashboard()
+        ? "attendanceArchiveList"
+        : "tardinessArchiveList",
+      { sheetName: state.sheetName },
+    );
     if (
       readToken !== state.tardinessArchiveReadToken ||
       !els.tardinessArchiveDialog.open
@@ -9221,14 +9290,17 @@ async function openTardinessArchives() {
       option.textContent = "No backups yet";
       els.tardinessArchiveSelect.appendChild(option);
       els.tardinessArchiveStatus.textContent =
-        `No ${monitoringLabel} backups have been created for this sheet.`;
+        isAttendanceDashboard()
+          ? "No Attendance backups have been saved in the archive folder."
+          : `No ${monitoringLabel} backups have been created for this sheet.`;
       return;
     }
     state.tardinessArchives.forEach((archive) => {
       const option = document.createElement("option");
       option.value = archive.id;
-      option.textContent =
-        `${archive.archive_name} (${archive.record_count} ${
+      option.textContent = isAttendanceDashboard()
+        ? archive.archive_name
+        : `${archive.archive_name} (${archive.record_count} ${
           archive.record_count === 1 ? "entry" : "entries"
         })`;
       els.tardinessArchiveSelect.appendChild(option);
