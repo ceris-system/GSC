@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v336",
-  "./styles.css?v=pwa-v336",
+  "./app.js?v=pwa-v337",
+  "./styles.css?v=pwa-v337",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1022,7 +1022,7 @@ const BUILT_IN_DASHBOARD_TITLES = {
   "dashboard 2": "TARDINESS MONITORING",
   "dashboard 3": "ABSENT MONITORING",
   "leave monitoring": "LEAVE MONITORING",
-  "dashboard 5": "INCIDENT DEVIATION REPORT"
+  "dashboard 5": "Employee Disciplinary and Attendance Incident Reports"
 };
 
 const state = {
@@ -2030,9 +2030,6 @@ function updateDashboardNavigationAccess() {
   const visibleButtons = [];
   els.dashboardNav.querySelectorAll("button[data-dashboard]").forEach((button) => {
     const isAssigned = isMasterAdmin ||
-      ["mfr", "mfr dashboard"].includes(
-        dashboardKey(button.dataset.dashboard),
-      ) ||
       assignedDashboards.has(dashboardKey(button.dataset.dashboard));
     button.classList.toggle("hidden", !isAssigned);
     if (isAssigned) visibleButtons.push(button);
@@ -2253,8 +2250,6 @@ function selectDashboardView(dashboard) {
   if (
     state.profile &&
     state.profile.role !== "master_admin" &&
-    !isMfrNavigation &&
-    !isMfrPlaceholder &&
     !state.sources.some((source) =>
       dashboardKey(source.category) === dashboardKey(dashboard)
     )
@@ -2594,7 +2589,26 @@ async function loadAssignedDashboard() {
     .order("spreadsheet_name");
   if (error) throw error;
   if (!data?.length) {
+    state.sources = [];
     updateDashboardNavigationAccess();
+    if (state.profile?.role !== "master_admin") {
+      state.activeDashboard = "manning";
+      state.activeCategory = "";
+      state.spreadsheetId = "";
+      state.sheetName = "";
+      state.dataLoadId += 1;
+      state.mfrLoadToken += 1;
+      state.mfrWeeklyLoadToken += 1;
+      updateDashboardView("manning");
+      clearTableData();
+      els.dashboardNav.querySelectorAll("button[data-dashboard]").forEach(
+        (button) => {
+          button.classList.remove("active");
+          button.removeAttribute("aria-current");
+        },
+      );
+      els.dashboardTitle.textContent = "No dashboard assigned";
+    }
     els.connectionLabel.textContent = "No dashboard assigned";
     setSelectPlaceholder(els.sourceSelect, "No dashboard assigned");
     setSelectPlaceholder(els.sheetSelect, "No dashboard assigned");

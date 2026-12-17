@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v336" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v337" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -71,9 +71,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
           <span>ABSENT MONITORING</span>
         </button>
-        <button class="nav-item" type="button" data-dashboard="dashboard 5" aria-label="Incident Deviation Report dashboard">
+        <button class="nav-item" type="button" data-dashboard="dashboard 5" aria-label="Employee Disciplinary and Attendance Incident Reports dashboard">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zm3 3v10h10V7z" /></svg>
-          <span>INCIDENT DEVIATION REPORT</span>
+          <span>Employee Disciplinary and Attendance Incident Reports</span>
         </button>
       </nav>
 
@@ -448,10 +448,10 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 16V5.83L7.41 9.41 6 8l6-6 6 6-1.41 1.41L13 5.83V16h-2zm-6 3h14v2H5v-2z" /></svg>
                 <span>UPLOAD EXCEL</span>
               </button>
-              <button id="tardinessBackupButton" class="secondary-button compact" type="button">
+              <button id="tardinessBackupButton" class="secondary-button compact hidden" type="button">
                 BACKUP &amp; CLEAR
               </button>
-              <button id="tardinessViewArchivesButton" class="secondary-button compact" type="button">
+              <button id="tardinessViewArchivesButton" class="secondary-button compact hidden" type="button">
                 VIEW ARCHIVES
               </button>
               <button id="tardinessAddEntryButton" class="secondary-button compact tardiness-add-entry-button" type="button">
@@ -1415,6 +1415,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v336"></script>
+    <script src="app.js?v=pwa-v337"></script>
   </body>
 </html>

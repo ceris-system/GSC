@@ -4475,7 +4475,7 @@ Deno.serve(async (request: Request) => {
     ) {
       throw new HttpError(
         403,
-        "IDR entries can only be added or updated in the INCIDENT DEVIATION REPORT dashboard.",
+        "IDR entries can only be added or updated in the Employee Disciplinary and Attendance Incident Reports dashboard.",
       );
     }
     if (
