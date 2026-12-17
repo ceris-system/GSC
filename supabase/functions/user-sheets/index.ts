@@ -1270,6 +1270,7 @@ async function createTardinessArchive(
   sheetName: string,
   sheet: DashboardSheetProperties,
   userId: string,
+  isAbsentEntry = false,
 ) {
   const sourceRange = sheetRange(sheetName, "A1:ZZ10000");
   const sourceResult = await googleApi(
@@ -1291,7 +1292,7 @@ async function createTardinessArchive(
     });
   const table = findTardinessHeader(
     sourceValues,
-    tardinessEntryColumnAliases,
+    isAbsentEntry ? absentEntryColumnAliases : tardinessEntryColumnAliases,
   );
   const recordCount = sourceValues
     .slice(table.headerRowNumber)
@@ -1300,7 +1301,10 @@ async function createTardinessArchive(
       row.some((value) => String(value ?? "").trim())
     ).length;
   if (!recordCount) {
-    throw new HttpError(400, "There are no tardiness entries to back up.");
+    throw new HttpError(
+      400,
+      `There are no ${isAbsentEntry ? "absent" : "tardiness"} entries to back up.`,
+    );
   }
 
   const sourceFile = await googleDriveApi(
@@ -1374,7 +1378,7 @@ async function createTardinessArchive(
   const dateLabel =
     `${monthNames[monthIndex]} ${dateValues.day}, ${dateValues.year}`;
   const archiveName =
-    `# TARDINESS MONITORING ARCHIVED - ${dateLabel}`;
+    `# ${isAbsentEntry ? "ABSENT" : "TARDINESS"} MONITORING ARCHIVED - ${dateLabel}`;
   let archiveSpreadsheetId = "";
   let archiveRegistered = false;
   try {
@@ -1391,7 +1395,7 @@ async function createTardinessArchive(
           mimeType: "application/vnd.google-apps.spreadsheet",
           parents: [parentFolderId],
           appProperties: {
-            madamArchiveType: "tardiness",
+            madamArchiveType: isAbsentEntry ? "absent" : "tardiness",
             sourceSpreadsheetId: spreadsheetId,
             sourceSheetName: sheetName,
           },
@@ -1527,7 +1531,7 @@ async function createTardinessArchive(
           googleDriveAccessToken,
         );
       } catch (cleanupError) {
-        console.error("Could not remove incomplete tardiness backup:", cleanupError);
+        console.error("Could not remove incomplete monitoring backup:", cleanupError);
       }
     }
     throw error;
@@ -2883,6 +2887,7 @@ Deno.serve(async (request: Request) => {
         "tardinessRowUpdate",
         "tardinessRowAppend",
         "tardinessRowsImport",
+        "monitoringRowsImport",
         "tardinessArchiveCreate",
         "tardinessArchiveList",
         "tardinessArchiveValues",
@@ -2988,6 +2993,7 @@ Deno.serve(async (request: Request) => {
         "tardinessRowUpdate",
         "tardinessRowAppend",
         "tardinessRowsImport",
+        "monitoringRowsImport",
         "absentRowAppend",
       ].includes(action) &&
       !["dashboard2", "dashboard3"].includes(
@@ -3009,16 +3015,29 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
+      action === "monitoringRowsImport" &&
+      !["dashboard2", "dashboard3"].includes(
+        normalizeHeader(assignment.category),
+      )
+    ) {
+      throw new HttpError(
+        403,
+        "Excel imports are only available in the TARDINESS or ABSENT MONITORING dashboards.",
+      );
+    }
+    if (
       [
         "tardinessArchiveCreate",
         "tardinessArchiveList",
         "tardinessArchiveValues",
       ].includes(action) &&
-      normalizeHeader(assignment.category) !== "dashboard2"
+      !["dashboard2", "dashboard3"].includes(
+        normalizeHeader(assignment.category),
+      )
     ) {
       throw new HttpError(
         403,
-        "Tardiness archives are only available in the TARDINESS MONITORING dashboard.",
+        "Monitoring archives are only available in the TARDINESS or ABSENT MONITORING dashboards.",
       );
     }
     if (
@@ -3031,7 +3050,7 @@ Deno.serve(async (request: Request) => {
     ) {
       throw new HttpError(
         403,
-        "Only a master administrator can access tardiness backups.",
+        "Only a master administrator can access monitoring backups.",
       );
     }
     if (
@@ -3040,7 +3059,7 @@ Deno.serve(async (request: Request) => {
     ) {
       throw new HttpError(
         403,
-        "Only a master administrator can back up and clear the tardiness table.",
+        "Only a master administrator can back up and clear a monitoring table.",
       );
     }
     if (
@@ -3056,11 +3075,13 @@ Deno.serve(async (request: Request) => {
     }
     if (
       action === "tardinessEmployeesLookup" &&
-      normalizeHeader(assignment.category) !== "dashboard2"
+      !["dashboard2", "dashboard3"].includes(
+        normalizeHeader(assignment.category),
+      )
     ) {
       throw new HttpError(
         403,
-        "Bulk employee lookup is only available for TARDINESS MONITORING imports.",
+        "Bulk employee lookup is only available for monitoring imports.",
       );
     }
     if (
@@ -3364,7 +3385,7 @@ Deno.serve(async (request: Request) => {
         },
       );
       if (lockError) {
-        console.error("Could not acquire tardiness backup lock:", lockError);
+        console.error("Could not acquire monitoring backup lock:", lockError);
         throw new HttpError(
           503,
           "Could not confirm whether another backup is running. Please try again.",
@@ -3373,7 +3394,7 @@ Deno.serve(async (request: Request) => {
       if (lockAcquired !== true) {
         throw new HttpError(
           409,
-          "Another tardiness backup is already running for this sheet. Wait for it to finish before starting another.",
+          "Another monitoring backup is already running for this sheet. Wait for it to finish before starting another.",
         );
       }
 
@@ -3384,6 +3405,7 @@ Deno.serve(async (request: Request) => {
           sheetName,
           sheet,
           user.id,
+          normalizeHeader(assignment.category) === "dashboard3",
         ));
       } catch (error) {
         backupError = error;
@@ -3407,7 +3429,7 @@ Deno.serve(async (request: Request) => {
         }
         if (releaseError || !lockReleased) {
           console.error(
-            "Could not release tardiness backup lock:",
+            "Could not release monitoring backup lock:",
             releaseError || "The lock token was not found.",
           );
           if (!backupError) {
@@ -3430,11 +3452,16 @@ Deno.serve(async (request: Request) => {
         .eq("source_sheet_name", sheetName)
         .order("archived_at", { ascending: false });
       if (error) {
-        throw new HttpError(500, "Could not load tardiness archives.");
+        throw new HttpError(500, "Could not load monitoring archives.");
       }
       const availableArchives: typeof archives = [];
       const deletedArchiveIds: string[] = [];
-      for (const archive of archives || []) {
+      const archivePrefix = normalizeHeader(assignment.category) === "dashboard3"
+        ? "# ABSENT MONITORING ARCHIVED"
+        : "# TARDINESS MONITORING ARCHIVED";
+      for (const archive of (archives || []).filter((item) =>
+        item.archive_name.startsWith(archivePrefix)
+      )) {
         try {
           const driveFile = await googleDriveApi(
             `files/${encodeURIComponent(archive.archive_spreadsheet_id)}?fields=id,trashed&supportsAllDrives=true`,
@@ -3475,7 +3502,7 @@ Deno.serve(async (request: Request) => {
         ? body.archiveId.trim()
         : "";
       if (!archiveId) {
-        throw new HttpError(400, "Choose a tardiness archive.");
+        throw new HttpError(400, "Choose a monitoring archive.");
       }
       const { data: archive, error } = await adminClient
         .from("tardiness_archives")
@@ -3487,10 +3514,13 @@ Deno.serve(async (request: Request) => {
       if (error) {
         throw new HttpError(500, "Could not verify the selected archive.");
       }
-      if (!archive) {
+      const archivePrefix = normalizeHeader(assignment.category) === "dashboard3"
+        ? "# ABSENT MONITORING ARCHIVED"
+        : "# TARDINESS MONITORING ARCHIVED";
+      if (!archive || !archive.archive_name.startsWith(archivePrefix)) {
         throw new HttpError(
           404,
-          "That archive is not available for the selected tardiness table.",
+          "That archive is not available for the selected monitoring table.",
         );
       }
       const archiveMetadata = await googleApi(
@@ -5651,7 +5681,12 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({ added: true, rowNumber: rowIndex + 1 });
     }
 
-    if (action === "tardinessRowsImport") {
+    if (
+      action === "tardinessRowsImport" ||
+      action === "monitoringRowsImport"
+    ) {
+      const isAbsentEntry = action === "monitoringRowsImport" &&
+        normalizeHeader(assignment.category) === "dashboard3";
       if (
         !Array.isArray(body.entries) ||
         body.entries.length === 0 ||
@@ -5659,7 +5694,7 @@ Deno.serve(async (request: Request) => {
       ) {
         throw new HttpError(
           400,
-          `Import between 1 and ${maxTardinessImportRows} tardiness entries.`,
+          `Import between 1 and ${maxTardinessImportRows} monitoring entries.`,
         );
       }
       const dashboardDropdownOptions = await getDashboardDropdownOptions(
@@ -5673,7 +5708,7 @@ Deno.serve(async (request: Request) => {
         try {
           return parseChanges(
             (entry as { changes?: unknown }).changes,
-            tardinessEntryFields,
+            isAbsentEntry ? absentEntryFields : tardinessEntryFields,
             dashboardDropdownOptions.options,
             dashboardDropdownOptions.hiddenOptions,
           );
@@ -5693,7 +5728,7 @@ Deno.serve(async (request: Request) => {
           sheetName,
           sheet,
           entryChanges,
-          false,
+          isAbsentEntry,
         ),
       );
     }

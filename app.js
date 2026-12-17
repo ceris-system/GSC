@@ -2303,18 +2303,17 @@ function updateCrudControls() {
     : "+ Add row";
   els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
   els.idrSummaryButton.classList.toggle("hidden", !canAddIdr);
-  const canUploadTardiness = isTardinessSummaryDashboard() &&
-    !isAbsentMonitoringDashboard();
+  const canMonitoringActions = isTardinessSummaryDashboard();
   const isTardinessArchiveView = state.tardinessArchiveMode;
   els.tardinessUploadButton.classList.toggle(
     "hidden",
-    !canUploadTardiness || isTardinessArchiveView,
+    !canMonitoringActions || isTardinessArchiveView,
   );
   els.tardinessUploadButton.disabled =
-    !canUploadTardiness || isTardinessArchiveView || !state.headers.length ||
+    !canMonitoringActions || isTardinessArchiveView || !state.headers.length ||
     state.readingTardinessUpload || state.validatingTardinessUpload ||
     state.savingTardinessUpload;
-  const canBackupTardiness = canUploadTardiness &&
+  const canBackupTardiness = canMonitoringActions &&
     state.profile?.role === "master_admin" && !isTardinessArchiveView;
   els.tardinessBackupButton.classList.toggle("hidden", !canBackupTardiness);
   els.tardinessBackupButton.disabled =
@@ -2331,10 +2330,10 @@ function updateCrudControls() {
     state.savingTardinessBackup;
   els.tardinessAddEntryButton.classList.toggle(
     "hidden",
-    !canUploadTardiness || isTardinessArchiveView,
+    !canMonitoringActions || isTardinessArchiveView,
   );
   els.tardinessAddEntryButton.disabled =
-    !canUploadTardiness || isTardinessArchiveView || !state.headers.length ||
+    !canMonitoringActions || isTardinessArchiveView || !state.headers.length ||
     state.savingTardinessEntry;
   els.tardinessArchiveExitButton.classList.toggle(
     "hidden",
@@ -7877,13 +7876,175 @@ function parseTardinessUploadWorkbook(XLSX, workbook) {
   return rows;
 }
 
+function parseAbsentUploadWorkbook(XLSX, workbook) {
+  const aliases = {
+    empcode: ["empcode", "emploc", "employee code", "emp code"],
+    fullname: ["name", "full name", "fullname", "employee name"],
+    week: ["week"],
+    date: ["date"],
+    relievers: ["relievers"],
+    specificreasonofabsent: ["specific reason of absent"],
+    typeofleave: ["type of leave"],
+    withinformtocoordinator: ["with inform to coor", "with inform to coordinator"],
+    withleaveform: ["with leave form", "with leave form yes or no"],
+    remarks: ["remarks"],
+    transfertoidr: ["transfer to idr", "transfer to idr yes or no"],
+  };
+  const requiredFields = [
+    "empcode",
+    "fullname",
+    "week",
+    "date",
+    "typeofleave",
+    "withinformtocoordinator",
+    "withleaveform",
+    "transfertoidr",
+  ];
+  const normalizedAliases = Object.fromEntries(
+    Object.entries(aliases).map(([field, names]) => [
+      field,
+      new Set(names.map(normalizeHeader)),
+    ]),
+  );
+  const sheets = workbook.SheetNames.map((name) => {
+    const worksheet = workbook.Sheets[name];
+    const options = { header: 1, defval: "", blankrows: true };
+    return {
+      name,
+      formattedRows: XLSX.utils.sheet_to_json(worksheet, {
+        ...options,
+        raw: false,
+      }),
+      rawRows: XLSX.utils.sheet_to_json(worksheet, {
+        ...options,
+        raw: true,
+      }),
+    };
+  }).filter((sheet) => sheet.formattedRows.some((row) =>
+    row.some((cell) => String(cell ?? "").trim())
+  ));
+  if (!sheets.length) {
+    throw new Error("The workbook has no non-empty worksheets.");
+  }
+
+  const matches = [];
+  let malformedHeaderFound = false;
+  for (const sheet of sheets) {
+    for (let rowIndex = 0; rowIndex < Math.min(sheet.formattedRows.length, 50); rowIndex += 1) {
+      const row = sheet.formattedRows[rowIndex] || [];
+      const columnIndexes = {};
+      for (const [field, fieldAliases] of Object.entries(normalizedAliases)) {
+        const found = row.flatMap((cell, index) =>
+          fieldAliases.has(normalizeHeader(cell)) ? [index] : []
+        );
+        if (found.length === 1) columnIndexes[field] = found[0];
+        else if (found.length > 1) columnIndexes[field] = -1;
+      }
+      if (columnIndexes.empcode === undefined) continue;
+      if (
+        !Object.values(columnIndexes).some((index) => index === -1) &&
+        requiredFields.every((field) =>
+          Number.isInteger(columnIndexes[field]) && columnIndexes[field] >= 0
+        )
+      ) {
+        matches.push({ sheet, headerRowIndex: rowIndex, columnIndexes });
+      } else {
+        malformedHeaderFound = true;
+      }
+    }
+  }
+  if (matches.length > 1) {
+    throw new Error("The workbook has more than one worksheet with absent headers.");
+  }
+  if (!matches.length) {
+    const requiredHeaders =
+      "EMPCODE, FULL NAME, WEEK, DATE, TYPE OF LEAVE, WITH INFORM TO COOR, WITH LEAVE FORM, and TRANSFER TO IDR";
+    throw new Error(malformedHeaderFound
+      ? `The header row needs unique ${requiredHeaders} columns.`
+      : `Could not find the absent headers. Include ${requiredHeaders}.`);
+  }
+
+  const { sheet, headerRowIndex, columnIndexes } = matches[0];
+  const rows = [];
+  const errors = [];
+  for (
+    let rowIndex = headerRowIndex + 1;
+    rowIndex < sheet.formattedRows.length;
+    rowIndex += 1
+  ) {
+    const row = sheet.formattedRows[rowIndex] || [];
+    if (!row.some((cell) => String(cell ?? "").trim())) continue;
+    const rawRow = sheet.rawRows[rowIndex] || [];
+    const excelRowNumber = rowIndex + 1;
+    const value = (field) =>
+      Number.isInteger(columnIndexes[field]) && columnIndexes[field] >= 0
+        ? String(row[columnIndexes[field]] ?? "").trim()
+        : "";
+    const empcode = value("empcode").toUpperCase();
+    const fullname = value("fullname");
+    const week = value("week");
+    const dateValue = String(row[columnIndexes.date] ?? "").trim().replace(
+      /^(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\s*,\s*/i,
+      "",
+    );
+    const date = parseDashboardDate(dateValue, rawRow[columnIndexes.date]);
+    const typeofleave = value("typeofleave").toUpperCase();
+    const withinformtocoordinator = value("withinformtocoordinator").toUpperCase();
+    const withleaveform = value("withleaveform").toUpperCase();
+    const transfertoidr = value("transfertoidr").toUpperCase();
+    const issues = [];
+    if (!empcode) issues.push("missing employee code");
+    if (!fullname) issues.push("missing name");
+    if (!week) issues.push("missing WEEK");
+    if (!date) issues.push("invalid date");
+    if (!typeofleave) issues.push("missing TYPE OF LEAVE");
+    if (!withinformtocoordinator) issues.push("missing WITH INFORM TO COOR");
+    if (!withleaveform) issues.push("missing WITH LEAVE FORM");
+    if (!transfertoidr) issues.push("missing TRANSFER TO IDR");
+    if (issues.length) {
+      errors.push(`Excel row ${excelRowNumber}: ${issues.join(", ")}.`);
+      continue;
+    }
+    rows.push({
+      excelRowNumber,
+      empcode,
+      excelName: fullname,
+      fullname,
+      date: date.toISOString().slice(0, 10),
+      week,
+      relievers: value("relievers"),
+      specificreasonofabsent: value("specificreasonofabsent"),
+      typeofleave,
+      withinformtocoordinator,
+      withleaveform,
+      transfertoidr,
+      remarks: value("remarks"),
+    });
+  }
+  if (errors.length) {
+    throw new Error(errors.slice(0, 10).join(" ") +
+      (errors.length > 10 ? ` ${errors.length - 10} more row errors.` : ""));
+  }
+  if (!rows.length) {
+    throw new Error("The worksheet contains no absent entries below its header.");
+  }
+  if (rows.length > MAX_TARDINESS_UPLOAD_ROWS) {
+    throw new Error(
+      `Upload no more than ${MAX_TARDINESS_UPLOAD_ROWS} absent entries at a time.`,
+    );
+  }
+  return rows;
+}
+
 async function parseTardinessUploadFile(file) {
   const XLSX = await loadMikaXlsx();
   const workbook = XLSX.read(await file.arrayBuffer(), {
     type: "array",
     sheetRows: 10000,
   });
-  return parseTardinessUploadWorkbook(XLSX, workbook);
+  return isAbsentMonitoringDashboard()
+    ? parseAbsentUploadWorkbook(XLSX, workbook)
+    : parseTardinessUploadWorkbook(XLSX, workbook);
 }
 
 function tardinessUploadDuplicateKey(empCode, fullname, timeIn, rawTimeIn) {
@@ -7969,6 +8130,84 @@ function findTardinessUploadDuplicates(uploadRows, values, rawValues) {
   });
 }
 
+function absentUploadDuplicateKey(row) {
+  const empCode = String(row.empcode ?? "").trim().toUpperCase();
+  const date = String(row.date ?? "").trim();
+  const leaveType = normalizeHeader(row.typeofleave);
+  const reason = normalizeHeader(row.specificreasonofabsent);
+  return empCode && date ? JSON.stringify([empCode, date, leaveType, reason]) : "";
+}
+
+function findAbsentUploadDuplicates(uploadRows, values, rawValues) {
+  if (!Array.isArray(values)) {
+    throw new Error("The system sheet returned invalid data for duplicate validation.");
+  }
+  const systemRawValues = Array.isArray(rawValues) ? rawValues : [];
+  let headerRowIndex = -1;
+  let columns = null;
+  for (let rowIndex = 0; rowIndex < Math.min(values.length, 50); rowIndex += 1) {
+    const headers = values[rowIndex] || [];
+    const findColumn = (aliases) => {
+      const aliasKeys = new Set(aliases.map(normalizeHeader));
+      const indexes = headers.flatMap((header, index) =>
+        aliasKeys.has(normalizeHeader(header)) ? [index] : []
+      );
+      return indexes.length === 1 ? indexes[0] : -1;
+    };
+    const candidate = {
+      empcode: findColumn(["EMPCODE", "EMPLOYEE CODE", "EMP CODE"]),
+      date: findColumn(["DATE"]),
+      typeofleave: findColumn(["TYPE OF LEAVE"]),
+      specificreasonofabsent: findColumn(["SPECIFIC REASON OF ABSENT"]),
+      fullname: findColumn(["FULLNAME", "FULL NAME", "EMPLOYEE NAME", "NAME"]),
+    };
+    if (
+      candidate.empcode >= 0 && candidate.date >= 0 &&
+      candidate.typeofleave >= 0 && candidate.specificreasonofabsent >= 0 &&
+      candidate.fullname >= 0
+    ) {
+      headerRowIndex = rowIndex;
+      columns = candidate;
+      break;
+    }
+  }
+  if (!columns) {
+    throw new Error(
+      "Duplicate validation needs unique EMPCODE, FULL NAME, DATE, TYPE OF LEAVE, and SPECIFIC REASON OF ABSENT columns in the system sheet.",
+    );
+  }
+
+  const systemRowsByKey = new Map();
+  for (let rowIndex = headerRowIndex + 1; rowIndex < values.length; rowIndex += 1) {
+    const row = values[rowIndex] || [];
+    const rawRow = systemRawValues[rowIndex] || [];
+    const date = parseDashboardDate(row[columns.date], rawRow[columns.date]);
+    if (!date) continue;
+    const systemRow = {
+      empcode: String(row[columns.empcode] ?? "").trim(),
+      fullname: String(row[columns.fullname] ?? "").trim(),
+      date: date.toISOString().slice(0, 10),
+      typeofleave: String(row[columns.typeofleave] ?? "").trim(),
+      specificreasonofabsent: String(
+        row[columns.specificreasonofabsent] ?? "",
+      ).trim(),
+    };
+    const key = absentUploadDuplicateKey(systemRow);
+    if (!key) continue;
+    const existing = systemRowsByKey.get(key) || [];
+    existing.push({ rowNumber: rowIndex + 1, ...systemRow });
+    systemRowsByKey.set(key, existing);
+  }
+
+  return uploadRows.flatMap((fileRow, uploadIndex) => {
+    const key = absentUploadDuplicateKey(fileRow);
+    const matches = key ? systemRowsByKey.get(key) || [] : [];
+    return matches.length
+      ? [{ uploadIndex, fileRow, systemRows: matches, selected: false }]
+      : [];
+  });
+}
+
 function getTardinessUploadRowsToImport(uploadRows, duplicates) {
   const duplicateIndexes = new Set(
     duplicates.map((duplicate) => duplicate.uploadIndex),
@@ -7983,27 +8222,76 @@ function createTardinessDuplicateCell(value) {
 }
 
 function showTardinessUploadSuccess(rows, addedCount, refreshed) {
+  const label = getMonitoringLabel().toLowerCase();
+  const isAbsentEntry = isAbsentMonitoringDashboard();
   els.tardinessUploadSuccessStatus.textContent = refreshed
-    ? `${addedCount} tardiness ${
+    ? `${addedCount} ${label} ${
       addedCount === 1 ? "entry was" : "entries were"
     } successfully uploaded.`
-    : `${addedCount} tardiness ${
+    : `${addedCount} ${label} ${
       addedCount === 1 ? "entry was" : "entries were"
     } uploaded, but the table could not refresh. Use Refresh to verify the current table.`;
+  setMonitoringUploadTableHeaders(
+    ".tardiness-upload-success-dialog thead tr",
+    isAbsentEntry
+      ? [
+        "EMPLOYEE CODE",
+        "FULL NAME",
+        "DATE",
+        "WEEK",
+        "SECTION / BUILDING",
+        "POSITION",
+        "RELIEVERS",
+        "SPECIFIC REASON OF ABSENT",
+        "TYPE OF LEAVE",
+        "WITH INFORM TO COOR",
+        "WITH LEAVE FORM",
+        "TRANSFER TO IDR",
+        "REMARKS",
+      ]
+      : [
+        "EMPLOC / EMPCODE",
+        "FULL NAME",
+        "DATE",
+        "WEEK",
+        "SECTION / BUILDING",
+        "POSITION",
+        "TIME IN",
+        "LATE MINUTES",
+        "LABEL",
+      ],
+  );
   els.tardinessUploadSuccessList.replaceChildren();
   rows.forEach((row) => {
     const tableRow = document.createElement("tr");
-    [
-      row.empcode,
-      row.fullname,
-      row.date,
-      row.week,
-      row.sectionbldg,
-      row.position,
-      row.timein,
-      row.lateperminute,
-      row.label,
-    ].forEach((value) => {
+    const values = isAbsentEntry
+      ? [
+        row.empcode,
+        row.fullname,
+        row.date,
+        row.week,
+        row.sectionbldg,
+        row.position,
+        row.relievers,
+        row.specificreasonofabsent,
+        row.typeofleave,
+        row.withinformtocoordinator,
+        row.withleaveform,
+        row.transfertoidr,
+        row.remarks,
+      ]
+      : [
+        row.empcode,
+        row.fullname,
+        row.date,
+        row.week,
+        row.sectionbldg,
+        row.position,
+        row.timein,
+        row.lateperminute,
+        row.label,
+      ];
+    values.forEach((value) => {
       tableRow.appendChild(createTardinessDuplicateCell(value));
     });
     els.tardinessUploadSuccessList.appendChild(tableRow);
@@ -8092,10 +8380,11 @@ async function loadTardinessArchiveValues() {
 
 async function openTardinessArchives() {
   if (
-    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
-    state.loadingTardinessArchives || state.savingTardinessBackup ||
+    !isTardinessSummaryDashboard() || state.loadingTardinessArchives ||
+    state.savingTardinessBackup ||
     state.tardinessArchiveMode
   ) return;
+  const monitoringLabel = getMonitoringLabel().toLowerCase();
   const readToken = ++state.tardinessArchiveReadToken;
   state.loadingTardinessArchives = true;
   state.tardinessArchives = [];
@@ -8103,7 +8392,9 @@ async function openTardinessArchives() {
   els.tardinessArchiveSelect.disabled = true;
   els.tardinessArchiveStatus.classList.remove("error");
   els.tardinessArchiveStatus.textContent = "Loading available backups...";
-  els.tardinessArchiveTitle.textContent = "Choose an archived backup";
+  els.tardinessArchiveDialog.querySelector(".eyebrow").textContent =
+    `${getMonitoringLabel()} monitoring`;
+  els.tardinessArchiveTitle.textContent = `Choose an archived ${monitoringLabel} backup`;
   els.tardinessArchiveDialog.showModal();
   updateCrudControls();
   updateRefreshButton();
@@ -8124,7 +8415,7 @@ async function openTardinessArchives() {
       option.textContent = "No backups yet";
       els.tardinessArchiveSelect.appendChild(option);
       els.tardinessArchiveStatus.textContent =
-        "No tardiness backups have been created for this sheet.";
+        `No ${monitoringLabel} backups have been created for this sheet.`;
       return;
     }
     state.tardinessArchives.forEach((archive) => {
@@ -8142,7 +8433,7 @@ async function openTardinessArchives() {
     if (readToken !== state.tardinessArchiveReadToken) return;
     els.tardinessArchiveStatus.classList.add("error");
     els.tardinessArchiveStatus.textContent =
-      error.message || "Could not load tardiness backups.";
+      error.message || `Could not load ${monitoringLabel} backups.`;
   } finally {
     if (readToken === state.tardinessArchiveReadToken) {
       state.loadingTardinessArchives = false;
@@ -8156,40 +8447,56 @@ async function openTardinessArchives() {
 function updateTardinessDuplicateUploadButton() {
   const duplicates = state.tardinessUploadDuplicates;
   const uploadRows = state.tardinessUploadRows || [];
+  const isAbsentEntry = isAbsentMonitoringDashboard();
+  const label = getMonitoringLabel().toLowerCase();
   const totalRows = uploadRows.length;
   const importableCount = getTardinessUploadRowsToImport(
     uploadRows,
     duplicates,
   ).length;
+  const nonDuplicateLabel = isAbsentEntry ? "non-matching" : "non-duplicate";
   els.uploadSelectedTardinessRowsButton.disabled =
     importableCount === 0 || state.savingTardinessUpload;
   els.uploadSelectedTardinessRowsButton.textContent = importableCount
-    ? `Upload ${importableCount} non-duplicate ${
+    ? `Upload ${importableCount} ${nonDuplicateLabel} ${
       importableCount === 1 ? "entry" : "entries"
     }`
-    : "No non-duplicate entries";
+    : `No ${nonDuplicateLabel} entries`;
   const nonDuplicateCount = totalRows - duplicates.length;
   els.tardinessUploadDuplicateSummary.textContent = duplicates.length
     ? `${duplicates.length} uploaded ${
       duplicates.length === 1 ? "row matches" : "rows match"
-    } system data on EMPLOC/EMPCODE, FULL NAME, and TIME IN. The ${nonDuplicateCount} non-duplicate ${
+    } system data on ${
+      isAbsentEntry
+        ? "EMPCODE, DATE, TYPE OF LEAVE, and SPECIFIC REASON OF ABSENT"
+        : "EMPLOC/EMPCODE, FULL NAME, and TIME IN"
+    }. The ${nonDuplicateCount} ${nonDuplicateLabel} ${
       nonDuplicateCount === 1 ? "entry is" : "entries are"
-    } included automatically. Duplicate file rows are never uploaded. If any are checked, you will be asked to confirm uploading only the non-duplicate entries.`
-    : `No duplicates found. All ${totalRows} uploaded ${
+    } included automatically. Matching rows are never uploaded. If any are checked, you will be asked to confirm uploading only the non-matching entries.`
+    : `No matching entries found. All ${totalRows} uploaded ${
       totalRows === 1 ? "entry is" : "entries are"
-    } ready to upload.`;
+    } ready to upload to ${label} monitoring.`;
 }
 
 function renderTardinessUploadDuplicateReview() {
   const duplicates = state.tardinessUploadDuplicates;
   els.tardinessUploadDuplicateList.replaceChildren();
+  const isAbsentEntry = isAbsentMonitoringDashboard();
+  setMonitoringUploadTableHeaders(
+    ".tardiness-upload-duplicate-dialog thead tr",
+    isAbsentEntry
+      ? ["SOURCE", "EMPLOYEE CODE", "FULL NAME", "DATE", "SPECIFIC REASON"]
+      : ["SOURCE", "EMPLOC / EMPCODE", "FULL NAME", "TIME IN"],
+  );
   const duplicateGroups = new Map();
   duplicates.forEach((duplicate) => {
-    const key = tardinessUploadDuplicateKey(
-      duplicate.fileRow.empcode,
-      duplicate.fileRow.fullname,
-      duplicate.fileRow.timein,
-    ) || `upload-row-${duplicate.uploadIndex}`;
+    const key = isAbsentEntry
+      ? absentUploadDuplicateKey(duplicate.fileRow)
+      : tardinessUploadDuplicateKey(
+        duplicate.fileRow.empcode,
+        duplicate.fileRow.fullname,
+        duplicate.fileRow.timein,
+      );
     const group = duplicateGroups.get(key) || {
       fileDuplicates: [],
       systemRows: duplicate.systemRows,
@@ -8227,8 +8534,15 @@ function renderTardinessUploadDuplicateReview() {
         fileSourceCell,
         createTardinessDuplicateCell(duplicate.fileRow.empcode),
         createTardinessDuplicateCell(duplicate.fileRow.fullname),
-        createTardinessDuplicateCell(duplicate.fileRow.timein),
+        createTardinessDuplicateCell(
+          isAbsentEntry ? duplicate.fileRow.date : duplicate.fileRow.timein,
+        ),
       );
+      if (isAbsentEntry) {
+        fileRow.appendChild(
+          createTardinessDuplicateCell(duplicate.fileRow.specificreasonofabsent),
+        );
+      }
       els.tardinessUploadDuplicateList.appendChild(fileRow);
     });
 
@@ -8244,25 +8558,58 @@ function renderTardinessUploadDuplicateReview() {
         systemSourceCell,
         createTardinessDuplicateCell(systemRow.empcode),
         createTardinessDuplicateCell(systemRow.fullname),
-        createTardinessDuplicateCell(systemRow.timein),
+        createTardinessDuplicateCell(
+          isAbsentEntry ? systemRow.date : systemRow.timein,
+        ),
       );
+      if (isAbsentEntry) {
+        systemRowElement.appendChild(
+          createTardinessDuplicateCell(systemRow.specificreasonofabsent),
+        );
+      }
       els.tardinessUploadDuplicateList.appendChild(systemRowElement);
     });
   });
   updateTardinessDuplicateUploadButton();
 }
 
+function setMonitoringUploadTableHeaders(selector, labels) {
+  const headerRow = document.querySelector(selector);
+  if (!headerRow) return;
+  headerRow.replaceChildren(...labels.map((label) => {
+    const header = document.createElement("th");
+    header.scope = "col";
+    header.textContent = label;
+    return header;
+  }));
+}
+
 function openTardinessUploadDialog() {
   if (
-    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
-    !state.headers.length || state.tardinessArchiveMode
+    !isTardinessSummaryDashboard() || !state.headers.length ||
+    state.tardinessArchiveMode
   ) return;
+  const monitoringLabel = getMonitoringLabel();
+  const isAbsentEntry = isAbsentMonitoringDashboard();
   state.tardinessUploadReadToken += 1;
   state.readingTardinessUpload = false;
   state.validatingTardinessUpload = false;
   state.tardinessUploadRows = null;
   state.tardinessUploadDuplicates = [];
   els.tardinessUploadForm.reset();
+  els.tardinessUploadDialog.querySelector(".eyebrow").textContent =
+    `${monitoringLabel} monitoring`;
+  els.tardinessUploadDialog.querySelector("h2").textContent =
+    `Upload ${monitoringLabel} Excel entries`;
+  els.tardinessUploadDuplicateDialog.querySelector(".eyebrow").textContent =
+    `${monitoringLabel} monitoring`;
+  els.tardinessUploadDuplicateDialog.querySelector("h2").textContent = isAbsentEntry
+    ? "Review matching entries"
+    : "Review duplicate entries";
+  els.tardinessUploadSuccessDialog.querySelector(".eyebrow").textContent =
+    `${monitoringLabel} monitoring`;
+  els.tardinessUploadSuccessDialog.querySelector("h2").textContent =
+    `${monitoringLabel} upload complete`;
   els.submitTardinessUploadButton.textContent = "Validate";
   els.tardinessUploadFileName.textContent = "No file selected.";
   els.tardinessUploadRowCount.textContent = "";
@@ -8392,10 +8739,14 @@ async function updateTardinessUploadPreview() {
       return;
     }
     state.tardinessUploadRows = rows;
+    const monitoringLabel = getMonitoringLabel().toLowerCase();
     els.tardinessUploadRowCount.textContent =
-      `${rows.length} tardiness ${rows.length === 1 ? "entry" : "entries"} ready. Employee details match the current records.`;
-    els.tardinessUploadMessage.textContent =
-      "WEEK values will be imported from Excel as provided. Transfer to IDR will be set to NO for all imported entries.";
+      `${rows.length} ${monitoringLabel} ${
+        rows.length === 1 ? "entry" : "entries"
+      } ready. Employee details match the current records.`;
+    els.tardinessUploadMessage.textContent = isAbsentMonitoringDashboard()
+      ? "WEEK and absence-specific values will be imported from Excel as provided. Occurrence numbers will be recalculated from the current sheet."
+      : "WEEK values will be imported from Excel as provided. Transfer to IDR will be set to NO for all imported entries.";
     els.tardinessUploadMessage.classList.remove("hidden", "error");
     els.tardinessUploadMessage.classList.add("success");
   } catch (error) {
@@ -8458,11 +8809,17 @@ async function validateTardinessUpload(event) {
       sheetName !== state.sheetName ||
       !els.tardinessUploadDialog.open
     ) return;
-    state.tardinessUploadDuplicates = findTardinessUploadDuplicates(
-      rows,
-      systemData.values || [],
-      systemData.rawValues || [],
-    );
+    state.tardinessUploadDuplicates = isAbsentMonitoringDashboard()
+      ? findAbsentUploadDuplicates(
+        rows,
+        systemData.values || [],
+        systemData.rawValues || [],
+      )
+      : findTardinessUploadDuplicates(
+        rows,
+        systemData.values || [],
+        systemData.rawValues || [],
+      );
     renderTardinessUploadDuplicateReview();
     els.tardinessUploadDuplicateDialog.showModal();
   } catch (error) {
@@ -8507,12 +8864,13 @@ async function saveTardinessUpload() {
     return;
   }
   if (selectedDuplicateCount) {
+    const isAbsentEntry = isAbsentMonitoringDashboard();
     const confirmed = await confirmModal(
-      `${selectedDuplicateCount} duplicate ${
+      `${selectedDuplicateCount} matching ${
         selectedDuplicateCount === 1 ? "entry is" : "entries are"
-      } selected, but duplicate entries will not be uploaded. Only the ${
+      } selected, but matching entries will not be uploaded. Only the ${
         rows.length
-      } non-duplicate ${
+      } non-${isAbsentEntry ? "matching" : "duplicate"} ${
         rows.length === 1 ? "entry will" : "entries will"
       } be imported. Continue?`,
     );
@@ -8532,10 +8890,25 @@ async function saveTardinessUpload() {
   updateCrudControls();
   updateRefreshButton();
   try {
-    const result = await api("tardinessRowsImport", {
-      sheetName,
-      entries: rows.map((row) => ({
-        changes: [
+    const isAbsentEntry = isAbsentMonitoringDashboard();
+    const entries = rows.map((row) => ({
+      changes: isAbsentEntry
+        ? [
+          { field: "week", value: row.week },
+          { field: "date", value: row.date },
+          { field: "empcode", value: row.empcode },
+          { field: "fullname", value: row.fullname },
+          { field: "sectionbldg", value: row.sectionbldg },
+          { field: "position", value: row.position },
+          { field: "relievers", value: row.relievers },
+          { field: "specificreasonofabsent", value: row.specificreasonofabsent },
+          { field: "typeofleave", value: row.typeofleave },
+          { field: "withinformtocoordinator", value: row.withinformtocoordinator },
+          { field: "withleaveform", value: row.withleaveform },
+          { field: "transfertoidr", value: row.transfertoidr },
+          { field: "remarks", value: row.remarks },
+        ]
+        : [
           { field: "week", value: row.week },
           { field: "date", value: row.date },
           { field: "empcode", value: row.empcode },
@@ -8547,14 +8920,18 @@ async function saveTardinessUpload() {
           { field: "label", value: row.label },
           { field: "transfertoidr", value: "NO" },
         ],
-      })),
+    }));
+    const result = await api("monitoringRowsImport", {
+      sheetName,
+      entries,
     });
     const refreshed = await loadSheetData(dataLoadId);
     showTardinessUploadSuccess(rows, result.addedRows, refreshed);
     els.tardinessUploadDialog.close();
   } catch (error) {
     els.tardinessUploadMessage.textContent =
-      error.message || "Could not import the tardiness entries.";
+      error.message ||
+      `Could not import the ${getMonitoringLabel().toLowerCase()} entries.`;
     els.tardinessUploadMessage.classList.remove("hidden", "success");
     els.tardinessUploadMessage.classList.add("error");
   } finally {
@@ -8582,15 +8959,16 @@ function setTardinessBackupProgress(percent, message) {
 async function backupTardinessData() {
   if (
     state.profile?.role !== "master_admin" ||
-    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
+    !isTardinessSummaryDashboard() ||
     state.tardinessArchiveMode ||
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
     state.savingTardinessRow || state.savingRow || state.isRefreshing
   ) return;
   const recordCount = state.rows.length;
+  const monitoringLabel = getMonitoringLabel().toLowerCase();
   if (!recordCount) {
-    toast("There are no tardiness entries to back up.");
+    toast(`There are no ${monitoringLabel} entries to back up.`);
     return;
   }
   const spreadsheetId = state.spreadsheetId;
@@ -8599,6 +8977,8 @@ async function backupTardinessData() {
   state.savingTardinessBackup = true;
   updateCrudControls();
   updateRefreshButton();
+  els.tardinessBackupProgressDialog.querySelector(".eyebrow").textContent =
+    `${getMonitoringLabel()} monitoring`;
   setTardinessBackupProgress(5, "Preparing the secure Google Drive backup...");
   els.tardinessBackupProgressDialog.showModal();
   try {
@@ -8626,7 +9006,7 @@ async function backupTardinessData() {
     if (els.tardinessBackupProgressDialog.open) {
       els.tardinessBackupProgressDialog.close();
     }
-    toast(error.message || "Could not back up and clear the tardiness table.");
+    toast(error.message || `Could not back up and clear the ${monitoringLabel} table.`);
   } finally {
     state.savingTardinessBackup = false;
     updateCrudControls();
