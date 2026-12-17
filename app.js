@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v326",
-  "./styles.css?v=pwa-v326",
+  "./app.js?v=pwa-v327",
+  "./styles.css?v=pwa-v327",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -2271,13 +2271,15 @@ function updateDashboardView(dashboard) {
     dashboardKey(dashboard),
   );
   const canShowTardinessActions = dashboardKey(dashboard) === "dashboard 2";
-  [
-    els.tardinessUploadButton,
-    els.tardinessBackupButton,
-    els.tardinessViewArchivesButton,
-    els.tardinessAddEntryButton,
-  ].forEach((button) => {
-    if (canShowTardinessActions) {
+  const canShowAbsentArchiveActions = dashboardKey(dashboard) === "dashboard 3";
+  const monitoringActionButtons = [
+    [els.tardinessUploadButton, canShowTardinessActions],
+    [els.tardinessBackupButton, canShowTardinessActions || canShowAbsentArchiveActions],
+    [els.tardinessViewArchivesButton, canShowTardinessActions || canShowAbsentArchiveActions],
+    [els.tardinessAddEntryButton, canShowTardinessActions],
+  ];
+  monitoringActionButtons.forEach(([button, canShow]) => {
+    if (Boolean(canShow)) {
       els.tardinessSummaryAction.appendChild(button);
     } else {
       button.remove();
@@ -2363,6 +2365,8 @@ function updateCrudControls() {
   els.idrSummaryButton.classList.toggle("hidden", !canAddIdr);
   const canTardinessActions =
     dashboardKey(state.activeDashboard) === "dashboard 2";
+  const canMonitoringArchiveActions = canTardinessActions ||
+    isAbsentMonitoringDashboard();
   const isTardinessArchiveView = state.tardinessArchiveMode;
   els.tardinessUploadButton.classList.toggle(
     "hidden",
@@ -2372,11 +2376,17 @@ function updateCrudControls() {
     !canTardinessActions || isTardinessArchiveView || !state.headers.length ||
     state.readingTardinessUpload || state.validatingTardinessUpload ||
     state.savingTardinessUpload;
-  const canBackupTardiness = canTardinessActions &&
+  const canBackupTardiness = canMonitoringArchiveActions &&
     state.profile?.role === "master_admin" && !isTardinessArchiveView;
+  els.tardinessBackupButton.textContent = isAbsentMonitoringDashboard()
+    ? "BACKUP ABSENCES"
+    : "BACKUP & CLEAR";
   els.tardinessBackupButton.classList.toggle("hidden", !canBackupTardiness);
   els.tardinessBackupButton.disabled =
-    !canBackupTardiness || !state.rows.length ||
+    !canBackupTardiness ||
+    (isAbsentMonitoringDashboard()
+      ? !getAbsentAttendanceArchiveRows().length
+      : !state.rows.length) ||
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
     state.savingTardinessRow || state.isRefreshing;
@@ -2584,6 +2594,21 @@ function updateAbsentAttendanceNotice() {
   }
   els.absentAttendanceNotice.textContent = message;
   els.absentAttendanceNotice.classList.toggle("hidden", !message);
+}
+
+function getAbsentAttendanceArchiveRows() {
+  const dateIndex = state.headers.findIndex((header) =>
+    normalizeHeader(header) === "date"
+  );
+  if (dateIndex < 0) return [];
+  const fromDate = els.absentAttendanceFromDate.value;
+  const toDate = els.absentAttendanceToDate.value;
+  if (fromDate && toDate && fromDate > toDate) return [];
+  return state.rows.filter((row) => {
+    const date = String(row[dateIndex] ?? "").trim();
+    return date && (!fromDate || date >= fromDate) &&
+      (!toDate || date <= toDate);
+  });
 }
 
 async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
@@ -8819,7 +8844,8 @@ async function loadTardinessArchiveValues() {
 
 async function openTardinessArchives() {
   if (
-    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
+    !isTardinessSummaryDashboard() ||
+    state.profile?.role !== "master_admin" ||
     state.loadingTardinessArchives ||
     state.savingTardinessBackup ||
     state.tardinessArchiveMode
@@ -9398,15 +9424,19 @@ function setTardinessBackupProgress(percent, message) {
 }
 
 async function backupTardinessData() {
+  const isAbsentSnapshot = isAbsentMonitoringDashboard();
   if (
     state.profile?.role !== "master_admin" ||
-    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
+    !isTardinessSummaryDashboard() ||
     state.tardinessArchiveMode ||
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
     state.savingTardinessRow || state.savingRow || state.isRefreshing
   ) return;
-  const recordCount = state.rows.length;
+  const archiveRows = isAbsentSnapshot
+    ? getAbsentAttendanceArchiveRows()
+    : state.rows;
+  const recordCount = archiveRows.length;
   const monitoringLabel = getMonitoringLabel().toLowerCase();
   if (!recordCount) {
     toast(`There are no ${monitoringLabel} entries to back up.`);
@@ -9429,25 +9459,44 @@ async function backupTardinessData() {
       state.sheetName !== sheetName ||
       state.dataLoadId !== dataLoadId
     ) return;
-    setTardinessBackupProgress(55, "Copying and verifying the backup...");
-    const result = await api("tardinessArchiveCreate", {
-      sheetName,
-    });
-    setTardinessBackupProgress(85, "Refreshing and clearing the current table...");
-    const refreshed = await loadSheetData(dataLoadId);
+    setTardinessBackupProgress(
+      55,
+      isAbsentSnapshot
+        ? "Saving the Attendance-derived snapshot..."
+        : "Copying and verifying the backup...",
+    );
+    const result = isAbsentSnapshot
+      ? await api("absentArchiveCreate", {
+        sheetName,
+        rows: archiveRows,
+      })
+      : await api("tardinessArchiveCreate", { sheetName });
+    let refreshed = true;
+    if (!isAbsentSnapshot) {
+      setTardinessBackupProgress(85, "Refreshing and clearing the current table...");
+      refreshed = await loadSheetData(dataLoadId);
+    } else {
+      setTardinessBackupProgress(85, "Verifying the archive snapshot...");
+    }
     setTardinessBackupProgress(100, "Backup complete.");
     await new Promise((resolve) => setTimeout(resolve, 600));
     if (els.tardinessBackupProgressDialog.open) {
       els.tardinessBackupProgressDialog.close();
     }
-    toast(refreshed
+    toast(isAbsentSnapshot
+      ? `${result.archivedRows} absent records were backed up as "${result.archiveName}". Attendance was not changed.`
+      : refreshed
       ? `${result.archivedRows} entries were backed up as "${result.archiveName}" in Google Drive, and the current table was cleared.`
       : `Backup "${result.archiveName}" was saved and the current table was cleared, but the table could not refresh. Use Refresh to reload it.`);
   } catch (error) {
     if (els.tardinessBackupProgressDialog.open) {
       els.tardinessBackupProgressDialog.close();
     }
-    toast(error.message || `Could not back up and clear the ${monitoringLabel} table.`);
+    toast(error.message || (
+      isAbsentSnapshot
+        ? "Could not back up the absent records."
+        : `Could not back up and clear the ${monitoringLabel} table.`
+    ));
   } finally {
     state.savingTardinessBackup = false;
     updateCrudControls();

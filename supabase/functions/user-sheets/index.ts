@@ -57,6 +57,7 @@ type EmployeeTable = {
 
 const dashboardDateNumberFormat = "mmmm d, yyyy";
 const maxTardinessImportRows = 500;
+const maxAbsentArchiveRows = 10_000;
 const attendanceMaxColumnIndex = 701;
 const googleSheetsMaxColumnIndex = 18277;
 const attendanceCrossTrainingFields = [
@@ -1263,6 +1264,231 @@ async function getTardinessDriveAccessToken(): Promise<string> {
     expiresAt: Date.now() + (Number(tokenResult.expires_in) || 3600) * 1000,
   };
   return cachedTardinessDriveToken.accessToken;
+}
+
+async function createAbsentAttendanceArchive(
+  spreadsheetId: string,
+  sheetName: string,
+  userId: string,
+  rawRows: unknown,
+) {
+  const headers = [
+    "DATE",
+    "EMPCODE",
+    "FULL NAME",
+    "SECTION-BLDG",
+    "POSITION",
+    "SHIFT",
+    "A.STAT",
+    "SOURCE SHEET",
+  ];
+  if (!Array.isArray(rawRows) || !rawRows.length) {
+    throw new HttpError(400, "There are no absent records in the selected date range to back up.");
+  }
+  if (rawRows.length > maxAbsentArchiveRows) {
+    throw new HttpError(
+      413,
+      `An absent archive cannot contain more than ${maxAbsentArchiveRows} records.`,
+    );
+  }
+  const rows = rawRows.map((row, rowIndex) => {
+    if (!Array.isArray(row) || row.length !== headers.length) {
+      throw new HttpError(400, `Absent record ${rowIndex + 1} has an invalid number of columns.`);
+    }
+    const values = row.map((value) => {
+      if (
+        value !== null && value !== undefined &&
+        typeof value !== "string" && typeof value !== "number"
+      ) {
+        throw new HttpError(400, `Absent record ${rowIndex + 1} contains an invalid cell value.`);
+      }
+      return String(value ?? "");
+    });
+    if (normalizeHeader(values[6]) !== "ab") {
+      throw new HttpError(400, `Absent record ${rowIndex + 1} is not marked A.STAT = AB.`);
+    }
+    return values;
+  });
+
+  const sourceFile = await googleDriveApi(
+    `files/${encodeURIComponent(spreadsheetId)}?fields=mimeType,parents&supportsAllDrives=true`,
+  ) as { mimeType?: string; parents?: string[] };
+  if (sourceFile.mimeType !== "application/vnd.google-apps.spreadsheet") {
+    throw new HttpError(400, "The assigned file is not a Google spreadsheet.");
+  }
+  const parentFolderId = sourceFile.parents?.[0] ||
+    Deno.env.get("TARDINESS_ARCHIVE_FOLDER_ID")?.trim();
+  if (!parentFolderId) {
+    throw new HttpError(
+      500,
+      "Could not determine the current spreadsheet's Drive folder. Configure TARDINESS_ARCHIVE_FOLDER_ID and try again.",
+    );
+  }
+  const googleDriveAccessToken = await getTardinessDriveAccessToken();
+  const authorizedFolder = await googleDriveApi(
+    `files/${encodeURIComponent(parentFolderId)}?fields=id,mimeType&supportsAllDrives=true`,
+    {},
+    googleDriveAccessToken,
+  ) as { id?: string; mimeType?: string };
+  if (
+    authorizedFolder.id !== parentFolderId ||
+    authorizedFolder.mimeType !== "application/vnd.google-apps.folder"
+  ) {
+    throw new HttpError(
+      400,
+      "The selected Google Drive folder is unavailable to the authorized account.",
+    );
+  }
+
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const dateValues = Object.fromEntries(
+    dateParts
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  const monthNames = [
+    "JANUARY",
+    "FEBRUARY",
+    "MARCH",
+    "APRIL",
+    "MAY",
+    "JUNE",
+    "JULY",
+    "AUGUST",
+    "SEPTEMBER",
+    "OCTOBER",
+    "NOVEMBER",
+    "DECEMBER",
+  ];
+  const archiveName =
+    `# ABSENT MONITORING ARCHIVED - ${monthNames[Number(dateValues.month) - 1]} ${dateValues.day}, ${dateValues.year}`;
+  const values = [headers, ...rows];
+  let archiveSpreadsheetId = "";
+  let archiveRegistered = false;
+  try {
+    const createQuery = new URLSearchParams({
+      supportsAllDrives: "true",
+      fields: "id,name,parents,webViewLink",
+    });
+    const created = await googleDriveApi(
+      `files?${createQuery}`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name: archiveName,
+          mimeType: "application/vnd.google-apps.spreadsheet",
+          parents: [parentFolderId],
+          appProperties: {
+            madamArchiveType: "absent",
+            sourceSpreadsheetId: spreadsheetId,
+            sourceSheetName: sheetName,
+          },
+        }),
+      },
+      googleDriveAccessToken,
+    ) as { id?: string; webViewLink?: string };
+    if (!created.id) {
+      throw new HttpError(502, "Google Sheets did not return the archive file ID.");
+    }
+    archiveSpreadsheetId = created.id;
+
+    const archiveMetadata = await googleApi(
+      spreadsheetMetadataPath(archiveSpreadsheetId),
+    ) as SheetMetadata;
+    const archiveSheet = archiveMetadata.sheets?.[0]?.properties;
+    if (typeof archiveSheet?.sheetId !== "number" || !archiveSheet.title) {
+      throw new HttpError(502, "Could not find the absent archive's initial tab.");
+    }
+    const sheetRequests: Record<string, unknown>[] = [{
+      updateSheetProperties: {
+        properties: {
+          sheetId: archiveSheet.sheetId,
+          title: archiveName,
+          gridProperties: {
+            rowCount: Math.max(
+              archiveSheet.gridProperties?.rowCount || 0,
+              values.length,
+            ),
+            columnCount: Math.max(
+              archiveSheet.gridProperties?.columnCount || 0,
+              headers.length,
+            ),
+          },
+        },
+        fields: "title,gridProperties.rowCount,gridProperties.columnCount",
+      },
+    }];
+    await googleApi(
+      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}:batchUpdate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ requests: sheetRequests }),
+      },
+    );
+    const archiveRange = sheetRange(
+      archiveName,
+      `A1:H${values.length}`,
+    );
+    const valueQuery = new URLSearchParams({ valueInputOption: "RAW" });
+    await googleApi(
+      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${archiveRange}?${valueQuery}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ values }),
+      },
+    );
+    const archiveResult = await googleApi(
+      `spreadsheets/${encodeURIComponent(archiveSpreadsheetId)}/values/${archiveRange}`,
+    );
+    const archivedValues = Array.isArray(archiveResult.values)
+      ? archiveResult.values as unknown[][]
+      : [];
+    if (JSON.stringify(values) !== JSON.stringify(archivedValues)) {
+      throw new HttpError(502, "The absent archive could not be verified.");
+    }
+
+    const { error: insertError } = await adminClient
+      .from("tardiness_archives")
+      .insert({
+        source_spreadsheet_id: spreadsheetId,
+        source_sheet_name: sheetName,
+        archive_spreadsheet_id: archiveSpreadsheetId,
+        archive_sheet_name: archiveName,
+        archive_name: archiveName,
+        archive_url: created.webViewLink ||
+          `https://docs.google.com/spreadsheets/d/${archiveSpreadsheetId}/edit`,
+        record_count: rows.length,
+        created_by: userId,
+      });
+    if (insertError) {
+      throw new HttpError(500, "Could not register the absent archive.");
+    }
+    archiveRegistered = true;
+    return {
+      archiveName,
+      archiveUrl: created.webViewLink ||
+        `https://docs.google.com/spreadsheets/d/${archiveSpreadsheetId}/edit`,
+      archivedRows: rows.length,
+    };
+  } catch (error) {
+    if (archiveSpreadsheetId && !archiveRegistered) {
+      try {
+        await googleDriveApi(
+          `files/${encodeURIComponent(archiveSpreadsheetId)}?supportsAllDrives=true`,
+          { method: "DELETE" },
+          googleDriveAccessToken,
+        );
+      } catch (cleanupError) {
+        console.error("Could not remove incomplete absent archive:", cleanupError);
+      }
+    }
+    throw error;
+  }
 }
 
 async function createTardinessArchive(
@@ -2891,6 +3117,7 @@ Deno.serve(async (request: Request) => {
         "tardinessArchiveCreate",
         "tardinessArchiveList",
         "tardinessArchiveValues",
+        "absentArchiveCreate",
         "absentRowAppend",
         "idrRowAppend",
         "idrRowUpdate",
@@ -3017,30 +3244,46 @@ Deno.serve(async (request: Request) => {
         "Excel tardiness imports are only available in the TARDINESS MONITORING dashboard.",
       );
     }
+    const assignmentCategory = normalizeHeader(assignment.category);
     if (
-      [
-        "tardinessArchiveCreate",
-        "tardinessArchiveList",
-        "tardinessArchiveValues",
-      ].includes(action) &&
-      normalizeHeader(assignment.category) !== "dashboard2"
+      ["tardinessArchiveList", "tardinessArchiveValues"].includes(action) &&
+      !["dashboard2", "dashboard3"].includes(assignmentCategory)
     ) {
       throw new HttpError(
         403,
-        "Tardiness archives are only available in the TARDINESS MONITORING dashboard.",
+        "Monitoring archives are only available in TARDINESS or ABSENT MONITORING.",
       );
     }
     if (
       [
-        "tardinessArchiveCreate",
         "tardinessArchiveList",
         "tardinessArchiveValues",
+        "tardinessArchiveCreate",
+        "absentArchiveCreate",
       ].includes(action) &&
       profile.role !== "master_admin"
     ) {
       throw new HttpError(
         403,
-        "Only a master administrator can access tardiness backups.",
+        "Only a master administrator can access monitoring archives.",
+      );
+    }
+    if (
+      action === "tardinessArchiveCreate" &&
+      assignmentCategory !== "dashboard2"
+    ) {
+      throw new HttpError(
+        403,
+        "Tardiness backups are only available in the TARDINESS MONITORING dashboard.",
+      );
+    }
+    if (
+      action === "absentArchiveCreate" &&
+      assignmentCategory !== "dashboard3"
+    ) {
+      throw new HttpError(
+        403,
+        "Absent backups are only available in the ABSENT MONITORING dashboard.",
       );
     }
     if (
@@ -3360,6 +3603,74 @@ Deno.serve(async (request: Request) => {
 
     const metadata = await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
+
+    if (action === "absentArchiveCreate") {
+      const lockToken = crypto.randomUUID();
+      const { data: lockAcquired, error: lockError } = await adminClient.rpc(
+        "try_acquire_tardiness_backup_lock",
+        {
+          p_source_spreadsheet_id: spreadsheetId,
+          p_source_sheet_name: sheetName,
+          p_lock_token: lockToken,
+          p_lease_seconds: 900,
+        },
+      );
+      if (lockError) {
+        console.error("Could not acquire absent archive lock:", lockError);
+        throw new HttpError(
+          503,
+          "Could not confirm whether another archive is running. Please try again.",
+        );
+      }
+      if (lockAcquired !== true) {
+        throw new HttpError(
+          409,
+          "Another archive is already running for this dashboard. Wait for it to finish before starting another.",
+        );
+      }
+
+      let archiveError: unknown;
+      try {
+        return jsonResponse(await createAbsentAttendanceArchive(
+          spreadsheetId,
+          sheetName,
+          user.id,
+          body.rows,
+        ));
+      } catch (error) {
+        archiveError = error;
+        throw error;
+      } finally {
+        let lockReleased = false;
+        let releaseError: unknown;
+        try {
+          const result = await adminClient.rpc(
+            "release_tardiness_backup_lock",
+            {
+              p_source_spreadsheet_id: spreadsheetId,
+              p_source_sheet_name: sheetName,
+              p_lock_token: lockToken,
+            },
+          );
+          lockReleased = result.data === true;
+          releaseError = result.error;
+        } catch (error) {
+          releaseError = error;
+        }
+        if (releaseError || !lockReleased) {
+          console.error(
+            "Could not release absent archive lock:",
+            releaseError || "The lock token was not found.",
+          );
+          if (!archiveError) {
+            throw new HttpError(
+              500,
+              "The absent archive was created, but its lock could not be released. It will expire automatically; verify the archive before retrying.",
+            );
+          }
+        }
+      }
+    }
 
     if (action === "tardinessArchiveCreate") {
       const lockToken = crypto.randomUUID();
