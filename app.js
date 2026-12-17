@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v337",
+  "./app.js?v=pwa-v338",
   "./styles.css?v=pwa-v338",
   "./login-background.svg",
   "./login.html",
@@ -1313,6 +1313,8 @@ const els = {
   tableProgressPercent: document.querySelector("#tableProgressPercent"),
   tableProgressBar: document.querySelector("#tableProgressBar"),
   searchInput: document.querySelector("#searchInput"),
+  idrYearFilterWrap: document.querySelector("#idrYearFilterWrap"),
+  idrYearFilter: document.querySelector("#idrYearFilter"),
   attendanceSummaryButton: document.querySelector("#attendanceSummaryButton"),
   attendanceBackupButton: document.querySelector("#attendanceBackupButton"),
   attendanceViewArchivesButton: document.querySelector("#attendanceViewArchivesButton"),
@@ -1880,6 +1882,7 @@ els.searchInput.addEventListener("input", () => {
     renderTable();
   }, 120);
 });
+els.idrYearFilter.addEventListener("change", renderTable);
 els.silMonthSelect.addEventListener("change", renderTable);
 els.silYearSelect.addEventListener("change", renderTable);
 els.reportsSilMonthSelect.addEventListener("change", renderTable);
@@ -3382,6 +3385,7 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
     if (dataLoadId !== state.dataLoadId) return false;
     updateSectionFilterOptions();
     updateSilYearOptions();
+    updateIdrYearOptions();
     updateAttendanceDateDefaults();
     const dataWarnings = [];
     if (isEmployeeSummarySheet() || isSilMasterlistSheet() || isAttendanceDashboard()) {
@@ -5957,6 +5961,26 @@ function updateSilYearOptions() {
   yearSelect.value = years.has(Number(previousYear)) ? previousYear : "";
 }
 
+function updateIdrYearOptions() {
+  if (!isIdrSheet()) return;
+  const previousYear = els.idrYearFilter.value;
+  const dateIndex = getIdrFieldColumnIndex("offensedate");
+  const years = new Set();
+  if (dateIndex >= 0) {
+    state.rows.forEach((row, index) => {
+      const rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
+      const date = parseDashboardDate(row[dateIndex], rawRow[dateIndex]);
+      if (date) years.add(date.getUTCFullYear());
+    });
+  }
+  els.idrYearFilter.replaceChildren(new Option("All years", ""));
+  [...years].sort((a, b) => b - a).forEach((year) => {
+    els.idrYearFilter.add(new Option(String(year), String(year)));
+  });
+  els.idrYearFilter.value = years.has(Number(previousYear)) ? previousYear : "";
+  els.idrYearFilter.disabled = !years.size;
+}
+
 function renderReportsSilChart(rows) {
   const rateColumn = getSilColumns().find((column) => column.label === "RATE");
   const dateColumn = getSilColumns().find((column) => column.label === "DATE HIRED");
@@ -6133,6 +6157,12 @@ function filteredRows() {
   const isSummaryReport = isReportsMainFileReportSheet();
   const isAttendance = isAttendanceDashboard();
   const isAbsentAttendanceView = isAbsentMonitoringDashboard();
+  const selectedIdrYear = isIdrSheet()
+    ? Number(els.idrYearFilter.value) || 0
+    : 0;
+  const idrOffenseDateIndex = selectedIdrYear
+    ? getIdrFieldColumnIndex("offensedate")
+    : -1;
   const isMonitoringDashboard = isTardinessSummaryDashboard() &&
     !isAbsentAttendanceView;
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
@@ -6197,6 +6227,17 @@ function filteredRows() {
         .toLowerCase() !== selectedSection
     ) {
       return false;
+    }
+    if (selectedIdrYear) {
+      if (idrOffenseDateIndex < 0) return false;
+      rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
+      const offenseDate = parseDashboardDate(
+        row[idrOffenseDateIndex],
+        rawRow[idrOffenseDateIndex],
+      );
+      if (!offenseDate || offenseDate.getUTCFullYear() !== selectedIdrYear) {
+        return false;
+      }
     }
     if (isAbsentAttendanceView) {
       const dateIndex = getTardinessColumnIndex(["DATE"]);
@@ -6308,6 +6349,7 @@ function renderTable() {
   const isSummaryReport = isReportsMainFileReportSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const isIdr = isIdrSheet();
+  els.idrYearFilterWrap.classList.toggle("hidden", !isIdr);
   els.idrDashboardSummaries.classList.toggle("hidden", !isIdr);
   if (isIdr) renderIdrDashboardSummaries();
   els.tableSearchWrap.classList.toggle("hidden", isSummaryReport || isMom);

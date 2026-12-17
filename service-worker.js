@@ -4,7 +4,7 @@ const APP_SHELL = [
   "./index.html",
   "./manifest.webmanifest",
   "./styles.css?v=pwa-v338",
-  "./app.js?v=pwa-v337",
+  "./app.js?v=pwa-v338",
   "./pwa.js",
   "./supabase-config.js",
   "./supabase-client.js",

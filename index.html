@@ -422,6 +422,12 @@
                 <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-12.8A7.5 7.5 0 0 1 10.5 18zm0-13a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zm5.5 10.6 5.7 5.7-1.4 1.4-5.7-5.7 1.4-1.4z" /></svg>
                 <input id="searchInput" type="search" placeholder="Search apps..." disabled />
               </div>
+              <label id="idrYearFilterWrap" class="idr-year-filter hidden">
+                Offense/Incident Date
+                <select id="idrYearFilter" aria-label="Filter by Offense/Incident Date year" disabled>
+                  <option value="">All years</option>
+                </select>
+              </label>
               <div id="attendanceToolbarHeadcount" class="dashboard-headcount-inline hidden" aria-live="polite">
                 <span>TOTAL HC</span>
                 <strong id="attendanceToolbarHeadcountValue">0</strong>
@@ -1415,6 +1421,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v337"></script>
+    <script src="app.js?v=pwa-v338"></script>
   </body>
 </html>
