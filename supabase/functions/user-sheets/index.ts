@@ -111,6 +111,20 @@ const attendanceRowEditSpreadsheetNames = new Set([
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
 const mikaUploadSpreadsheetId = "1Q8F0RZgX2so2Gu20MaX3BtMdavg81BviwdknKy6iU7I";
 const absentMonitoringSheetName = "ABSENT MONITORING";
+const queuedEditActions = new Set([
+  "update",
+  "plantillaRowUpdate",
+  "attendanceRelieverRowUpdate",
+  "attendanceCellUpdate",
+  "tardinessRowUpdate",
+  "absentDetailsUpdate",
+  "idrRowUpdate",
+  "momCellUpdate",
+  "leaveRowUpdate",
+  "masterlistRegularize",
+  "masterlistRowUpdate",
+  "masterlistInactiveRowUpdate",
+]);
 const absentMonitoringFields = [
   "month",
   "week",
@@ -4135,6 +4149,73 @@ async function getDropdownOptions(
   }
 }
 
+async function getDashboardRequestUser(request: Request) {
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const authorization = request.headers.get("Authorization");
+  const workerSecret = request.headers.get("x-madam-queue-worker");
+  const workerUserId = request.headers.get("x-madam-queue-user-id");
+  if (
+    serviceRoleKey &&
+    authorization === `Bearer ${serviceRoleKey}` &&
+    workerSecret === serviceRoleKey &&
+    workerUserId
+  ) {
+    const { data: userData, error: userError } = await adminClient.auth.admin
+      .getUserById(workerUserId);
+    if (userError || !userData.user) {
+      throw new HttpError(401, "The queued edit owner is unavailable.");
+    }
+    const { data: profile, error: profileError } = await adminClient
+      .from("profiles")
+      .select("id, username, role, must_change_password")
+      .eq("id", userData.user.id)
+      .single();
+    if (profileError || !profile) {
+      throw new HttpError(403, "The queued edit owner profile is unavailable.");
+    }
+    return { user: userData.user, profile };
+  }
+  return await requireUser(request);
+}
+
+function scheduleDashboardEditWorker(): void {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) {
+    console.error("Could not wake the dashboard edit worker: Supabase secrets are missing.");
+    return;
+  }
+
+  const task = fetch(`${supabaseUrl}/functions/v1/dashboard-edit-worker`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${serviceRoleKey}`,
+      "Content-Type": "application/json",
+      "x-madam-queue-worker": serviceRoleKey,
+    },
+    body: "{}",
+  }).then(async (response) => {
+    if (!response.ok) {
+      console.error(
+        "Could not wake the dashboard edit worker:",
+        response.status,
+        await response.text(),
+      );
+    }
+  }).catch((error) => {
+    console.error("Could not reach the dashboard edit worker:", error);
+  });
+
+  const runtime = globalThis as typeof globalThis & {
+    EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void };
+  };
+  if (runtime.EdgeRuntime?.waitUntil) {
+    runtime.EdgeRuntime.waitUntil(task);
+  } else {
+    void task;
+  }
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -4144,7 +4225,7 @@ Deno.serve(async (request: Request) => {
   }
 
   try {
-    const { user, profile } = await requireUser(request);
+    const { user, profile } = await getDashboardRequestUser(request);
     if (profile.must_change_password) {
       throw new HttpError(
         403,
@@ -4154,6 +4235,133 @@ Deno.serve(async (request: Request) => {
 
     const body = await readJson(request);
     const action = typeof body.action === "string" ? body.action : "";
+    if (action === "dashboardEditEnqueue") {
+      const editAction = typeof body.editAction === "string"
+        ? body.editAction
+        : "";
+      const category = typeof body.category === "string"
+        ? body.category.trim()
+        : "";
+      const spreadsheetId = typeof body.spreadsheetId === "string"
+        ? body.spreadsheetId.trim()
+        : "";
+      const editPayload = body.editPayload;
+      if (!queuedEditActions.has(editAction)) {
+        throw new HttpError(400, "This edit cannot be placed in the retry queue.");
+      }
+      if (
+        !category ||
+        !spreadsheetId ||
+        !editPayload ||
+        typeof editPayload !== "object" ||
+        Array.isArray(editPayload) ||
+        JSON.stringify(editPayload).length > 100_000
+      ) {
+        throw new HttpError(400, "The queued dashboard edit is invalid or too large.");
+      }
+      const { data: assignment, error: assignmentError } = await adminClient
+        .from("user_dashboards")
+        .select("spreadsheet_id")
+        .eq("user_id", user.id)
+        .eq("category", category)
+        .eq("spreadsheet_id", spreadsheetId)
+        .maybeSingle();
+      if (assignmentError) {
+        throw new HttpError(500, "Could not verify the dashboard assignment.");
+      }
+      if (!assignment) {
+        throw new HttpError(403, "This spreadsheet is not assigned to your account.");
+      }
+
+      const { data: queueItem, error: queueError } = await adminClient
+        .from("dashboard_edit_queue")
+        .insert({
+          user_id: user.id,
+          action: editAction,
+          category,
+          spreadsheet_id: spreadsheetId,
+          payload: editPayload,
+        })
+        .select("id")
+        .single();
+      if (queueError || !queueItem) {
+        throw new HttpError(500, "Could not queue the dashboard edit.");
+      }
+      scheduleDashboardEditWorker();
+      return jsonResponse({ queued: true, queueId: queueItem.id });
+    }
+    if (action === "dashboardEditQueueStatus") {
+      const queueId = typeof body.queueId === "string" ? body.queueId : "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queueId)) {
+        throw new HttpError(400, "Choose a valid queued edit.");
+      }
+      const { data: queueItem, error: queueError } = await adminClient
+        .from("dashboard_edit_queue")
+        .select("id, status, result, last_error, next_attempt_at, locked_until")
+        .eq("id", queueId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (queueError) {
+        throw new HttpError(500, "Could not check the queued dashboard edit.");
+      }
+      if (!queueItem) {
+        throw new HttpError(404, "The queued dashboard edit could not be found.");
+      }
+      if (
+        (queueItem.status === "queued" &&
+          Date.parse(queueItem.next_attempt_at) <= Date.now()) ||
+        (queueItem.status === "processing" &&
+          queueItem.locked_until &&
+          Date.parse(queueItem.locked_until) <= Date.now())
+      ) scheduleDashboardEditWorker();
+      return jsonResponse({
+        queueId: queueItem.id,
+        status: queueItem.status,
+        result: queueItem.result,
+        error: queueItem.last_error,
+        nextAttemptAt: queueItem.next_attempt_at,
+      });
+    }
+    if (action === "dashboardEditQueueWake") {
+      const { data: failedItems, error: failedItemsError } = await adminClient
+        .from("dashboard_edit_queue")
+        .select("id, last_error")
+        .eq("user_id", user.id)
+        .eq("status", "failed")
+        .is("notified_at", null)
+        .order("created_at", { ascending: false })
+        .limit(5);
+      if (failedItemsError) {
+        throw new HttpError(500, "Could not check for failed queued edits.");
+      }
+      const { data: pendingItems, error: pendingItemsError } = await adminClient
+        .from("dashboard_edit_queue")
+        .select("id")
+        .eq("user_id", user.id)
+        .in("status", ["queued", "processing"])
+        .order("created_at", { ascending: true })
+        .limit(1000);
+      if (pendingItemsError) {
+        throw new HttpError(500, "Could not resume pending queued edits.");
+      }
+      if (failedItems?.length) {
+        const { error: notificationError } = await adminClient
+          .from("dashboard_edit_queue")
+          .update({ notified_at: new Date().toISOString() })
+          .in("id", failedItems.map((item) => item.id))
+          .eq("user_id", user.id);
+        if (notificationError) {
+          throw new HttpError(500, "Could not mark failed queued edits as noticed.");
+        }
+      }
+      scheduleDashboardEditWorker();
+      return jsonResponse({
+        waking: true,
+        failedCount: failedItems?.length || 0,
+        lastError: failedItems?.[0]?.last_error || "",
+        pendingQueueIds: (pendingItems || []).map((item) => item.id),
+      });
+    }
     if (action === "manningSummaryLoad") {
       const { data, error } = await adminClient
         .from("shared_manning_summaries")

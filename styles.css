@@ -2163,6 +2163,9 @@ td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .mom-saved-row td[data-save-state="saved"] {
   background: #f4fbf6;
 }
+.mom-saved-row td[data-save-state="queued"] {
+  background: #fff8e8;
+}
 .mom-saved-row td[data-save-state="error"] {
   background: #fff5f5;
 }
@@ -2306,6 +2309,7 @@ tbody tr:hover { background: #fafcff; }
   transform: translateY(-25%);
 }
 .table-card.attendance-table td[data-save-state="saving"] { background: #f2f5ff; }
+.table-card.attendance-table td[data-save-state="queued"] { background: #fff8e8; }
 .table-card.attendance-table td[data-save-state="saved"] { background: #eaf7ee; }
 .actions { width: 112px; text-align: right; }
 .row-action {

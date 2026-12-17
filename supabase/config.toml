@@ -6,5 +6,8 @@ verify_jwt = true
 [functions.user-sheets]
 verify_jwt = true
 
+[functions.dashboard-edit-worker]
+verify_jwt = true
+
 [functions.complete-password-change]
 verify_jwt = true

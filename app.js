@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v345",
-  "./styles.css?v=pwa-v345",
+  "./app.js?v=pwa-v346",
+  "./styles.css?v=pwa-v346",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1980,6 +1980,18 @@ window.MADAM_AUTH_READY.then(async (auth) => {
   if (!auth) return;
   state.user = auth.user;
   state.profile = auth.profile;
+  void invokeApi("dashboardEditQueueWake").then((result) => {
+    if (result.failedCount > 0) {
+      toast(
+        `${result.failedCount} queued edit(s) could not be saved. ${result.lastError || ""}`,
+      );
+    }
+    if (result.pendingQueueIds?.length) {
+      void resumePendingDashboardEdits(result.pendingQueueIds);
+    }
+  }).catch((error) => {
+    console.error("Could not resume queued dashboard edits:", error);
+  });
   updateUserGreeting();
   els.connectionLabel.textContent = `Signed in: ${auth.profile.username}`;
   if (auth.profile.role === "master_admin") els.manageUsersLink.classList.remove("hidden");
@@ -3224,7 +3236,22 @@ async function refreshSpreadsheet() {
   }
 }
 
-async function api(action, payload = {}) {
+const queuedDashboardEditActions = new Set([
+  "update",
+  "plantillaRowUpdate",
+  "attendanceRelieverRowUpdate",
+  "attendanceCellUpdate",
+  "tardinessRowUpdate",
+  "absentDetailsUpdate",
+  "idrRowUpdate",
+  "momCellUpdate",
+  "leaveRowUpdate",
+  "masterlistRegularize",
+  "masterlistRowUpdate",
+  "masterlistInactiveRowUpdate",
+]);
+
+async function invokeApi(action, payload = {}) {
   if (!window.madamSupabase) throw new Error("The authenticated connection is unavailable.");
   const { data, error } = await window.madamSupabase.functions.invoke("user-sheets", {
     body: {
@@ -3243,6 +3270,59 @@ async function api(action, payload = {}) {
   }
   if (data?.error) throw new Error(data.error);
   return data;
+}
+
+function waitForQueueDelay(milliseconds) {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
+async function waitForQueuedDashboardEdit(queueId) {
+  let delay = 1000;
+  while (true) {
+    const status = await invokeApi("dashboardEditQueueStatus", { queueId });
+    if (status.status === "done") return status.result;
+    if (status.status === "failed") {
+      throw new Error(status.error || "The queued dashboard edit could not be saved.");
+    }
+    await waitForQueueDelay(delay);
+    delay = Math.min(5000, delay + 500);
+  }
+}
+
+async function resumePendingDashboardEdits(queueIds) {
+  let failedCount = 0;
+  let lastError = "";
+  for (const queueId of queueIds) {
+    try {
+      await waitForQueuedDashboardEdit(queueId);
+    } catch (error) {
+      failedCount += 1;
+      lastError = error.message || String(error);
+      console.error(`Queued dashboard edit ${queueId} failed:`, error);
+    }
+  }
+  if (failedCount) {
+    toast(`${failedCount} queued edit(s) could not be saved. ${lastError}`);
+  }
+}
+
+async function api(action, payload = {}, options = {}) {
+  if (!queuedDashboardEditActions.has(action)) {
+    return await invokeApi(action, payload);
+  }
+
+  const category = payload.category ?? state.activeCategory;
+  const spreadsheetId = payload.spreadsheetId ?? state.spreadsheetId;
+  const queueItem = await invokeApi("dashboardEditEnqueue", {
+    category,
+    spreadsheetId,
+    editAction: action,
+    editPayload: payload,
+  });
+  if (typeof options.onQueued === "function") {
+    options.onQueued(queueItem);
+  }
+  return await waitForQueuedDashboardEdit(queueItem.queueId);
 }
 
 async function loadSpreadsheet(id, dataLoadId = ++state.dataLoadId) {
@@ -7210,6 +7290,10 @@ async function saveMomCell(editor, rowIndex, columnIndex) {
       rowNumber,
       columnIndex,
       value,
+    }, {
+      onQueued: () => {
+        if (cell) cell.dataset.saveState = "queued";
+      },
     });
     if (
       state.spreadsheetId === spreadsheetId &&
@@ -7967,6 +8051,10 @@ async function saveAttendanceCell(
       field: attendanceField,
       rowNumber,
       empCodeColumnIndex: empCodeIndex,
+    }, {
+      onQueued: () => {
+        if (cell) cell.dataset.saveState = "queued";
+      },
     });
     if (
       state.spreadsheetId === spreadsheetId &&
