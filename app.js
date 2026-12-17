@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v331",
-  "./styles.css?v=pwa-v331",
+  "./app.js?v=pwa-v332",
+  "./styles.css?v=pwa-v332",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -2691,41 +2691,88 @@ async function buildAbsentAttendanceSnapshot(requests, shouldCancel = () => fals
   const loadErrors = [];
   const absentRowsByKey = new Map();
   const availableDates = new Set();
-  const batchSize = 4;
-  for (let startIndex = 0; startIndex < requests.length; startIndex += batchSize) {
-    const batch = requests.slice(startIndex, startIndex + batchSize);
+  const groupedRequests = new Map();
+  requests.forEach((request) => {
+    const key = JSON.stringify([
+      request.source.category,
+      request.source.spreadsheetId,
+    ]);
+    const group = groupedRequests.get(key) || {
+      source: request.source,
+      requests: [],
+    };
+    group.requests.push(request);
+    groupedRequests.set(key, group);
+  });
+  const sheetChunkSize = 8;
+  const sourceGroups = [...groupedRequests.values()].flatMap((group) => {
+    const chunks = [];
+    for (
+      let startIndex = 0;
+      startIndex < group.requests.length;
+      startIndex += sheetChunkSize
+    ) {
+      chunks.push({
+        source: group.source,
+        requests: group.requests.slice(
+          startIndex,
+          startIndex + sheetChunkSize,
+        ),
+      });
+    }
+    return chunks;
+  });
+  const batchSize = 2;
+  for (let startIndex = 0; startIndex < sourceGroups.length; startIndex += batchSize) {
+    const batch = sourceGroups.slice(startIndex, startIndex + batchSize);
     const batchResults = await Promise.all(batch.map(async (request) => {
       try {
-        const payload = await api("values", {
+        const payload = await api("attendanceValuesBatch", {
           category: request.source.category,
           spreadsheetId: request.source.spreadsheetId,
-          sheetName: request.sheetName,
+          sheetNames: request.requests.map((item) => item.sheetName),
         });
-        const previousAttendanceFrom = els.attendanceFromDate.value;
-        const previousAttendanceTo = els.attendanceToDate.value;
-        let data;
-        try {
-          els.attendanceFromDate.value = "";
-          els.attendanceToDate.value = "";
-          data = parseMfrAttendanceSheet(
-            request.source,
-            request.sheetName,
-            payload,
-          );
-        } finally {
-          els.attendanceFromDate.value = previousAttendanceFrom;
-          els.attendanceToDate.value = previousAttendanceTo;
-        }
-        return { request, data };
+        return request.requests.map((sheetRequest) => {
+          const sheetPayload = payload.sheets?.[sheetRequest.sheetName];
+          if (!sheetPayload) {
+            return {
+              request: sheetRequest,
+              error: `No data was returned for "${sheetRequest.sheetName}".`,
+            };
+          }
+          const previousAttendanceFrom = els.attendanceFromDate.value;
+          const previousAttendanceTo = els.attendanceToDate.value;
+          try {
+            els.attendanceFromDate.value = "";
+            els.attendanceToDate.value = "";
+            return {
+              request: sheetRequest,
+              data: parseMfrAttendanceSheet(
+                sheetRequest.source,
+                sheetRequest.sheetName,
+                sheetPayload,
+              ),
+            };
+          } catch (error) {
+            return {
+              request: sheetRequest,
+              error: error instanceof Error ? error.message : String(error),
+            };
+          } finally {
+            els.attendanceFromDate.value = previousAttendanceFrom;
+            els.attendanceToDate.value = previousAttendanceTo;
+          }
+        });
       } catch (error) {
-        return {
-          request,
-          error: error instanceof Error ? error.message : String(error),
-        };
+        const message = error instanceof Error ? error.message : String(error);
+        return request.requests.map((sheetRequest) => ({
+          request: sheetRequest,
+          error: message,
+        }));
       }
     }));
     if (shouldCancel()) return null;
-    batchResults.forEach((result) => {
+    batchResults.flat().forEach((result) => {
       if (result.error) {
         const sourceName = result.request.source.spreadsheetName ||
           result.request.source.spreadsheetId;

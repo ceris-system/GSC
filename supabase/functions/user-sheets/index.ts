@@ -3682,6 +3682,7 @@ Deno.serve(async (request: Request) => {
       ![
         "metadata",
         "values",
+        "attendanceValuesBatch",
         "options",
         "dropdownOptions",
         "dropdownOptionAdd",
@@ -3793,6 +3794,15 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Attendance cell editing is only available in the ATTENDANCE dashboard.",
+      );
+    }
+    if (
+      action === "attendanceValuesBatch" &&
+      normalizeHeader(assignment.category) !== "attendance"
+    ) {
+      throw new HttpError(
+        403,
+        "Attendance data can only be loaded from an assigned ATTENDANCE dashboard.",
       );
     }
     if (
@@ -4198,6 +4208,123 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(sheetName) !== "separated"
       )
       : assignedSheetNames;
+
+    if (action === "attendanceValuesBatch") {
+      if (
+        !Array.isArray(body.sheetNames) ||
+        body.sheetNames.length < 1 ||
+        body.sheetNames.length > 8
+      ) {
+        throw new HttpError(
+          400,
+          "Request between 1 and 8 assigned Attendance tabs at a time.",
+        );
+      }
+      const sheetNames = body.sheetNames.map((value) => {
+        if (typeof value !== "string" || !allowedSheetNames.includes(value)) {
+          throw new HttpError(
+            403,
+            "A requested tab is not included in your Attendance assignment.",
+          );
+        }
+        return value;
+      });
+      if (new Set(sheetNames).size !== sheetNames.length) {
+        throw new HttpError(400, "Attendance tab names must be unique.");
+      }
+
+      const metadata = await getDashboardSpreadsheet(spreadsheetId);
+      const sheetProperties = sheetNames.map((sheetName) =>
+        findSheet(metadata, sheetName)
+      );
+      const headerRanges = sheetNames.map((sheetName, index) => {
+        const columnCount = sheetProperties[index].gridProperties?.columnCount;
+        const scanEndColumnIndex = typeof columnCount === "number"
+          ? Math.min(columnCount - 1, googleSheetsMaxColumnIndex)
+          : googleSheetsMaxColumnIndex;
+        const escapedSheetName = sheetName.replace(/'/g, "''");
+        return `'${escapedSheetName}'!A1:${
+          spreadsheetColumnName(scanEndColumnIndex)
+        }50`;
+      });
+      const makeBatchQuery = (
+        rangesToRead: string[],
+        valueRenderOption?: string,
+      ) => {
+        const query = new URLSearchParams({ majorDimension: "ROWS" });
+        rangesToRead.forEach((range) => query.append("ranges", range));
+        if (valueRenderOption) {
+          query.set("valueRenderOption", valueRenderOption);
+        }
+        return query.toString();
+      };
+      const headerResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchGet?${
+          makeBatchQuery(headerRanges)
+        }`,
+      );
+      const headerRangesResult = Array.isArray(headerResult.valueRanges)
+        ? headerResult.valueRanges as Array<{ values?: unknown[][] }>
+        : [];
+      const ranges = sheetNames.map((sheetName, index) => {
+        const sheet = sheetProperties[index];
+        const rowCount = sheet.gridProperties?.rowCount;
+        const columnCount = sheet.gridProperties?.columnCount;
+        if (
+          typeof rowCount !== "number" || rowCount < 1 ||
+          typeof columnCount !== "number" || columnCount < 1
+        ) {
+          throw new HttpError(
+            500,
+            `Could not determine the size of the "${sheetName}" Attendance tab.`,
+          );
+        }
+        let lastUsedColumnIndex = attendanceMaxColumnIndex;
+        (headerRangesResult[index]?.values || []).forEach((row) => {
+          if (!Array.isArray(row)) return;
+          row.forEach((cell, cellIndex) => {
+            if (hasCellData(cell)) {
+              lastUsedColumnIndex = Math.max(lastUsedColumnIndex, cellIndex);
+            }
+          });
+        });
+        const endColumnIndex = Math.min(
+          Math.max(lastUsedColumnIndex, Math.min(columnCount - 1, attendanceMaxColumnIndex)),
+          googleSheetsMaxColumnIndex,
+        );
+        const escapedSheetName = sheetName.replace(/'/g, "''");
+        return `'${escapedSheetName}'!A1:${
+          spreadsheetColumnName(endColumnIndex)
+        }${rowCount}`;
+      });
+      const [formattedResult, rawResult] = await Promise.all([
+        googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchGet?${
+            makeBatchQuery(ranges)
+          }`,
+        ),
+        googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchGet?${
+            makeBatchQuery(ranges, "UNFORMATTED_VALUE")
+          }`,
+        ),
+      ]);
+      const formattedRanges = Array.isArray(formattedResult.valueRanges)
+        ? formattedResult.valueRanges as Array<{ values?: unknown[][] }>
+        : [];
+      const rawRanges = Array.isArray(rawResult.valueRanges)
+        ? rawResult.valueRanges as Array<{ values?: unknown[][] }>
+        : [];
+      return jsonResponse({
+        sheets: Object.fromEntries(sheetNames.map((sheetName, index) => [
+          sheetName,
+          {
+            values: formattedRanges[index]?.values || [],
+            rawValues: rawRanges[index]?.values || [],
+          },
+        ])),
+      });
+    }
 
     if (action === "options") {
       if (
