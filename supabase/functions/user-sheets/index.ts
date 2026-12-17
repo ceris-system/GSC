@@ -110,6 +110,52 @@ const attendanceRowEditSpreadsheetNames = new Set([
 ]);
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
 const mikaUploadSpreadsheetId = "1Q8F0RZgX2so2Gu20MaX3BtMdavg81BviwdknKy6iU7I";
+const absentMonitoringSheetName = "ABSENT MONITORING";
+const absentMonitoringFields = [
+  "month",
+  "week",
+  "date",
+  "empcode",
+  "fullname",
+  "sectionbldg",
+  "position",
+  "occurrence",
+  "relievers",
+  "specificreasonofabsent",
+  "typeofleave",
+  "withinformtocoordinator",
+  "withleaveform",
+  "remarks",
+  "transfertoidr",
+];
+const absentMonitoringHeaderLabels: Record<string, string> = {
+  month: "MONTH",
+  week: "WEEK",
+  date: "DATE",
+  empcode: "EMPCODE",
+  fullname: "FULL NAME",
+  sectionbldg: "SECTION-BLDG",
+  position: "POSITION",
+  occurrence: "OCCURRENCE",
+  relievers: "RELIEVERS",
+  specificreasonofabsent: "SPECIFIC REASON OF ABSENT",
+  typeofleave: "TYPE OF LEAVE",
+  withinformtocoordinator: "WITH INFORM TO COOR",
+  withleaveform: "WITH LEAVE FORM",
+  remarks: "REMARKS",
+  transfertoidr: "TRANSFER TO IDR",
+};
+const absentMonitoringCoreFields = [
+  "month",
+  "week",
+  "date",
+  "empcode",
+  "fullname",
+  "sectionbldg",
+  "position",
+  "occurrence",
+];
+const maxAbsentMonitoringRows = 10000;
 const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
   wipcompliance: ["WIP", "COMPLIANCE", "WIP - SEASONAL"],
   coordinatorsalesmarketing: ["COORDINATOR", "SALES"],
@@ -954,6 +1000,512 @@ function findTardinessHeader(
       Object.values(columnAliases).map((aliases) => aliases[0]).join(", ")
     } columns.`,
   );
+}
+
+function getAbsentMonitoringSpreadsheetId(): string {
+  const spreadsheetId = Deno.env.get("ABSENT_MONITORING_SPREADSHEET_ID")?.trim();
+  if (!spreadsheetId) {
+    throw new HttpError(
+      500,
+      "The Absent Monitoring destination spreadsheet is not configured.",
+    );
+  }
+  return spreadsheetId;
+}
+
+function findAbsentMonitoringCoreHeader(values: unknown[][]): {
+  headerRowNumber: number;
+  header: unknown[];
+} {
+  for (let rowIndex = 0; rowIndex < Math.min(values.length, 50); rowIndex++) {
+    const header = values[rowIndex] || [];
+    const hasCoreFields = absentMonitoringCoreFields.every((field) => {
+      const aliases = new Set(absentEntryColumnAliases[field].map(normalizeHeader));
+      return header.filter((value) => aliases.has(normalizeHeader(value))).length === 1;
+    });
+    if (hasCoreFields) return { headerRowNumber: rowIndex + 1, header };
+  }
+  throw new HttpError(
+    400,
+    `The ${absentMonitoringSheetName} tab must contain unique ${
+      absentMonitoringCoreFields.map((field) =>
+        absentMonitoringHeaderLabels[field]
+      ).join(", ")
+    } headers.`,
+  );
+}
+
+function absentDetailsKey(employeeCode: string, date: string): string {
+  return JSON.stringify([employeeCode.trim().toUpperCase(), date]);
+}
+
+async function loadAbsentDetailSidecar(
+  sourceSpreadsheetId: string,
+): Promise<Map<string, Record<string, string>>> {
+  const pageSize = 1000;
+  const details = new Map<string, Record<string, string>>();
+  for (let offset = 0;; offset += pageSize) {
+    const { data, error } = await adminClient
+      .from("absent_monitoring_details")
+      .select("employee_code, absence_date, field, value")
+      .eq("source_spreadsheet_id", sourceSpreadsheetId)
+      .order("absence_date")
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      console.error("Could not load saved absent details:", error);
+      throw new HttpError(500, "Could not load saved Absent Monitoring details.");
+    }
+    for (const record of data || []) {
+      const employeeCode = String(record.employee_code ?? "");
+      const date = String(record.absence_date ?? "");
+      const key = absentDetailsKey(employeeCode, date);
+      const values = details.get(key) || {};
+      values[String(record.field ?? "")] = String(record.value ?? "");
+      details.set(key, values);
+    }
+    if (!data || data.length < pageSize) break;
+  }
+  return details;
+}
+
+async function saveAbsentDetailSidecar(
+  sourceSpreadsheetId: string,
+  userId: string,
+  records: Array<{
+    employeeCode: string;
+    date: string;
+    values: Record<string, string>;
+  }>,
+): Promise<void> {
+  const rows = records.flatMap((record) =>
+    [...absentSupplementalFields].map((field) => ({
+      source_spreadsheet_id: sourceSpreadsheetId,
+      employee_code: record.employeeCode.trim().toUpperCase(),
+      absence_date: record.date,
+      field,
+      value: String(record.values[field] ?? ""),
+      updated_by: userId,
+      updated_at: new Date().toISOString(),
+    }))
+  );
+  for (let startIndex = 0; startIndex < rows.length; startIndex += 500) {
+    const { error } = await adminClient
+      .from("absent_monitoring_details")
+      .upsert(rows.slice(startIndex, startIndex + 500), {
+        onConflict: "source_spreadsheet_id,employee_code,absence_date,field",
+      });
+    if (error) {
+      console.error("Could not preserve absent detail values:", error);
+      throw new HttpError(500, "Could not preserve saved Absent Monitoring details.");
+    }
+  }
+}
+
+async function loadAbsentMonitoringSheet(): Promise<{
+  spreadsheetId: string;
+  sheetId: number;
+  rowCount: number;
+  columnCount: number;
+  values: unknown[][];
+}> {
+  const spreadsheetId = getAbsentMonitoringSpreadsheetId();
+  const metadata = await getDashboardSpreadsheet(spreadsheetId);
+  const sheet = metadata.sheets?.find((item) =>
+    item.properties?.title === absentMonitoringSheetName
+  )?.properties;
+  if (
+    !sheet || typeof sheet.sheetId !== "number" ||
+    typeof sheet.gridProperties?.rowCount !== "number" ||
+    typeof sheet.gridProperties?.columnCount !== "number"
+  ) {
+    throw new HttpError(
+      404,
+      `Could not find the "${absentMonitoringSheetName}" tab in the configured spreadsheet.`,
+    );
+  }
+  const result = await googleApi(
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+      sheetRange(
+        absentMonitoringSheetName,
+        `A1:${spreadsheetColumnName(sheet.gridProperties.columnCount - 1)}${sheet.gridProperties.rowCount}`,
+      )
+    }`,
+  );
+  return {
+    spreadsheetId,
+    sheetId: sheet.sheetId,
+    rowCount: sheet.gridProperties.rowCount,
+    columnCount: sheet.gridProperties.columnCount,
+    values: Array.isArray(result.values) ? result.values as unknown[][] : [],
+  };
+}
+
+async function syncAbsentMonitoringSpreadsheet(
+  sourceSpreadsheetId: string,
+  userId: string,
+  rawRows: unknown,
+): Promise<{ records: Array<{ employeeCode: string; date: string; values: Record<string, string> }> }> {
+  if (!Array.isArray(rawRows) || rawRows.length > maxAbsentMonitoringRows) {
+    throw new HttpError(
+      413,
+      `The Absent Monitoring sync cannot contain more than ${maxAbsentMonitoringRows} rows.`,
+    );
+  }
+  const sourceFieldIndexes: Record<string, number> = {
+    month: 0,
+    week: 1,
+    date: 2,
+    empcode: 3,
+    fullname: 4,
+    sectionbldg: 5,
+    position: 6,
+    occurrence: 7,
+  };
+  const incomingRows = new Map<
+    string,
+    { employeeCode: string; date: string; values: string[] }
+  >();
+  let totalCharacters = 0;
+  for (let rowIndex = 0; rowIndex < rawRows.length; rowIndex++) {
+    const rawRow = rawRows[rowIndex];
+    if (!Array.isArray(rawRow) || rawRow.length !== 8) {
+      throw new HttpError(
+        400,
+        `Absent record ${rowIndex + 1} has an invalid number of columns.`,
+      );
+    }
+    const values = rawRow.map((value) => {
+      if (
+        value !== null && value !== undefined &&
+        typeof value !== "string" && typeof value !== "number"
+      ) {
+        throw new HttpError(
+          400,
+          `Absent record ${rowIndex + 1} contains an invalid cell value.`,
+        );
+      }
+      const text = String(value ?? "").trim();
+      if (text.length > 5000) {
+        throw new HttpError(
+          400,
+          `Absent record ${rowIndex + 1} contains a cell longer than 5,000 characters.`,
+        );
+      }
+      totalCharacters += text.length;
+      if (totalCharacters > 2_000_000) {
+        throw new HttpError(413, "The Absent Monitoring sync data is too large.");
+      }
+      return text;
+    });
+    const date = values[sourceFieldIndexes.date];
+    const dateSerial = googleDateSerial(
+      date,
+      `Absent record ${rowIndex + 1} has an invalid date.`,
+    );
+    const monthName = tardinessMonthNames[Number(date.slice(5, 7)) - 1];
+    const week = Number(values[sourceFieldIndexes.week]);
+    const occurrence = Number(values[sourceFieldIndexes.occurrence]);
+    if (
+      normalizeHeader(values[sourceFieldIndexes.month]) !==
+        normalizeHeader(monthName) ||
+      !Number.isInteger(week) || week < 1 || week > 53 ||
+      !Number.isInteger(occurrence) || occurrence < 1
+    ) {
+      throw new HttpError(
+        400,
+        `Absent record ${rowIndex + 1} has invalid month, week, or occurrence values.`,
+      );
+    }
+    values[sourceFieldIndexes.empcode] = requireEmployeeCode(
+      values[sourceFieldIndexes.empcode],
+    );
+    const key = absentDetailsKey(
+      values[sourceFieldIndexes.empcode],
+      date,
+    );
+    if (incomingRows.has(key)) {
+      throw new HttpError(
+        409,
+        `Duplicate Absent record for EMPCODE ${values[sourceFieldIndexes.empcode]} on ${date}.`,
+      );
+    }
+    incomingRows.set(key, {
+      employeeCode: values[sourceFieldIndexes.empcode],
+      date,
+      values,
+    });
+    if (!Number.isFinite(dateSerial)) {
+      throw new HttpError(400, `Absent record ${rowIndex + 1} has an invalid date.`);
+    }
+  }
+
+  const [sheet, sidecar] = await Promise.all([
+    loadAbsentMonitoringSheet(),
+    loadAbsentDetailSidecar(sourceSpreadsheetId),
+  ]);
+  const hasSheetContent = sheet.values.some((row) =>
+    row.some((value) => String(value ?? "").trim())
+  );
+  let headerRowNumber = 1;
+  let headerRow: unknown[] = [];
+  let columnIndexes: Record<string, number> = {};
+  if (hasSheetContent) {
+    const header = findAbsentMonitoringCoreHeader(sheet.values);
+    headerRowNumber = header.headerRowNumber;
+    headerRow = header.header;
+  }
+
+  let nextColumnIndex = headerRow.reduce(
+    (lastIndex, value, index) =>
+      String(value ?? "").trim() ? index + 1 : lastIndex,
+    0,
+  );
+  const missingHeaders: Array<{ field: string; index: number }> = [];
+  for (const field of absentMonitoringFields) {
+    const aliases = new Set(absentEntryColumnAliases[field].map(normalizeHeader));
+    const matches = headerRow.flatMap((value, index) =>
+      aliases.has(normalizeHeader(value)) ? [index] : []
+    );
+    if (matches.length > 1) {
+      throw new HttpError(
+        409,
+        `The ${absentMonitoringSheetName} tab has duplicate ${absentMonitoringHeaderLabels[field]} columns.`,
+      );
+    }
+    if (matches.length === 1) {
+      columnIndexes[field] = matches[0];
+    } else if (absentMonitoringCoreFields.includes(field)) {
+      throw new HttpError(
+        400,
+        `The ${absentMonitoringSheetName} tab is missing its ${absentMonitoringHeaderLabels[field]} header.`,
+      );
+    } else {
+      columnIndexes[field] = nextColumnIndex;
+      missingHeaders.push({ field, index: nextColumnIndex });
+      nextColumnIndex += 1;
+    }
+  }
+
+  const existingRows = new Map<
+    string,
+    { rowIndex: number; details: Record<string, string> }
+  >();
+  const removedRows: number[] = [];
+  const rowsToPreserve: Array<{
+    employeeCode: string;
+    date: string;
+    values: Record<string, string>;
+  }> = [];
+  for (
+    let rowIndex = headerRowNumber;
+    rowIndex < sheet.values.length;
+    rowIndex++
+  ) {
+    const row = sheet.values[rowIndex] || [];
+    const hasRowData = row.some((value) => String(value ?? "").trim());
+    if (!hasRowData) {
+      removedRows.push(rowIndex);
+      continue;
+    }
+    const employeeCode = String(row[columnIndexes.empcode] ?? "").trim()
+      .toUpperCase();
+    const dateSerial = attendanceHeaderDateSerial(row[columnIndexes.date]);
+    const date = dateSerial === null ? null : googleDateIso(dateSerial);
+    if (!employeeCode || !date) {
+      throw new HttpError(
+        409,
+        `The ${absentMonitoringSheetName} tab contains a data row without a valid EMPCODE and DATE; sync stopped to avoid deleting unrelated data.`,
+      );
+    }
+    const key = absentDetailsKey(employeeCode, date);
+    if (existingRows.has(key)) {
+      throw new HttpError(
+        409,
+        `The ${absentMonitoringSheetName} tab contains duplicate rows for EMPCODE ${employeeCode} on ${date}.`,
+      );
+    }
+    const details = Object.fromEntries(
+      [...absentSupplementalFields].map((field) => [
+        field,
+        String(row[columnIndexes[field]] ?? "").trim(),
+      ]),
+    );
+    if (incomingRows.has(key)) {
+      existingRows.set(key, { rowIndex, details });
+    } else {
+      removedRows.push(rowIndex);
+      rowsToPreserve.push({ employeeCode, date, values: details });
+    }
+  }
+
+  if (rowsToPreserve.length) {
+    await saveAbsentDetailSidecar(
+      sourceSpreadsheetId,
+      userId,
+      rowsToPreserve,
+    );
+  }
+
+  const liveExistingRows = [...existingRows.entries()]
+    .filter(([key]) => incomingRows.has(key))
+    .sort((first, second) =>
+      first[1].rowIndex - second[1].rowIndex
+    );
+  const finalRows: Array<{
+    employeeCode: string;
+    date: string;
+    values: string[];
+    details: Record<string, string>;
+  }> = liveExistingRows.map(([key, existing]) => {
+    const incoming = incomingRows.get(key)!;
+    return { ...incoming, details: existing.details };
+  });
+  incomingRows.forEach((incoming, key) => {
+    if (existingRows.has(key)) return;
+    finalRows.push({
+      ...incoming,
+      details: sidecar.get(key) || {},
+    });
+  });
+
+  const requests: Record<string, unknown>[] = [];
+  if (nextColumnIndex > sheet.columnCount) {
+    requests.push({
+      appendDimension: {
+        sheetId: sheet.sheetId,
+        dimension: "COLUMNS",
+        length: nextColumnIndex - sheet.columnCount,
+      },
+    });
+  }
+  const requiredRowCount = headerRowNumber + finalRows.length;
+  const rowCountAfterDeletes = sheet.rowCount - removedRows.length;
+  if (requiredRowCount > rowCountAfterDeletes) {
+    requests.push({
+      appendDimension: {
+        sheetId: sheet.sheetId,
+        dimension: "ROWS",
+        length: requiredRowCount - rowCountAfterDeletes,
+      },
+    });
+  }
+  if (!hasSheetContent) {
+    headerRow = [];
+    headerRowNumber = 1;
+  }
+  for (const { field, index } of missingHeaders) {
+    requests.push({
+      updateCells: {
+        range: {
+          sheetId: sheet.sheetId,
+          startRowIndex: headerRowNumber - 1,
+          endRowIndex: headerRowNumber,
+          startColumnIndex: index,
+          endColumnIndex: index + 1,
+        },
+        rows: [{
+          values: [{
+            userEnteredValue: {
+              stringValue: absentMonitoringHeaderLabels[field],
+            },
+          }],
+        }],
+        fields: "userEnteredValue",
+      },
+    });
+  }
+  const removedRowIndexes = [...new Set(removedRows)].sort((a, b) => a - b);
+  const deleteRanges: Array<{ startIndex: number; endIndex: number }> = [];
+  removedRowIndexes.forEach((rowIndex) => {
+    const previous = deleteRanges[deleteRanges.length - 1];
+    if (previous && previous.endIndex === rowIndex) {
+      previous.endIndex += 1;
+    } else {
+      deleteRanges.push({ startIndex: rowIndex, endIndex: rowIndex + 1 });
+    }
+  });
+  deleteRanges.reverse().forEach(({ startIndex, endIndex }) => {
+    requests.push({
+      deleteDimension: {
+        range: {
+          sheetId: sheet.sheetId,
+          dimension: "ROWS",
+          startIndex,
+          endIndex,
+        },
+      },
+    });
+  });
+
+  if (finalRows.length) {
+    for (const field of absentMonitoringFields) {
+      const sourceIndex = sourceFieldIndexes[field];
+      requests.push({
+        updateCells: {
+          range: {
+            sheetId: sheet.sheetId,
+            startRowIndex: headerRowNumber,
+            endRowIndex: headerRowNumber + finalRows.length,
+            startColumnIndex: columnIndexes[field],
+            endColumnIndex: columnIndexes[field] + 1,
+          },
+          rows: finalRows.map((record) => {
+            if (sourceIndex !== undefined) {
+              return {
+                values: [{
+                  userEnteredValue: field === "date"
+                    ? { numberValue: googleDateSerial(record.date) }
+                    : { stringValue: record.values[sourceIndex] || "" },
+                }],
+              };
+            }
+            return {
+              values: [{
+                userEnteredValue: {
+                  stringValue: record.details[field] || "",
+                },
+              }],
+            };
+          }),
+          fields: "userEnteredValue",
+        },
+      });
+    }
+    requests.push({
+      repeatCell: {
+        range: {
+          sheetId: sheet.sheetId,
+          startRowIndex: headerRowNumber,
+          endRowIndex: headerRowNumber + finalRows.length,
+          startColumnIndex: columnIndexes.date,
+          endColumnIndex: columnIndexes.date + 1,
+        },
+        cell: {
+          userEnteredFormat: {
+            numberFormat: { type: "DATE", pattern: "yyyy-mm-dd" },
+          },
+        },
+        fields: "userEnteredFormat.numberFormat",
+      },
+    });
+  }
+
+  if (requests.length) {
+    await googleApi(
+      `spreadsheets/${encodeURIComponent(sheet.spreadsheetId)}:batchUpdate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ requests }),
+      },
+    );
+  }
+  return {
+    records: finalRows.map(({ employeeCode, date, details }) => ({
+      employeeCode,
+      date,
+      values: details,
+    })),
+  };
 }
 
 async function appendMonitoringEntries(
@@ -2140,6 +2692,18 @@ function googleDateMonthKey(serial: number): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+function googleDateIso(serial: number): string | null {
+  const date = new Date(
+    Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000,
+  );
+  if (Number.isNaN(date.getTime())) return null;
+  return [
+    date.getUTCFullYear(),
+    String(date.getUTCMonth() + 1).padStart(2, "0"),
+    String(date.getUTCDate()).padStart(2, "0"),
+  ].join("-");
+}
+
 function validateChanges(
   changes: EditableChange[],
   options: DropdownOptions,
@@ -3140,6 +3704,7 @@ Deno.serve(async (request: Request) => {
         "tardinessArchiveList",
         "tardinessArchiveValues",
         "absentArchiveCreate",
+        "absentMonitoringSync",
         "absentDetailsList",
         "absentDetailsUpdate",
         "absentRowAppend",
@@ -3311,7 +3876,11 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
-      ["absentDetailsList", "absentDetailsUpdate"].includes(action) &&
+      [
+        "absentMonitoringSync",
+        "absentDetailsList",
+        "absentDetailsUpdate",
+      ].includes(action) &&
       assignmentCategory !== "dashboard3"
     ) {
       throw new HttpError(
@@ -3410,6 +3979,15 @@ Deno.serve(async (request: Request) => {
       );
     }
     const spreadsheetId = assignment.spreadsheet_id;
+    if (action === "absentMonitoringSync") {
+      return jsonResponse(
+        await syncAbsentMonitoringSpreadsheet(
+          spreadsheetId,
+          user.id,
+          body.rows,
+        ),
+      );
+    }
     if (action === "absentDetailsList") {
       const pageSize = 1000;
       const records = new Map<
@@ -3501,22 +4079,103 @@ Deno.serve(async (request: Request) => {
 
       if (!changes.length) return jsonResponse({ unchanged: true });
 
-      const { error: saveError } = await adminClient
-        .from("absent_monitoring_details")
-        .upsert(changes.map(({ field, value }) => ({
-          source_spreadsheet_id: spreadsheetId,
-          employee_code: employeeCode,
-          absence_date: date,
+      const sheet = await loadAbsentMonitoringSheet();
+      const { headerRowNumber, header } = findAbsentMonitoringCoreHeader(
+        sheet.values,
+      );
+      const columnIndexes: Record<string, number> = {};
+      for (const field of absentSupplementalFields) {
+        const aliases = new Set(
+          absentEntryColumnAliases[field].map(normalizeHeader),
+        );
+        const matches = header.flatMap((value, index) =>
+          aliases.has(normalizeHeader(value)) ? [index] : []
+        );
+        if (matches.length !== 1) {
+          throw new HttpError(
+            409,
+            `The ${absentMonitoringSheetName} tab must contain a unique ${absentMonitoringHeaderLabels[field]} column.`,
+          );
+        }
+        columnIndexes[field] = matches[0];
+      }
+
+      const codeColumn = header.findIndex((value) =>
+        absentEntryColumnAliases.empcode
+          .map(normalizeHeader)
+          .includes(normalizeHeader(value))
+      );
+      const dateColumn = header.findIndex((value) =>
+        absentEntryColumnAliases.date
+          .map(normalizeHeader)
+          .includes(normalizeHeader(value))
+      );
+      const matchingRowIndexes = sheet.values.flatMap((row, rowIndex) => {
+        if (rowIndex < headerRowNumber) return [];
+        const rowCode = String(row[codeColumn] ?? "").trim().toUpperCase();
+        const serial = attendanceHeaderDateSerial(row[dateColumn]);
+        const rowDate = serial === null ? null : googleDateIso(serial);
+        return rowCode === employeeCode && rowDate === date ? [rowIndex] : [];
+      });
+      if (matchingRowIndexes.length !== 1) {
+        throw new HttpError(
+          matchingRowIndexes.length
+            ? 409
+            : 404,
+          matchingRowIndexes.length
+            ? "The Absent Monitoring tab has duplicate rows for this employee and date."
+            : "This absent record is no longer in the live spreadsheet. Refresh and try again.",
+        );
+      }
+
+      const rowIndex = matchingRowIndexes[0];
+      const details = Object.fromEntries(
+        [...absentSupplementalFields].map((field) => [
           field,
-          value,
-          updated_by: user.id,
-          updated_at: new Date().toISOString(),
-        })), {
-          onConflict: "source_spreadsheet_id,employee_code,absence_date,field",
-        });
-      if (saveError) {
-        console.error("Could not save absent details:", saveError);
-        throw new HttpError(500, "Could not save Absent Monitoring details.");
+          String(sheet.values[rowIndex]?.[columnIndexes[field]] ?? "").trim(),
+        ]),
+      ) as Record<string, string>;
+      changes.forEach(({ field, value }) => {
+        details[field] = value;
+      });
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(sheet.spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            requests: changes.map(({ field, value }) => ({
+              updateCells: {
+                range: {
+                  sheetId: sheet.sheetId,
+                  startRowIndex: rowIndex,
+                  endRowIndex: rowIndex + 1,
+                  startColumnIndex: columnIndexes[field],
+                  endColumnIndex: columnIndexes[field] + 1,
+                },
+                rows: [{
+                  values: [{ userEnteredValue: { stringValue: value } }],
+                }],
+                fields: "userEnteredValue",
+              },
+            })),
+          }),
+        },
+      );
+      try {
+        await saveAbsentDetailSidecar(
+          spreadsheetId,
+          user.id,
+          [{ employeeCode, date, values: details }],
+        );
+      } catch (error) {
+        console.error(
+          "Absent details were saved to the spreadsheet but not its recovery copy:",
+          error,
+        );
+        throw new HttpError(
+          500,
+          "The spreadsheet was updated, but the recovery copy could not be updated.",
+        );
       }
       return jsonResponse({
         saved: true,
