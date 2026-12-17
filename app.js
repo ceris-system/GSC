@@ -3279,6 +3279,7 @@ function waitForQueueDelay(milliseconds) {
 
 const queuedDashboardEditWaiters = new Map();
 let queuedDashboardEditMonitorActive = false;
+let dashboardEditQueueUnavailable = false;
 
 function waitForQueuedDashboardEdit(queueId) {
   return new Promise((resolve, reject) => {
@@ -3351,12 +3352,24 @@ async function api(action, payload = {}, options = {}) {
 
   const category = payload.category ?? state.activeCategory;
   const spreadsheetId = payload.spreadsheetId ?? state.spreadsheetId;
-  const queueItem = await invokeApi("dashboardEditEnqueue", {
-    category,
-    spreadsheetId,
-    editAction: action,
-    editPayload: payload,
-  });
+  let queueItem;
+  try {
+    queueItem = await invokeApi("dashboardEditEnqueue", {
+      category,
+      spreadsheetId,
+      editAction: action,
+      editPayload: payload,
+    });
+  } catch (error) {
+    if (error.message !== "Unsupported spreadsheet action.") throw error;
+    if (!dashboardEditQueueUnavailable) {
+      dashboardEditQueueUnavailable = true;
+      console.warn(
+        "The spreadsheet service does not support queued edits; saving directly.",
+      );
+    }
+    return await invokeApi(action, payload);
+  }
   if (typeof options.onQueued === "function") {
     options.onQueued(queueItem);
   }
