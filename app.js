@@ -2973,6 +2973,9 @@ async function syncAbsentMonitoringRows(rows) {
 let absentMonitoringSyncQueue = Promise.resolve();
 let absentAttendanceSyncTimer = null;
 let absentAttendanceSyncGeneration = 0;
+let absentAttendanceSyncLastStartedAt = 0;
+const ABSENT_ATTENDANCE_SYNC_DEBOUNCE_MS = 10_000;
+const ABSENT_ATTENDANCE_SYNC_MIN_INTERVAL_MS = 60_000;
 
 function queueAbsentMonitoringSync(rows, shouldRun = () => true) {
   const pending = absentMonitoringSyncQueue.then(() => {
@@ -2991,10 +2994,14 @@ function scheduleAbsentMonitoringSync() {
   if (absentAttendanceSyncTimer !== null) {
     window.clearTimeout(absentAttendanceSyncTimer);
   }
+  const quietPeriod = ABSENT_ATTENDANCE_SYNC_DEBOUNCE_MS;
+  const rateLimitDelay = absentAttendanceSyncLastStartedAt +
+    ABSENT_ATTENDANCE_SYNC_MIN_INTERVAL_MS - Date.now();
   absentAttendanceSyncTimer = window.setTimeout(() => {
     absentAttendanceSyncTimer = null;
+    absentAttendanceSyncLastStartedAt = Date.now();
     void syncAbsentMonitoringAfterAttendanceEdits(generation);
-  }, 1500);
+  }, Math.max(quietPeriod, rateLimitDelay));
 }
 
 async function syncAbsentMonitoringAfterAttendanceEdits(generation) {
@@ -3280,6 +3287,8 @@ function waitForQueueDelay(milliseconds) {
 const queuedDashboardEditWaiters = new Map();
 let queuedDashboardEditMonitorActive = false;
 let dashboardEditQueueUnavailable = false;
+let directDashboardEditQueue = Promise.resolve();
+let directDashboardEditLastStartedAt = 0;
 
 function waitForQueuedDashboardEdit(queueId) {
   return new Promise((resolve, reject) => {
@@ -3345,9 +3354,32 @@ async function resumePendingDashboardEdits(queueIds) {
   }
 }
 
+function queueDirectDashboardEdit(action, payload, options) {
+  const result = directDashboardEditQueue.then(async () => {
+    const delay = Math.max(
+      0,
+      3000 - (Date.now() - directDashboardEditLastStartedAt),
+    );
+    if (delay) await waitForQueueDelay(delay);
+    directDashboardEditLastStartedAt = Date.now();
+    return await invokeApi(action, payload);
+  });
+  directDashboardEditQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  if (typeof options.onQueued === "function") {
+    options.onQueued({ localQueue: true });
+  }
+  return result;
+}
+
 async function api(action, payload = {}, options = {}) {
   if (!queuedDashboardEditActions.has(action)) {
     return await invokeApi(action, payload);
+  }
+  if (dashboardEditQueueUnavailable) {
+    return await queueDirectDashboardEdit(action, payload, options);
   }
 
   const category = payload.category ?? state.activeCategory;
@@ -3368,7 +3400,7 @@ async function api(action, payload = {}, options = {}) {
         "The spreadsheet service does not support queued edits; saving directly.",
       );
     }
-    return await invokeApi(action, payload);
+    return await queueDirectDashboardEdit(action, payload, options);
   }
   if (typeof options.onQueued === "function") {
     options.onQueued(queueItem);
