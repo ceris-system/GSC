@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v323",
-  "./styles.css?v=pwa-v323",
+  "./app.js?v=pwa-v324",
+  "./styles.css?v=pwa-v324",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -40,6 +40,16 @@ const MIKA_XLSX_INTEGRITY =
 const MAX_MIKA_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_TARDINESS_UPLOAD_ROWS = 500;
 let mikaXlsxLibraryPromise = null;
+const ABSENT_ATTENDANCE_HEADERS = [
+  "DATE",
+  "EMPCODE",
+  "FULL NAME",
+  "SECTION-BLDG",
+  "POSITION",
+  "SHIFT",
+  "A.STAT",
+  "SOURCE SHEET",
+];
 
 const EMPLOYEE_SUMMARY_HEADERS = ["NO", "EMPCODE", "FULL NAME", "AREA ASSIGNMENT/SECTION", "POSITION"];
 const MIKA_TABLE_COLUMNS = [
@@ -1001,6 +1011,10 @@ const state = {
   manningSummarySaveVersion: 0,
   manningSummarySaveCount: 0,
   manningSummaryLoadToken: 0,
+  absentAttendanceDates: [],
+  absentAttendanceLoadErrors: [],
+  absentAttendanceSheetCount: 0,
+  absentAttendanceLoading: false,
   mfrAttendanceSheets: [],
   mfrTardinessByDate: new Map(),
   mfrTardinessSourceCount: 0,
@@ -1164,6 +1178,11 @@ const els = {
   monitoringWeekFilter: document.querySelector("#monitoringWeekFilter"),
   monitoringDateFilterLabel: document.querySelector("#monitoringDateFilterLabel"),
   monitoringDateFilter: document.querySelector("#monitoringDateFilter"),
+  absentAttendanceFromDateLabel: document.querySelector("#absentAttendanceFromDateLabel"),
+  absentAttendanceFromDate: document.querySelector("#absentAttendanceFromDate"),
+  absentAttendanceToDateLabel: document.querySelector("#absentAttendanceToDateLabel"),
+  absentAttendanceToDate: document.querySelector("#absentAttendanceToDate"),
+  absentAttendanceNotice: document.querySelector("#absentAttendanceNotice"),
   momWeekFilterLabel: document.querySelector("#momWeekFilterLabel"),
   momWeekFilter: document.querySelector("#momWeekFilter"),
   reportsFromDateLabel: document.querySelector("#reportsFromDateLabel"),
@@ -1737,6 +1756,14 @@ els.attendanceToDate.addEventListener("change", () => {
   syncFormattedDatePicker(els.attendanceToDate);
   renderTable();
 });
+[
+  els.absentAttendanceFromDate,
+  els.absentAttendanceToDate,
+].forEach((input) => input.addEventListener("change", () => {
+  syncFormattedDatePicker(input);
+  updateAbsentAttendanceNotice();
+  renderTable();
+}));
 document.addEventListener("input", (event) => {
   if (!(event.target instanceof HTMLInputElement)) return;
   if (
@@ -2238,14 +2265,45 @@ function updateDashboardView(dashboard) {
   const isMfrWeekly = dashboardKey(dashboard) === "mfr dashboard";
   els.dashboardTitle.textContent = title;
   const isAttendance = dashboard === "attendance";
+  const isAbsentDashboard = dashboardKey(dashboard) === "dashboard 3";
   const isMomDashboard = dashboardKey(dashboard) === "dashboard 1";
   const isMonitoringDashboard = ["dashboard 2", "dashboard 3"].includes(
     dashboardKey(dashboard),
   );
+  const canShowTardinessActions = dashboardKey(dashboard) === "dashboard 2";
+  [
+    els.tardinessUploadButton,
+    els.tardinessBackupButton,
+    els.tardinessViewArchivesButton,
+    els.tardinessAddEntryButton,
+  ].forEach((button) => {
+    if (canShowTardinessActions) {
+      els.tardinessSummaryAction.appendChild(button);
+    } else {
+      button.remove();
+    }
+  });
   if (!isMomDashboard) els.momCurrentMeetingSection.classList.add("hidden");
   els.momWeekFilterLabel.classList.toggle("hidden", !isMomDashboard);
-  els.monitoringWeekFilterLabel.classList.toggle("hidden", !isMonitoringDashboard);
-  els.monitoringDateFilterLabel.classList.toggle("hidden", !isMonitoringDashboard);
+  els.monitoringWeekFilterLabel.classList.toggle(
+    "hidden",
+    !isMonitoringDashboard || isAbsentDashboard,
+  );
+  els.monitoringDateFilterLabel.classList.toggle(
+    "hidden",
+    !isMonitoringDashboard || isAbsentDashboard,
+  );
+  els.absentAttendanceFromDateLabel.classList.toggle(
+    "hidden",
+    !isAbsentDashboard,
+  );
+  els.absentAttendanceToDateLabel.classList.toggle(
+    "hidden",
+    !isAbsentDashboard,
+  );
+  if (!isAbsentDashboard) {
+    els.absentAttendanceNotice.classList.add("hidden");
+  }
   els.attendanceFromDateLabel.classList.toggle("hidden", !isAttendance);
   els.attendanceToDateLabel.classList.toggle("hidden", !isAttendance);
   updateReportsDateFilterVisibility();
@@ -2303,17 +2361,18 @@ function updateCrudControls() {
     : "+ Add row";
   els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
   els.idrSummaryButton.classList.toggle("hidden", !canAddIdr);
-  const canMonitoringActions = isTardinessSummaryDashboard();
+  const canTardinessActions =
+    dashboardKey(state.activeDashboard) === "dashboard 2";
   const isTardinessArchiveView = state.tardinessArchiveMode;
   els.tardinessUploadButton.classList.toggle(
     "hidden",
-    !canMonitoringActions || isTardinessArchiveView,
+    !canTardinessActions || isTardinessArchiveView,
   );
   els.tardinessUploadButton.disabled =
-    !canMonitoringActions || isTardinessArchiveView || !state.headers.length ||
+    !canTardinessActions || isTardinessArchiveView || !state.headers.length ||
     state.readingTardinessUpload || state.validatingTardinessUpload ||
     state.savingTardinessUpload;
-  const canBackupTardiness = canMonitoringActions &&
+  const canBackupTardiness = canTardinessActions &&
     state.profile?.role === "master_admin" && !isTardinessArchiveView;
   els.tardinessBackupButton.classList.toggle("hidden", !canBackupTardiness);
   els.tardinessBackupButton.disabled =
@@ -2330,10 +2389,10 @@ function updateCrudControls() {
     state.savingTardinessBackup;
   els.tardinessAddEntryButton.classList.toggle(
     "hidden",
-    !canMonitoringActions || isTardinessArchiveView,
+    !canTardinessActions || isTardinessArchiveView,
   );
   els.tardinessAddEntryButton.disabled =
-    !canMonitoringActions || isTardinessArchiveView || !state.headers.length ||
+    !canTardinessActions || isTardinessArchiveView || !state.headers.length ||
     state.savingTardinessEntry;
   els.tardinessArchiveExitButton.classList.toggle(
     "hidden",
@@ -2462,8 +2521,252 @@ async function selectSource(sourceKey) {
   renderSourceOptions();
   updateCrudControls();
   startTableProgress();
-  const loaded = await loadSpreadsheet(state.spreadsheetId, dataLoadId);
+  const loaded = dashboardKey(dashboard) === "dashboard 3"
+    ? await loadAbsentAttendanceData(dataLoadId)
+    : await loadSpreadsheet(state.spreadsheetId, dataLoadId);
   if (dataLoadId === state.dataLoadId) finishTableProgress(loaded);
+}
+
+function updateAbsentAttendanceDateBounds(previousFrom = "", previousTo = "") {
+  const dates = state.absentAttendanceDates;
+  const fromInput = els.absentAttendanceFromDate;
+  const toInput = els.absentAttendanceToDate;
+  if (!dates.length) {
+    for (const input of [fromInput, toInput]) {
+      input.value = "";
+      input.min = "";
+      input.max = "";
+      input.disabled = true;
+      syncFormattedDatePicker(input);
+    }
+    return;
+  }
+  const firstDate = dates[0];
+  const lastDate = dates[dates.length - 1];
+  for (const input of [fromInput, toInput]) {
+    input.min = firstDate;
+    input.max = lastDate;
+    input.disabled = false;
+  }
+  const inRange = (value) => value && value >= firstDate && value <= lastDate;
+  fromInput.value = inRange(previousFrom) ? previousFrom : firstDate;
+  toInput.value = inRange(previousTo) ? previousTo : lastDate;
+  if (fromInput.value > toInput.value) {
+    fromInput.value = firstDate;
+    toInput.value = lastDate;
+  }
+  syncFormattedDatePicker(fromInput);
+  syncFormattedDatePicker(toInput);
+}
+
+function updateAbsentAttendanceNotice() {
+  if (!isAbsentMonitoringDashboard()) {
+    els.absentAttendanceNotice.classList.add("hidden");
+    return;
+  }
+  const fromDate = els.absentAttendanceFromDate.value;
+  const toDate = els.absentAttendanceToDate.value;
+  let message = "";
+  if (fromDate && toDate && fromDate > toDate) {
+    message = "The From date must be on or before the To date.";
+  } else if (!state.absentAttendanceSheetCount) {
+    message = state.absentAttendanceLoadErrors[0] ||
+      "No assigned Attendance sheets were found.";
+  } else if (state.absentAttendanceLoadErrors.length) {
+    const errors = state.absentAttendanceLoadErrors.slice(0, 3).join(" ");
+    const remaining = state.absentAttendanceLoadErrors.length - 3;
+    message =
+      `Loaded ${state.absentAttendanceSheetCount} Attendance sheets; ${state.absentAttendanceLoadErrors.length} failed. ${errors}${
+        remaining > 0 ? ` ${remaining} additional sheet errors.` : ""
+      }`;
+  } else if (!filteredRows().length) {
+    message = "No A.STAT = AB records match the selected date range.";
+  }
+  els.absentAttendanceNotice.textContent = message;
+  els.absentAttendanceNotice.classList.toggle("hidden", !message);
+}
+
+async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
+  const previousFrom = els.absentAttendanceFromDate.value;
+  const previousTo = els.absentAttendanceToDate.value;
+  const requests = getAbsentAttendanceRequests();
+  const loadedSheets = [];
+  const loadErrors = [];
+  const absentRowsByKey = new Map();
+  const availableDates = new Set();
+  state.absentAttendanceLoading = true;
+  state.sheets = [];
+  setSelectPlaceholder(els.sheetSelect, "All assigned Attendance sheets");
+  state.absentAttendanceDates = [];
+  state.absentAttendanceLoadErrors = [];
+  state.absentAttendanceSheetCount = 0;
+  state.headers = [...ABSENT_ATTENDANCE_HEADERS];
+  state.headerRowNumber = 1;
+  state.rows = [];
+  state.rowNumbers = [];
+  state.displayRows = [state.headers];
+  state.rawRows = [state.headers];
+  state.rowIndexByReference = new Map();
+  state.dashboardDropdownOptions = {};
+  state.dashboardHiddenDropdownOptions = {};
+  els.absentAttendanceNotice.textContent = requests.length
+    ? `Loading A.STAT = AB from ${requests.length} assigned Attendance sheet(s)...`
+    : "No assigned Attendance sheets were found.";
+  els.absentAttendanceNotice.classList.remove("hidden");
+  updateAbsentAttendanceDateBounds(previousFrom, previousTo);
+  updateCrudControls();
+  if (!requests.length) {
+    state.absentAttendanceLoadErrors = [
+      "No assigned Attendance sheets were found.",
+    ];
+    state.absentAttendanceLoading = false;
+    updateSectionFilterOptions();
+    updateDashboardStats();
+    renderTable();
+    updateAbsentAttendanceNotice();
+    return false;
+  }
+
+  try {
+    for (let startIndex = 0; startIndex < requests.length; startIndex += 3) {
+      const batch = requests.slice(startIndex, startIndex + 3);
+      const batchResults = await Promise.all(batch.map(async (request) => {
+        try {
+          const payload = await api("values", {
+            category: request.source.category,
+            spreadsheetId: request.source.spreadsheetId,
+            sheetName: request.sheetName,
+          });
+          const previousAttendanceFrom = els.attendanceFromDate.value;
+          const previousAttendanceTo = els.attendanceToDate.value;
+          let data;
+          try {
+            els.attendanceFromDate.value = "";
+            els.attendanceToDate.value = "";
+            data = parseMfrAttendanceSheet(
+              request.source,
+              request.sheetName,
+              payload,
+            );
+          } finally {
+            els.attendanceFromDate.value = previousAttendanceFrom;
+            els.attendanceToDate.value = previousAttendanceTo;
+          }
+          return { request, data };
+        } catch (error) {
+          return {
+            request,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      }));
+      if (dataLoadId !== state.dataLoadId || !isAbsentMonitoringDashboard()) {
+        return false;
+      }
+      batchResults.forEach((result) => {
+        if (result.error) {
+          const sourceName = result.request.source.spreadsheetName ||
+            result.request.source.spreadsheetId;
+          const message =
+            `${sourceName} / ${result.request.sheetName}: ${result.error}`;
+          loadErrors.push(message);
+          console.error("Could not load an Attendance sheet for Absent Monitoring:", message);
+          return;
+        }
+        loadedSheets.push(result);
+        result.data.dates.forEach((date) => availableDates.add(date));
+        result.data.rows.forEach((employee) => {
+          employee.byDate.forEach((attendance, date) => {
+            if (normalizeMfrStatus(attendance.status) !== "AB") return;
+            const empCode = String(employee.empCode ?? "").trim();
+            const name = String(employee.name ?? "").trim();
+            const identity = empCode
+              ? `CODE:${empCode.toUpperCase()}`
+              : `NAME:${normalizeHeader(name)}`;
+            if (!identity || identity === "NAME:") return;
+            const key = `${date}|${identity}`;
+            const sourceName = result.data.sourceName;
+            const sheetSource = `${sourceName} / ${result.data.sheetName}`;
+            const section = String(attendance.area || employee.area || "").trim();
+            let record = absentRowsByKey.get(key);
+            if (!record) {
+              record = {
+                date,
+                empCode,
+                name,
+                section,
+                position: String(employee.position ?? "").trim(),
+                shift: String(attendance.shift || employee.shift || "").trim(),
+                sources: new Set(),
+              };
+              absentRowsByKey.set(key, record);
+            } else {
+              if (!record.empCode) record.empCode = empCode;
+              if (!record.name) record.name = name;
+              if (attendance.area || !record.section) record.section = section;
+              if (!record.position) record.position = String(employee.position ?? "").trim();
+              if (!record.shift) {
+                record.shift = String(attendance.shift || employee.shift || "").trim();
+              }
+            }
+            record.sources.add(sheetSource);
+          });
+        });
+      });
+    }
+    if (dataLoadId !== state.dataLoadId || !isAbsentMonitoringDashboard()) {
+      return false;
+    }
+
+    const headers = [...ABSENT_ATTENDANCE_HEADERS];
+    const rows = [...absentRowsByKey.values()]
+      .sort((first, second) =>
+        first.date.localeCompare(second.date) ||
+        first.name.localeCompare(second.name) ||
+        first.empCode.localeCompare(second.empCode)
+      )
+      .map((record) => [
+        record.date,
+        record.empCode,
+        record.name,
+        record.section,
+        record.position,
+        record.shift,
+        "AB",
+        [...record.sources].sort().join("; "),
+      ]);
+    state.absentAttendanceDates = [...availableDates].sort();
+    state.absentAttendanceSheetCount = loadedSheets.length;
+    state.absentAttendanceLoadErrors = loadErrors;
+    state.headers = headers;
+    state.headerRowNumber = 1;
+    state.rows = rows;
+    state.rowNumbers = rows.map((_, index) => index + 2);
+    state.displayRows = [headers, ...rows];
+    state.rawRows = state.displayRows;
+    state.rowIndexByReference = new Map(
+      rows.map((row, index) => [row, index]),
+    );
+    updateAbsentAttendanceDateBounds(previousFrom, previousTo);
+    document.querySelector(".status-dot").classList.toggle(
+      "online",
+      loadedSheets.length > 0,
+    );
+    els.connectionLabel.textContent = loadedSheets.length
+      ? `Connected: ${state.profile.username}`
+      : "Attendance data unavailable";
+    updateSectionFilterOptions();
+    updateCrudControls();
+    renderTable();
+    updateAbsentAttendanceNotice();
+    return loadedSheets.length > 0;
+  } finally {
+    if (dataLoadId === state.dataLoadId) {
+      state.absentAttendanceLoading = false;
+      updateCrudControls();
+      updateRefreshButton();
+    }
+  }
 }
 
 async function refreshSpreadsheet() {
@@ -2485,7 +2788,9 @@ async function refreshSpreadsheet() {
   startTableProgress();
   let refreshed = false;
   try {
-    refreshed = !state.sheetName || !state.sheets.some((sheet) => sheet.properties.title === state.sheetName)
+    refreshed = isAbsentMonitoringDashboard()
+      ? await loadAbsentAttendanceData(dataLoadId)
+      : !state.sheetName || !state.sheets.some((sheet) => sheet.properties.title === state.sheetName)
       ? await loadSpreadsheet(state.spreadsheetId, dataLoadId)
       : await loadSheetData(dataLoadId);
   } finally {
@@ -4258,7 +4563,7 @@ function closeManningSectionSummaryPage() {
 function renderTardinessSummary(rows) {
   state.tardinessSummaryRows = rows;
   if (isAbsentMonitoringDashboard()) {
-    renderAbsentMonitoringSummary(rows);
+    renderFetchedAbsentAttendanceSummary(rows);
     return;
   }
   els.tardinessAreaDetailSection.classList.remove("hidden");
@@ -4521,6 +4826,117 @@ function renderAbsentMonitoringSummary(rows) {
   els.tardinessSummaryBody.appendChild(totalRow);
 }
 
+function renderFetchedAbsentAttendanceSummary(rows) {
+  els.tardinessSummaryDialogTitle.textContent = "ABSENT ATTENDANCE SUMMARY";
+  els.tardinessSummaryDialog.querySelector(".summary-report-panel")
+    .setAttribute("aria-label", "Absent attendance entries by section");
+  els.tardinessAreaDetailSection.classList.remove("hidden");
+  els.tardinessAreaDetailTitle.textContent = "ABSENT ATTENDANCE RECORDS";
+  els.tardinessAreaFilterControl.classList.add("hidden");
+  els.tardinessOccurrenceFilterControl.classList.add("hidden");
+  els.absentEntryFilterByControl.classList.add("hidden");
+  els.absentEntryFilterValueControl.classList.add("hidden");
+  els.tardinessSummaryHead.replaceChildren();
+  els.tardinessSummaryBody.replaceChildren();
+  els.tardinessSummaryNotice.textContent = "";
+  els.tardinessSummaryNotice.classList.add("hidden");
+  els.tardinessAreaDetailHead.replaceChildren();
+  els.tardinessAreaDetailBody.replaceChildren();
+  els.tardinessAreaDetailNotice.textContent = "";
+  els.tardinessAreaDetailNotice.classList.add("hidden");
+
+  const sectionIndex = getTardinessColumnIndex([
+    "SECTION-BLDG",
+    "SECTION BLDG",
+    "SECTION/BLDG",
+  ]);
+  if (sectionIndex < 0) {
+    els.tardinessSummaryNotice.textContent =
+      "The Absent summary needs the Attendance section column.";
+    els.tardinessSummaryNotice.classList.remove("hidden");
+    return;
+  }
+  const totalsBySection = new Map();
+  rows.forEach((row) => {
+    const section = String(row[sectionIndex] ?? "").trim().toUpperCase() ||
+      "(NO SECTION-BLDG)";
+    totalsBySection.set(section, (totalsBySection.get(section) || 0) + 1);
+  });
+  const headerRow = document.createElement("tr");
+  ["SECTION-BLDG", "A.STAT = AB"].forEach((label) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    headerRow.appendChild(cell);
+  });
+  els.tardinessSummaryHead.appendChild(headerRow);
+  [...totalsBySection.entries()]
+    .sort(([first], [second]) => first.localeCompare(second))
+    .forEach(([section, count]) => {
+      const row = document.createElement("tr");
+      const sectionCell = document.createElement("td");
+      sectionCell.textContent = section;
+      const countCell = document.createElement("td");
+      countCell.textContent = String(count);
+      row.append(sectionCell, countCell);
+      els.tardinessSummaryBody.appendChild(row);
+    });
+  const totalRow = document.createElement("tr");
+  totalRow.className =
+    "summary-report-grand-total tardiness-summary-grand-total";
+  const totalLabel = document.createElement("td");
+  totalLabel.textContent = "TOTAL";
+  const totalCount = document.createElement("td");
+  totalCount.textContent = String(rows.length);
+  totalRow.append(totalLabel, totalCount);
+  els.tardinessSummaryBody.appendChild(totalRow);
+
+  const fields = [
+    { label: "DATE", aliases: ["DATE"] },
+    { label: "EMPCODE", aliases: ["EMPCODE"] },
+    { label: "FULL NAME", aliases: ["FULL NAME"] },
+    { label: "SECTION-BLDG", aliases: ["SECTION-BLDG"] },
+    { label: "POSITION", aliases: ["POSITION"] },
+    { label: "SHIFT", aliases: ["SHIFT"] },
+    { label: "A.STAT", aliases: ["A.STAT"] },
+    { label: "SOURCE SHEET", aliases: ["SOURCE SHEET"] },
+  ].map((field) => ({
+    ...field,
+    index: getTardinessColumnIndex(field.aliases),
+  }));
+  const detailsHeader = document.createElement("tr");
+  fields.forEach(({ label }) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    detailsHeader.appendChild(cell);
+  });
+  els.tardinessAreaDetailHead.appendChild(detailsHeader);
+  if (!rows.length) {
+    els.tardinessSummaryNotice.textContent =
+      "No A.STAT = AB records match the selected date range.";
+    els.tardinessSummaryNotice.classList.remove("hidden");
+    return;
+  }
+  rows.forEach((row) => {
+    const tableRow = document.createElement("tr");
+    fields.forEach((field) => {
+      const cell = document.createElement("td");
+      const rowIndex = getStateRowIndex(row);
+      const rawRow = rowIndex >= 0
+        ? state.rawRows[state.rowNumbers[rowIndex] - 1] || []
+        : [];
+      cell.textContent = formatDashboardCell(
+        row[field.index],
+        rawRow[field.index],
+        field.label,
+      );
+      tableRow.appendChild(cell);
+    });
+    els.tardinessAreaDetailBody.appendChild(tableRow);
+  });
+}
+
 function getMonitoringFilterValues(rows, columnIndex, label) {
   const values = [...new Set(rows.map((row) =>
     String(row[columnIndex] ?? "").trim().toUpperCase() ||
@@ -4741,7 +5157,10 @@ function renderTardinessAreaDetails(rows) {
 }
 
 function openTardinessEntryDialog() {
-  if (!isTardinessSummaryDashboard() || state.tardinessArchiveMode) return;
+  if (
+    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
+    state.tardinessArchiveMode
+  ) return;
   if (!state.headers.length) {
     toast(`Load the ${getMonitoringLabel()} Monitoring sheet before adding an entry.`);
     return;
@@ -5335,7 +5754,9 @@ function filteredRows() {
   const isReportsSil = isReportsSilSheet();
   const isSummaryReport = isReportsMainFileReportSheet();
   const isAttendance = isAttendanceDashboard();
-  const isMonitoringDashboard = isTardinessSummaryDashboard();
+  const isAbsentAttendanceView = isAbsentMonitoringDashboard();
+  const isMonitoringDashboard = isTardinessSummaryDashboard() &&
+    !isAbsentAttendanceView;
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
   const selectedMomDate = isMomDashboard ? els.momWeekFilter.value : "";
   const selectedMonitoringWeek = isMonitoringDashboard
@@ -5398,6 +5819,21 @@ function filteredRows() {
         .toLowerCase() !== selectedSection
     ) {
       return false;
+    }
+    if (isAbsentAttendanceView) {
+      const dateIndex = getTardinessColumnIndex(["DATE"]);
+      if (dateIndex < 0) return false;
+      const rawRow = state.rawRows[state.rowNumbers[index] - 1] || [];
+      const date = parseDashboardDate(row[dateIndex], rawRow[dateIndex]);
+      if (!date) return false;
+      const dateValue = date.toISOString().slice(0, 10);
+      const fromDate = els.absentAttendanceFromDate.value;
+      const toDate = els.absentAttendanceToDate.value;
+      if (
+        (fromDate && dateValue < fromDate) ||
+        (toDate && dateValue > toDate) ||
+        (fromDate && toDate && fromDate > toDate)
+      ) return false;
     }
     if (selectedMomDate) {
       if (momDateIndex < 0) return false;
@@ -5931,7 +6367,10 @@ function renderTable() {
         );
         actions.appendChild(inactiveEditButton);
       }
-      if (isTardinessSummaryDashboard() && !state.tardinessArchiveMode) {
+      if (
+        isTardinessSummaryDashboard() && !isAbsentMonitoringDashboard() &&
+        !state.tardinessArchiveMode
+      ) {
         const editButton = document.createElement("button");
         editButton.className = "row-action";
         editButton.type = "button";
@@ -8380,7 +8819,8 @@ async function loadTardinessArchiveValues() {
 
 async function openTardinessArchives() {
   if (
-    !isTardinessSummaryDashboard() || state.loadingTardinessArchives ||
+    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
+    state.loadingTardinessArchives ||
     state.savingTardinessBackup ||
     state.tardinessArchiveMode
   ) return;
@@ -8586,7 +9026,8 @@ function setMonitoringUploadTableHeaders(selector, labels) {
 
 function openTardinessUploadDialog() {
   if (
-    !isTardinessSummaryDashboard() || !state.headers.length ||
+    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
+    !state.headers.length ||
     state.tardinessArchiveMode
   ) return;
   const monitoringLabel = getMonitoringLabel();
@@ -8959,7 +9400,7 @@ function setTardinessBackupProgress(percent, message) {
 async function backupTardinessData() {
   if (
     state.profile?.role !== "master_admin" ||
-    !isTardinessSummaryDashboard() ||
+    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard() ||
     state.tardinessArchiveMode ||
     state.savingTardinessBackup || state.loadingTardinessArchives ||
     state.savingTardinessUpload || state.savingTardinessEntry ||
@@ -11643,6 +12084,21 @@ function getMfrAttendanceRequests() {
   return requests;
 }
 
+function getAbsentAttendanceRequests() {
+  const requests = [];
+  const seen = new Set();
+  state.sources.forEach((source) => {
+    if (dashboardKey(source.category) !== "attendance") return;
+    (source.allowedSheets || []).forEach((sheetName) => {
+      const key = `${source.spreadsheetId}\u0000${sheetName}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      requests.push({ source, sheetName });
+    });
+  });
+  return requests;
+}
+
 function getMfrTardinessRequests() {
   const requests = [];
   const seen = new Set();
@@ -13725,6 +14181,13 @@ function getAreaAssignmentColumnIndex() {
 }
 
 function getSectionFilterColumnIndex() {
+  if (isAbsentMonitoringDashboard()) {
+    return getTardinessColumnIndex([
+      "SECTION-BLDG",
+      "SECTION BLDG",
+      "SECTION/BLDG",
+    ]);
+  }
   const isGroupedAttendanceSheet = isAttendanceGroupedDateSheet();
   return isMainFileSource() && !isGroupedAttendanceSheet
     ? getAreaAssignmentColumnIndex()
@@ -14169,7 +14632,9 @@ function getTardinessLateRange(label) {
 }
 
 function openTardinessEditDrawer(rowIndex) {
-  if (!isTardinessSummaryDashboard()) return;
+  if (
+    !isTardinessSummaryDashboard() || isAbsentMonitoringDashboard()
+  ) return;
   const monitoringLabel = getMonitoringLabel();
   const row = state.rows[rowIndex];
   if (!row) return;

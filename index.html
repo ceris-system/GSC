@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v323" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v324" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -126,6 +126,14 @@
         <label id="monitoringDateFilterLabel" class="hidden">
           Date
           <input id="monitoringDateFilter" type="date" disabled />
+        </label>
+        <label id="absentAttendanceFromDateLabel" class="hidden">
+          From
+          <input id="absentAttendanceFromDate" type="date" disabled />
+        </label>
+        <label id="absentAttendanceToDateLabel" class="hidden">
+          To
+          <input id="absentAttendanceToDate" type="date" disabled />
         </label>
         <label id="momWeekFilterLabel" class="hidden">
           Week
@@ -488,6 +496,7 @@
             </div>
           </div>
         </div>
+        <p id="absentAttendanceNotice" class="mfr-notice hidden" role="status" aria-live="polite"></p>
         <div class="table-scroll">
           <table>
             <thead id="tableHead"></thead>
@@ -1397,6 +1406,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v323"></script>
+    <script src="app.js?v=pwa-v324"></script>
   </body>
 </html>

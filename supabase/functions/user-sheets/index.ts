@@ -2988,21 +2988,24 @@ Deno.serve(async (request: Request) => {
         "M.O.M editing is only available in the DASHBOARD 1 assignment.",
       );
     }
+    if (action === "absentRowAppend") {
+      throw new HttpError(
+        403,
+        "Absent Monitoring is read-only; update the A.STAT value in Attendance instead.",
+      );
+    }
     if (
       [
         "tardinessRowUpdate",
         "tardinessRowAppend",
         "tardinessRowsImport",
         "monitoringRowsImport",
-        "absentRowAppend",
       ].includes(action) &&
-      !["dashboard2", "dashboard3"].includes(
-        normalizeHeader(assignment.category),
-      )
+      normalizeHeader(assignment.category) !== "dashboard2"
     ) {
       throw new HttpError(
         403,
-        "Monitoring entries can only be added or edited in the TARDINESS or ABSENT MONITORING dashboards.",
+        "Monitoring entries can only be added or edited in the TARDINESS MONITORING dashboard.",
       );
     }
     if (
@@ -3015,29 +3018,16 @@ Deno.serve(async (request: Request) => {
       );
     }
     if (
-      action === "monitoringRowsImport" &&
-      !["dashboard2", "dashboard3"].includes(
-        normalizeHeader(assignment.category),
-      )
-    ) {
-      throw new HttpError(
-        403,
-        "Excel imports are only available in the TARDINESS or ABSENT MONITORING dashboards.",
-      );
-    }
-    if (
       [
         "tardinessArchiveCreate",
         "tardinessArchiveList",
         "tardinessArchiveValues",
       ].includes(action) &&
-      !["dashboard2", "dashboard3"].includes(
-        normalizeHeader(assignment.category),
-      )
+      normalizeHeader(assignment.category) !== "dashboard2"
     ) {
       throw new HttpError(
         403,
-        "Monitoring archives are only available in the TARDINESS or ABSENT MONITORING dashboards.",
+        "Tardiness archives are only available in the TARDINESS MONITORING dashboard.",
       );
     }
     if (
@@ -3050,7 +3040,7 @@ Deno.serve(async (request: Request) => {
     ) {
       throw new HttpError(
         403,
-        "Only a master administrator can access monitoring backups.",
+        "Only a master administrator can access tardiness backups.",
       );
     }
     if (
@@ -3059,7 +3049,7 @@ Deno.serve(async (request: Request) => {
     ) {
       throw new HttpError(
         403,
-        "Only a master administrator can back up and clear a monitoring table.",
+        "Only a master administrator can back up and clear the tardiness table.",
       );
     }
     if (
@@ -3075,13 +3065,11 @@ Deno.serve(async (request: Request) => {
     }
     if (
       action === "tardinessEmployeesLookup" &&
-      !["dashboard2", "dashboard3"].includes(
-        normalizeHeader(assignment.category),
-      )
+      normalizeHeader(assignment.category) !== "dashboard2"
     ) {
       throw new HttpError(
         403,
-        "Bulk employee lookup is only available for monitoring imports.",
+        "Bulk employee lookup is only available for TARDINESS MONITORING imports.",
       );
     }
     if (
