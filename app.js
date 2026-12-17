@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v330",
-  "./styles.css?v=pwa-v330",
+  "./app.js?v=pwa-v331",
+  "./styles.css?v=pwa-v331",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1047,6 +1047,8 @@ const state = {
   absentAttendanceLoading: false,
   absentDetailsByKey: new Map(),
   absentDetailsLoaded: false,
+  absentDropdownOptionsLoaded: false,
+  absentSpreadsheetDetailsLoaded: false,
   absentDetailsLoadError: "",
   absentDetailsRowIndex: null,
   absentEditRowIndex: null,
@@ -2656,6 +2658,19 @@ function updateAbsentAttendanceNotice() {
   els.absentAttendanceNotice.classList.toggle("hidden", !message);
 }
 
+function updateAbsentDetailsAvailability() {
+  state.absentDetailsLoaded = state.absentDropdownOptionsLoaded &&
+    state.absentSpreadsheetDetailsLoaded;
+  const unavailable = [];
+  if (!state.absentDropdownOptionsLoaded) unavailable.push("dropdown choices");
+  if (!state.absentSpreadsheetDetailsLoaded) {
+    unavailable.push("spreadsheet details");
+  }
+  state.absentDetailsLoadError = state.absentDetailsLoaded
+    ? ""
+    : `Loading or unable to load ${unavailable.join(" and ")}. Editing is disabled until both are available.`;
+}
+
 function getAbsentAttendanceArchiveRows() {
   const dateIndex = state.headers.findIndex((header) =>
     normalizeHeader(header) === "date"
@@ -2676,8 +2691,9 @@ async function buildAbsentAttendanceSnapshot(requests, shouldCancel = () => fals
   const loadErrors = [];
   const absentRowsByKey = new Map();
   const availableDates = new Set();
-  for (let startIndex = 0; startIndex < requests.length; startIndex += 3) {
-    const batch = requests.slice(startIndex, startIndex + 3);
+  const batchSize = 4;
+  for (let startIndex = 0; startIndex < requests.length; startIndex += batchSize) {
+    const batch = requests.slice(startIndex, startIndex + batchSize);
     const batchResults = await Promise.all(batch.map(async (request) => {
       try {
         const payload = await api("values", {
@@ -2818,14 +2834,24 @@ async function syncAbsentMonitoringRows(rows) {
   });
 }
 
+let absentMonitoringSyncQueue = Promise.resolve();
+
+function queueAbsentMonitoringSync(rows, shouldRun = () => true) {
+  const pending = absentMonitoringSyncQueue.then(() => {
+    if (!shouldRun()) return null;
+    return syncAbsentMonitoringRows(rows);
+  });
+  absentMonitoringSyncQueue = pending.then(
+    () => undefined,
+    () => undefined,
+  );
+  return pending;
+}
+
 async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
   const previousFrom = els.absentAttendanceFromDate.value;
   const previousTo = els.absentAttendanceToDate.value;
   const requests = getMfrAttendanceRequests();
-  const loadedSheets = [];
-  const loadErrors = [];
-  const absentRowsByKey = new Map();
-  const availableDates = new Set();
   state.absentAttendanceLoading = true;
   state.sheets = [];
   setSelectPlaceholder(els.sheetSelect, "All assigned Attendance sheets");
@@ -2835,6 +2861,8 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
   state.absentAttendanceSheetCount = 0;
   state.absentDetailsByKey = new Map();
   state.absentDetailsLoaded = false;
+  state.absentDropdownOptionsLoaded = false;
+  state.absentSpreadsheetDetailsLoaded = false;
   state.absentDetailsLoadError = "";
   state.absentDetailsRowIndex = null;
   state.absentEditRowIndex = null;
@@ -2866,54 +2894,31 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
   }
 
   try {
-    let dropdownOptionsLoaded = false;
-    let absentDetailsLoaded = false;
-    const detailLoadErrors = [];
-    try {
-      const dropdownData = await api("dropdownOptions");
+    updateAbsentDetailsAvailability();
+    api("dropdownOptions").then((dropdownData) => {
       if (dataLoadId !== state.dataLoadId || !isAbsentMonitoringDashboard()) {
-        return false;
+        return;
       }
       state.dashboardDropdownOptions = dropdownData.options || {};
       state.dashboardHiddenDropdownOptions = dropdownData.hiddenOptions || {};
-      dropdownOptionsLoaded = true;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      detailLoadErrors.push(`Dropdown choices could not load: ${message}`);
-      console.error("Could not load Absent Monitoring dropdown choices:", error);
-    }
-    try {
-      const detailData = await api("absentDetailsList");
-      if (dataLoadId !== state.dataLoadId || !isAbsentMonitoringDashboard()) {
-        return false;
+      state.absentDropdownOptionsLoaded = true;
+      updateAbsentDetailsAvailability();
+      if (!state.absentAttendanceLoading) {
+        updateAbsentAttendanceNotice();
+        updateCrudControls();
       }
-      const detailRows = Array.isArray(detailData.records)
-        ? detailData.records
-        : [];
-      state.absentDetailsByKey = new Map(
-        detailRows.flatMap((record) => {
-          const employeeCode = String(record.employeeCode ?? "").trim();
-          const date = String(record.date ?? "").trim();
-          if (!employeeCode || !date) return [];
-          return [[
-            getAbsentDetailsKey(employeeCode, date),
-            record.values && typeof record.values === "object" &&
-                !Array.isArray(record.values)
-              ? record.values
-              : {},
-          ]];
-        }),
-      );
-      absentDetailsLoaded = true;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      detailLoadErrors.push(`Saved Absent details could not load: ${message}`);
-      console.error("Could not load saved Absent Monitoring details:", error);
-    }
-    state.absentDetailsLoaded = dropdownOptionsLoaded && absentDetailsLoaded;
-    state.absentDetailsLoadError = state.absentDetailsLoaded
-      ? ""
-      : `${detailLoadErrors.join(" ")} Editing is disabled until saved details and dropdown choices load.`;
+    }).catch((error) => {
+      if (dataLoadId !== state.dataLoadId || !isAbsentMonitoringDashboard()) {
+        return;
+      }
+      state.absentDropdownOptionsLoaded = false;
+      updateAbsentDetailsAvailability();
+      console.error("Could not load Absent Monitoring dropdown choices:", error);
+      if (!state.absentAttendanceLoading) {
+        updateAbsentAttendanceNotice();
+        updateCrudControls();
+      }
+    });
 
     const snapshot = await buildAbsentAttendanceSnapshot(
       requests,
@@ -2924,7 +2929,8 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
     state.absentAttendanceDates = dates;
     state.absentAttendanceSheetCount = loadedSheets.length;
     state.absentAttendanceLoadErrors = loadErrors;
-    state.headers = [...ABSENT_ATTENDANCE_HEADERS];
+    const headers = [...ABSENT_ATTENDANCE_HEADERS];
+    state.headers = headers;
     state.headerRowNumber = 1;
     state.rows = rows;
     state.rowNumbers = rows.map((_, index) => index + 2);
@@ -2933,15 +2939,21 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
     state.rowIndexByReference = new Map(
       rows.map((row, index) => [row, index]),
     );
-    state.absentAttendanceSyncError = "";
     if (loadErrors.length) {
       state.absentAttendanceSyncError =
         "The spreadsheet was not synchronized because one or more assigned Attendance sheets could not be loaded.";
+      updateAbsentDetailsAvailability();
     } else {
-      try {
-        const syncData = await syncAbsentMonitoringRows(rows);
-        if (dataLoadId !== state.dataLoadId || !isAbsentMonitoringDashboard()) {
-          return false;
+      state.absentAttendanceSyncError = "";
+      updateAbsentDetailsAvailability();
+      void queueAbsentMonitoringSync(
+        rows,
+        () => dataLoadId === state.dataLoadId &&
+          isAbsentMonitoringDashboard(),
+      ).then((syncData) => {
+        if (!syncData || dataLoadId !== state.dataLoadId ||
+          !isAbsentMonitoringDashboard()) {
+          return;
         }
         state.absentDetailsByKey = new Map(
           (Array.isArray(syncData.records) ? syncData.records : [])
@@ -2958,15 +2970,22 @@ async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
               ]];
             }),
         );
-        state.absentDetailsLoaded = dropdownOptionsLoaded;
-        state.absentDetailsLoadError = dropdownOptionsLoaded
-          ? ""
-          : `${detailLoadErrors.join(" ")} Editing is disabled until dropdown choices load.`;
-      } catch (error) {
+        state.absentSpreadsheetDetailsLoaded = true;
+        updateAbsentDetailsAvailability();
+        updateAbsentAttendanceNotice();
+        updateCrudControls();
+      }).catch((error) => {
+        if (dataLoadId !== state.dataLoadId || !isAbsentMonitoringDashboard()) {
+          return;
+        }
         state.absentAttendanceSyncError =
           `Spreadsheet sync failed: ${error instanceof Error ? error.message : String(error)}`;
+        state.absentSpreadsheetDetailsLoaded = false;
+        updateAbsentDetailsAvailability();
         console.error("Could not sync Absent Monitoring spreadsheet:", error);
-      }
+        updateAbsentAttendanceNotice();
+        updateCrudControls();
+      });
     }
     updateAbsentAttendanceDateBounds(previousFrom, previousTo);
     document.querySelector(".status-dot").classList.toggle(
@@ -7762,7 +7781,7 @@ async function saveAttendanceCell(
             "One or more assigned Attendance sheets could not be loaded; the Absent Monitoring spreadsheet was left unchanged.",
           );
         }
-        await syncAbsentMonitoringRows(snapshot.rows);
+        await queueAbsentMonitoringSync(snapshot.rows);
         toast("Attendance saved and Absent Monitoring spreadsheet synchronized.");
       } catch (syncError) {
         const message = syncError instanceof Error
