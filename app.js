@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v344",
-  "./styles.css?v=pwa-v344",
+  "./app.js?v=pwa-v345",
+  "./styles.css?v=pwa-v345",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -3006,7 +3006,9 @@ async function syncAbsentMonitoringAfterAttendanceEdits(generation) {
     if (!snapshot || generation !== absentAttendanceSyncGeneration) return;
     if (snapshot.loadErrors.length) {
       throw new Error(
-        "One or more assigned Attendance sheets could not be loaded; the Absent Monitoring spreadsheet was left unchanged.",
+        `One or more assigned Attendance sheets could not be loaded; the Absent Monitoring spreadsheet was left unchanged. ${
+          snapshot.loadErrors.slice(0, 3).join(" ")
+        }`,
       );
     }
     await queueAbsentMonitoringSync(
@@ -3014,7 +3016,8 @@ async function syncAbsentMonitoringAfterAttendanceEdits(generation) {
       () => generation === absentAttendanceSyncGeneration,
     );
     if (generation === absentAttendanceSyncGeneration) {
-      toast("Absent Monitoring was synchronized.");
+      state.absentAttendanceSyncError = "";
+      if (isAbsentMonitoringDashboard()) updateAbsentAttendanceNotice();
     }
   } catch (syncError) {
     if (generation !== absentAttendanceSyncGeneration) return;
@@ -3022,7 +3025,9 @@ async function syncAbsentMonitoringAfterAttendanceEdits(generation) {
       ? syncError.message
       : String(syncError);
     console.error("Attendance was saved, but Absent Monitoring sync failed:", syncError);
-    toast(`Attendance was saved, but Absent Monitoring sync failed: ${message}`);
+    state.absentAttendanceSyncError =
+      `Attendance was saved, but Absent Monitoring sync failed: ${message}`;
+    if (isAbsentMonitoringDashboard()) updateAbsentAttendanceNotice();
   }
 }
 
