@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v342",
-  "./styles.css?v=pwa-v342",
+  "./app.js?v=pwa-v343",
+  "./styles.css?v=pwa-v343",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -13305,11 +13305,13 @@ function renderMfrWeeklyReport() {
       average: state.mfrPlantillaSourceCount
         ? percentage(weekTotal.regularPost, weekTotal.required)
         : "—",
+      averageRowSpan: 2,
     },
     {
       key: "regularPost",
       label: "TOTAL REG. POST",
       target: "",
+      omitAverageCell: true,
       dailyValue: (day) => state.mfrPlantillaSourceCount
         ? day.regularPost
         : "—",
@@ -13393,7 +13395,7 @@ function renderMfrWeeklyReport() {
       summaryLabel: "TOTAL AVERAGE",
       target: "5%",
       dailyValue: (day) => percentage(day.absent, day.present),
-      total: percentage(weekTotal.absent, weekTotal.present),
+      total: percentage(weekTotal.absent, weekTotal.required),
       average: "",
     },
   ];
@@ -13418,14 +13420,19 @@ function renderMfrWeeklyReport() {
       metric.summaryLabel || metric.label,
       metric.target,
       metric.total,
-      metric.average || "",
-    ].forEach(
-      (value) => {
-        const cell = document.createElement("td");
-        cell.textContent = String(value ?? "").toUpperCase();
-        row.appendChild(cell);
-      },
-    );
+    ].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = String(value ?? "").toUpperCase();
+      row.appendChild(cell);
+    });
+    if (!metric.omitAverageCell) {
+      const averageCell = document.createElement("td");
+      if (metric.averageRowSpan) {
+        averageCell.rowSpan = metric.averageRowSpan;
+      }
+      averageCell.textContent = String(metric.average ?? "").toUpperCase();
+      row.appendChild(averageCell);
+    }
     els.mfrWeeklyBody.appendChild(row);
   });
 }
@@ -13536,11 +13543,13 @@ function renderMfrMonthlyReport() {
       average: state.mfrPlantillaSourceCount
         ? percentage(total.regularPost, total.required)
         : "—",
+      averageRowSpan: 2,
     },
     {
       key: "regularPost",
       label: "TOTAL REG. POST",
       target: "",
+      omitAverageCell: true,
       dailyValue: (day) => state.mfrPlantillaSourceCount
         ? day.regularPost
         : "—",
@@ -13621,7 +13630,7 @@ function renderMfrMonthlyReport() {
       label: "ABSENTEEISM AVERAGE",
       target: "5%",
       dailyValue: (day) => percentage(day.absent, day.present),
-      total: percentage(total.absent, total.present),
+      total: percentage(total.absent, total.required),
       average: "",
     },
   ];
@@ -13648,12 +13657,19 @@ function renderMfrMonthlyReport() {
       metric.label,
       metric.target,
       metric.total,
-      metric.average || "",
     ].forEach((value) => {
       const cell = document.createElement("td");
       cell.textContent = String(value ?? "").toUpperCase();
       row.appendChild(cell);
     });
+    if (!metric.omitAverageCell) {
+      const averageCell = document.createElement("td");
+      if (metric.averageRowSpan) {
+        averageCell.rowSpan = metric.averageRowSpan;
+      }
+      averageCell.textContent = String(metric.average ?? "").toUpperCase();
+      row.appendChild(averageCell);
+    }
     els.mfrMonthlyBody.appendChild(row);
   });
 }
