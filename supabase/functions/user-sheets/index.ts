@@ -5484,18 +5484,65 @@ Deno.serve(async (request: Request) => {
       const archiveMetadata = await googleApi(
         spreadsheetMetadataPath(archiveId),
       ) as SheetMetadata;
-      const archiveSheetName = (archiveMetadata.sheets || [])
-        .map((item) => item.properties?.title)
-        .find((title) => title === archiveFile.name);
+      const archiveSheet = (archiveMetadata.sheets || []).find((item) =>
+        item.properties?.title === archiveFile.name
+      );
+      const archiveSheetProperties = archiveSheet?.properties;
+      const archiveSheetName = archiveSheetProperties?.title;
       if (!archiveSheetName) {
         throw new HttpError(
           404,
           "The selected archive no longer contains its Attendance sheet.",
         );
       }
+      const rowCount = archiveSheetProperties?.gridProperties?.rowCount;
+      const columnCount = archiveSheetProperties?.gridProperties?.columnCount;
+      if (
+        typeof rowCount !== "number" || rowCount < 1 ||
+        typeof columnCount !== "number" || columnCount < 1
+      ) {
+        throw new HttpError(
+          500,
+          "Could not determine the size of the archived Attendance sheet.",
+        );
+      }
+      const scanEndColumnIndex = Math.min(
+        columnCount - 1,
+        googleSheetsMaxColumnIndex,
+      );
+      const archiveHeaderRange = sheetRange(
+        archiveSheetName,
+        `A1:${spreadsheetColumnName(scanEndColumnIndex)}50`,
+      );
+      const archiveHeaderResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(archiveId)}/values/${archiveHeaderRange}`,
+      );
+      const archiveHeaderValues = Array.isArray(archiveHeaderResult.values)
+        ? archiveHeaderResult.values as unknown[][]
+        : [];
+      let lastUsedColumnIndex = attendanceMaxColumnIndex;
+      archiveHeaderValues.forEach((row) => {
+        if (!Array.isArray(row)) return;
+        row.forEach((value, index) => {
+          if (hasCellData(value)) {
+            lastUsedColumnIndex = Math.max(lastUsedColumnIndex, index);
+          }
+        });
+      });
+      const endColumnIndex = Math.min(
+        Math.max(
+          lastUsedColumnIndex,
+          Math.min(columnCount - 1, attendanceMaxColumnIndex),
+        ),
+        googleSheetsMaxColumnIndex,
+      );
+      const archiveValuesRange = sheetRange(
+        archiveSheetName,
+        `A1:${spreadsheetColumnName(endColumnIndex)}${rowCount}`,
+      );
       const archiveValuesPath =
         `spreadsheets/${encodeURIComponent(archiveId)}/values/${
-          sheetRange(archiveSheetName, "A1:ZZ10000")
+          archiveValuesRange
         }`;
       const rawValueQuery = new URLSearchParams({
         valueRenderOption: "UNFORMATTED_VALUE",
