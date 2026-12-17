@@ -3318,6 +3318,42 @@ async function getDashboardSpreadsheet(
   ) as SheetMetadata;
 }
 
+const attendanceUpdateMetadataCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    metadata?: SheetMetadata;
+    pending?: Promise<SheetMetadata>;
+  }
+>();
+
+async function getAttendanceUpdateSpreadsheet(
+  spreadsheetId: string,
+): Promise<SheetMetadata> {
+  const cached = attendanceUpdateMetadataCache.get(spreadsheetId);
+  if (cached?.metadata && cached.expiresAt > Date.now()) {
+    return cached.metadata;
+  }
+  if (cached?.pending) return await cached.pending;
+
+  const pending = getDashboardSpreadsheet(spreadsheetId);
+  attendanceUpdateMetadataCache.set(spreadsheetId, {
+    expiresAt: 0,
+    pending,
+  });
+  try {
+    const metadata = await pending;
+    attendanceUpdateMetadataCache.set(spreadsheetId, {
+      expiresAt: Date.now() + 30_000,
+      metadata,
+    });
+    return metadata;
+  } catch (error) {
+    attendanceUpdateMetadataCache.delete(spreadsheetId);
+    throw error;
+  }
+}
+
 function findSheet(metadata: SheetMetadata, sheetName: string) {
   const sheet = metadata.sheets?.find((item) =>
     item.properties?.title === sheetName
@@ -3776,7 +3812,7 @@ function findAttendanceHeader(values: unknown[][]): {
     const row = values[rowIndex] || [];
     const empCodeColumns = row
       .map((cell, index) =>
-        ["empcode", "employeecode"].includes(normalizeHeader(cell))
+        ["empcode", "employeecode", "emploc"].includes(normalizeHeader(cell))
           ? index
           : -1
       )
@@ -5077,7 +5113,9 @@ Deno.serve(async (request: Request) => {
       });
     }
 
-    const metadata = await getDashboardSpreadsheet(spreadsheetId);
+    const metadata = action === "attendanceCellUpdate"
+      ? await getAttendanceUpdateSpreadsheet(spreadsheetId)
+      : await getDashboardSpreadsheet(spreadsheetId);
     const sheet = findSheet(metadata, sheetName);
 
     if (action === "attendanceArchiveCreate") {
@@ -6926,18 +6964,67 @@ Deno.serve(async (request: Request) => {
       const attendanceDate = typeof body.attendanceDate === "string"
         ? body.attendanceDate
         : "";
-      const headerResult = await googleApi(
-        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
-          sheetRange(
-            sheetName,
-            `A1:${spreadsheetColumnName(attendanceColumnMaxIndex)}50`,
-          )
-        }`,
+      const requestedRowNumber = body.rowNumber;
+      const requestedEmpCodeColumnIndex = body.empCodeColumnIndex;
+      const rowNumberHint = typeof requestedRowNumber === "number" &&
+          Number.isInteger(requestedRowNumber)
+        ? requestedRowNumber
+        : null;
+      const empCodeColumnIndexHint =
+        typeof requestedEmpCodeColumnIndex === "number" &&
+            Number.isInteger(requestedEmpCodeColumnIndex)
+          ? requestedEmpCodeColumnIndex
+          : null;
+      if (
+        (requestedRowNumber !== undefined ||
+          requestedEmpCodeColumnIndex !== undefined) &&
+        (rowNumberHint === null ||
+          empCodeColumnIndexHint === null ||
+          rowNumberHint < 1 ||
+          rowNumberHint > Math.min(rowCount, 10_000) ||
+          empCodeColumnIndexHint < 0 ||
+          empCodeColumnIndexHint > attendanceColumnMaxIndex)
+      ) {
+        throw new HttpError(400, "Refresh Attendance and choose the employee again.");
+      }
+      const attendanceBatchRange = (range: string) =>
+        `'${sheetName.replace(/'/g, "''")}'!${range}`;
+      const attendanceHeaderRange = attendanceBatchRange(
+        `A1:${spreadsheetColumnName(attendanceColumnMaxIndex)}50`,
       );
-      const headerValues = Array.isArray(headerResult.values)
-        ? headerResult.values as unknown[][]
+      const attendanceReadQuery = new URLSearchParams({
+        majorDimension: "ROWS",
+      });
+      attendanceReadQuery.append("ranges", attendanceHeaderRange);
+      if (rowNumberHint !== null && empCodeColumnIndexHint !== null) {
+        const empCodeColumn = spreadsheetColumnName(
+          empCodeColumnIndexHint,
+        );
+        attendanceReadQuery.append(
+          "ranges",
+          attendanceBatchRange(
+            `${empCodeColumn}1:${empCodeColumn}${Math.min(rowCount, 10_000)}`,
+          ),
+        );
+      }
+      const headerResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchGet?${attendanceReadQuery}`,
+      );
+      const attendanceValueRanges = Array.isArray(headerResult.valueRanges)
+        ? headerResult.valueRanges as Array<{ values?: unknown[][] }>
         : [];
+      const headerValues = attendanceValueRanges[0]?.values || [];
+      const hintedEmployeeCodeRows = attendanceValueRanges[1]?.values || [];
       const attendanceHeader = findAttendanceHeader(headerValues);
+      if (
+        empCodeColumnIndexHint !== null &&
+        empCodeColumnIndexHint !== attendanceHeader.empCodeColumnIndex
+      ) {
+        throw new HttpError(
+          409,
+          "The employee code column changed. Refresh Attendance and try again.",
+        );
+      }
       const headerRow = headerValues[attendanceHeader.rowNumber - 1] || [];
       const shiftColumnIndexes = headerRow
         .map((header, index) =>
@@ -7142,6 +7229,16 @@ Deno.serve(async (request: Request) => {
       if (firstEmployeeRowNumber > lastRowNumber) {
         throw new HttpError(404, "No employee rows were found in this attendance sheet.");
       }
+      if (
+        rowNumberHint !== null &&
+        (rowNumberHint < firstEmployeeRowNumber ||
+          rowNumberHint > lastRowNumber)
+      ) {
+        throw new HttpError(
+          409,
+          "The employee row changed. Refresh Attendance and try again.",
+        );
+      }
       if (createDateHeader) {
         if (rowCount > 10000 || (insertSubheaderRow && rowCount >= 10000)) {
           throw new HttpError(
@@ -7221,40 +7318,77 @@ Deno.serve(async (request: Request) => {
           }
         }
       }
-      const empCodeColumn = spreadsheetColumnName(
-        attendanceHeader.empCodeColumnIndex,
-      );
-      const employeeCodesResult = await googleApi(
-        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
-          sheetRange(
-            sheetName,
-            `${empCodeColumn}${firstEmployeeRowNumber}:${empCodeColumn}${lastRowNumber}`,
-          )
-        }`,
-      );
-      const employeeCodeRows = Array.isArray(employeeCodesResult.values)
-        ? employeeCodesResult.values as unknown[][]
-        : [];
       const normalizedEmpCode = empCode.toUpperCase();
-      const matchingRowNumbers = employeeCodeRows.flatMap((row, index) => {
-        const code = String(Array.isArray(row) ? row[0] ?? "" : "")
-          .trim()
-          .toUpperCase();
-        return code === normalizedEmpCode
-          ? [firstEmployeeRowNumber + index]
-          : [];
-      });
-      if (!matchingRowNumbers.length) {
-        throw new HttpError(404, `No employee was found with EMPCODE "${empCode}".`);
-      }
-      if (matchingRowNumbers.length > 1) {
-        throw new HttpError(
-          409,
-          `EMPCODE "${empCode}" is not unique. Correct the duplicate codes before editing.`,
+      let employeeRowNumber: number;
+      if (
+        rowNumberHint !== null &&
+        empCodeColumnIndexHint !== null
+      ) {
+        const matchingRowNumbers = hintedEmployeeCodeRows.flatMap(
+          (row, index) => {
+            const matchedRowNumber = index + 1;
+            const code = String(row[0] ?? "").trim().toUpperCase();
+            return matchedRowNumber >= firstEmployeeRowNumber &&
+                matchedRowNumber <= lastRowNumber &&
+                code === normalizedEmpCode
+              ? [matchedRowNumber]
+              : [];
+          },
         );
+        if (!matchingRowNumbers.length) {
+          throw new HttpError(
+            404,
+            `No employee was found with EMPCODE "${empCode}".`,
+          );
+        }
+        if (matchingRowNumbers.length > 1) {
+          throw new HttpError(
+            409,
+            `EMPCODE "${empCode}" is not unique. Correct the duplicate codes before editing.`,
+          );
+        }
+        if (matchingRowNumbers[0] !== rowNumberHint) {
+          throw new HttpError(
+            409,
+            "The employee row changed. Refresh Attendance and try again.",
+          );
+        }
+        employeeRowNumber = matchingRowNumbers[0];
+      } else {
+        const empCodeColumn = spreadsheetColumnName(
+          attendanceHeader.empCodeColumnIndex,
+        );
+        const employeeCodesResult = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+            sheetRange(
+              sheetName,
+              `${empCodeColumn}${firstEmployeeRowNumber}:${empCodeColumn}${lastRowNumber}`,
+            )
+          }`,
+        );
+        const employeeCodeRows = Array.isArray(employeeCodesResult.values)
+          ? employeeCodesResult.values as unknown[][]
+          : [];
+        const matchingRowNumbers = employeeCodeRows.flatMap((row, index) => {
+          const code = String(Array.isArray(row) ? row[0] ?? "" : "")
+            .trim()
+            .toUpperCase();
+          return code === normalizedEmpCode
+            ? [firstEmployeeRowNumber + index]
+            : [];
+        });
+        if (!matchingRowNumbers.length) {
+          throw new HttpError(404, `No employee was found with EMPCODE "${empCode}".`);
+        }
+        if (matchingRowNumbers.length > 1) {
+          throw new HttpError(
+            409,
+            `EMPCODE "${empCode}" is not unique. Correct the duplicate codes before editing.`,
+          );
+        }
+        employeeRowNumber = matchingRowNumbers[0];
       }
-      const rowNumber = matchingRowNumbers[0] +
-        (insertSubheaderRow ? 1 : 0);
+      const rowNumber = employeeRowNumber + (insertSubheaderRow ? 1 : 0);
       const cellData = value
         ? { userEnteredValue: { stringValue: value } }
         : {};
@@ -7359,6 +7493,9 @@ Deno.serve(async (request: Request) => {
         sheet.sheetId,
         requests,
       );
+      if (createDateHeader) {
+        attendanceUpdateMetadataCache.delete(spreadsheetId);
+      }
       return jsonResponse({
         updated: true,
         rowNumber,

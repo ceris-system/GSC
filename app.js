@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v343",
-  "./styles.css?v=pwa-v343",
+  "./app.js?v=pwa-v344",
+  "./styles.css?v=pwa-v344",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -2958,6 +2958,8 @@ async function syncAbsentMonitoringRows(rows) {
 }
 
 let absentMonitoringSyncQueue = Promise.resolve();
+let absentAttendanceSyncTimer = null;
+let absentAttendanceSyncGeneration = 0;
 
 function queueAbsentMonitoringSync(rows, shouldRun = () => true) {
   const pending = absentMonitoringSyncQueue.then(() => {
@@ -2969,6 +2971,59 @@ function queueAbsentMonitoringSync(rows, shouldRun = () => true) {
     () => undefined,
   );
   return pending;
+}
+
+function scheduleAbsentMonitoringSync() {
+  const generation = ++absentAttendanceSyncGeneration;
+  if (absentAttendanceSyncTimer !== null) {
+    window.clearTimeout(absentAttendanceSyncTimer);
+  }
+  absentAttendanceSyncTimer = window.setTimeout(() => {
+    absentAttendanceSyncTimer = null;
+    void syncAbsentMonitoringAfterAttendanceEdits(generation);
+  }, 1500);
+}
+
+async function syncAbsentMonitoringAfterAttendanceEdits(generation) {
+  if (generation !== absentAttendanceSyncGeneration) return;
+  if (state.attendanceCellSaveCount > 0) {
+    absentAttendanceSyncTimer = window.setTimeout(() => {
+      absentAttendanceSyncTimer = null;
+      void syncAbsentMonitoringAfterAttendanceEdits(generation);
+    }, 250);
+    return;
+  }
+
+  try {
+    const requests = getMfrAttendanceRequests();
+    if (!requests.length) {
+      throw new Error("No assigned Attendance sheets were found.");
+    }
+    const snapshot = await buildAbsentAttendanceSnapshot(
+      requests,
+      () => generation !== absentAttendanceSyncGeneration,
+    );
+    if (!snapshot || generation !== absentAttendanceSyncGeneration) return;
+    if (snapshot.loadErrors.length) {
+      throw new Error(
+        "One or more assigned Attendance sheets could not be loaded; the Absent Monitoring spreadsheet was left unchanged.",
+      );
+    }
+    await queueAbsentMonitoringSync(
+      snapshot.rows,
+      () => generation === absentAttendanceSyncGeneration,
+    );
+    if (generation === absentAttendanceSyncGeneration) {
+      toast("Absent Monitoring was synchronized.");
+    }
+  } catch (syncError) {
+    if (generation !== absentAttendanceSyncGeneration) return;
+    const message = syncError instanceof Error
+      ? syncError.message
+      : String(syncError);
+    console.error("Attendance was saved, but Absent Monitoring sync failed:", syncError);
+    toast(`Attendance was saved, but Absent Monitoring sync failed: ${message}`);
+  }
 }
 
 async function loadAbsentAttendanceData(dataLoadId = state.dataLoadId) {
@@ -7881,6 +7936,18 @@ async function saveAttendanceCell(
   const spreadsheetId = state.spreadsheetId;
   const sheetName = state.sheetName;
   const cell = editor.closest("td");
+  const empCodeIndex = getAttendanceMasterlistColumns()
+    .find((column) => column.label === "EMPCODE")?.index ?? -1;
+  const matchingRows = state.rows.filter((row) =>
+    String(row[empCodeIndex] ?? "").trim().toUpperCase() ===
+      empCode.toUpperCase()
+  );
+  const matchingIndex = matchingRows.length === 1
+    ? getStateRowIndex(matchingRows[0])
+    : -1;
+  const rowNumber = matchingIndex >= 0
+    ? state.rowNumbers[matchingIndex]
+    : undefined;
   state.attendanceCellSaveCount += 1;
   updateCrudControls();
   editor.disabled = true;
@@ -7893,6 +7960,8 @@ async function saveAttendanceCell(
       value,
       attendanceDate,
       field: attendanceField,
+      rowNumber,
+      empCodeColumnIndex: empCodeIndex,
     });
     if (
       state.spreadsheetId === spreadsheetId &&
@@ -7914,15 +7983,6 @@ async function saveAttendanceCell(
           });
         }
       }
-      const empCodeIndex = getAttendanceMasterlistColumns()
-        .find((column) => column.label === "EMPCODE")?.index ?? -1;
-      const matchingRows = state.rows.filter((row) =>
-        String(row[empCodeIndex] ?? "").trim().toUpperCase() ===
-          empCode.toUpperCase()
-      );
-      const matchingIndex = matchingRows.length === 1
-        ? getStateRowIndex(matchingRows[0])
-        : -1;
       if (
         matchingIndex >= 0 &&
         state.rowNumbers[matchingIndex] === result?.rowNumber
@@ -7939,29 +7999,7 @@ async function saveAttendanceCell(
     window.setTimeout(() => {
       if (cell?.dataset.saveState === "saved") delete cell.dataset.saveState;
     }, 1200);
-    if (attendanceField === "astat") {
-      try {
-        const requests = getMfrAttendanceRequests();
-        if (!requests.length) {
-          throw new Error("No assigned Attendance sheets were found.");
-        }
-        const snapshot = await buildAbsentAttendanceSnapshot(requests);
-        if (!snapshot) throw new Error("Attendance data loading was interrupted.");
-        if (snapshot.loadErrors.length) {
-          throw new Error(
-            "One or more assigned Attendance sheets could not be loaded; the Absent Monitoring spreadsheet was left unchanged.",
-          );
-        }
-        await queueAbsentMonitoringSync(snapshot.rows);
-        toast("Attendance saved and Absent Monitoring spreadsheet synchronized.");
-      } catch (syncError) {
-        const message = syncError instanceof Error
-          ? syncError.message
-          : String(syncError);
-        console.error("Attendance was saved, but Absent Monitoring sync failed:", syncError);
-        toast(`Attendance saved, but Absent Monitoring sync failed: ${message}`);
-      }
-    }
+    if (attendanceField === "astat") scheduleAbsentMonitoringSync();
   } catch (error) {
     editor.value = previousValue;
     if (cell) delete cell.dataset.saveState;
