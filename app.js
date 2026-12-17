@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v341",
-  "./styles.css?v=pwa-v341",
+  "./app.js?v=pwa-v342",
+  "./styles.css?v=pwa-v342",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -13302,7 +13302,9 @@ function renderMfrWeeklyReport() {
       label: "TOTAL REQUIRED",
       target: "",
       total: weekTotal.required,
-      average: "",
+      average: state.mfrPlantillaSourceCount
+        ? percentage(weekTotal.regularPost, weekTotal.required)
+        : "—",
     },
     {
       key: "regularPost",
@@ -13330,17 +13332,18 @@ function renderMfrWeeklyReport() {
     {
       key: "attendanceAverage",
       label: "ATTENDANCE AVERAGE",
+      summaryLabel: "TOTAL AVERAGE W/ RELIEVER",
       target: "95%",
       dailyValue: (day) => state.mfrPlantillaSourceCount
         ? percentage(day.regularPost + day.reliever, day.required)
         : "—",
-      total: "",
-      average: state.mfrPlantillaSourceCount
+      total: state.mfrPlantillaSourceCount
         ? percentage(
           weekTotal.regularPost + weekTotal.reliever,
           weekTotal.required,
         )
         : "—",
+      average: "",
     },
     {
       key: "manpowerLate",
@@ -13363,6 +13366,7 @@ function renderMfrWeeklyReport() {
     {
       key: "tardinessAverage",
       label: "TARDINESS AVERAGE",
+      summaryLabel: "TOTAL AVERAGE",
       target: "1.5%",
       dailyValue: (day) => state.mfrTardinessSourceCount
         ? percentage(day.manpowerLate, day.regularPost)
@@ -13386,10 +13390,11 @@ function renderMfrWeeklyReport() {
     {
       key: "absenteeismAverage",
       label: "ABSENTEEISM AVERAGE",
+      summaryLabel: "TOTAL AVERAGE",
       target: "5%",
       dailyValue: (day) => percentage(day.absent, day.present),
-      total: "",
-      average: percentage(weekTotal.absent, weekTotal.present),
+      total: percentage(weekTotal.absent, weekTotal.present),
+      average: "",
     },
   ];
   metrics.forEach((metric) => {
@@ -13409,7 +13414,12 @@ function renderMfrWeeklyReport() {
       cell.textContent = String(value).toUpperCase();
       row.appendChild(cell);
     });
-    [metric.label, metric.target, metric.total, metric.average || ""].forEach(
+    [
+      metric.summaryLabel || metric.label,
+      metric.target,
+      metric.total,
+      metric.average || "",
+    ].forEach(
       (value) => {
         const cell = document.createElement("td");
         cell.textContent = String(value ?? "").toUpperCase();
@@ -13523,7 +13533,9 @@ function renderMfrMonthlyReport() {
       label: "TOTAL REQUIRED",
       target: "",
       total: total.required,
-      average: "",
+      average: state.mfrPlantillaSourceCount
+        ? percentage(total.regularPost, total.required)
+        : "—",
     },
     {
       key: "regularPost",
@@ -13555,13 +13567,13 @@ function renderMfrMonthlyReport() {
       dailyValue: (day) => state.mfrPlantillaSourceCount
         ? percentage(day.regularPost + day.reliever, day.required)
         : "—",
-      total: "",
-      average: state.mfrPlantillaSourceCount
+      total: state.mfrPlantillaSourceCount
         ? percentage(
           total.regularPost + total.reliever,
           total.required,
         )
         : "—",
+      average: "",
     },
     {
       key: "manpowerLate",
@@ -13609,7 +13621,8 @@ function renderMfrMonthlyReport() {
       label: "ABSENTEEISM AVERAGE",
       target: "5%",
       dailyValue: (day) => percentage(day.absent, day.present),
-      average: percentage(total.absent, total.present),
+      total: percentage(total.absent, total.present),
+      average: "",
     },
   ];
   metrics.forEach((metric) => {
