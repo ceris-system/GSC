@@ -13558,7 +13558,7 @@ function renderMfrWeeklyReport() {
         ? percentage(day.manpowerLate, day.regularPost)
         : "—",
       total: state.mfrTardinessSourceCount
-        ? percentage(weekTotal.manpowerLate, weekTotal.present)
+        ? percentage(weekTotal.manpowerLate, weekTotal.regularPost)
         : "—",
     },
     {
@@ -13791,7 +13791,7 @@ function renderMfrMonthlyReport() {
       label: "TARDINESS AVERAGE",
       target: "1.5%",
       total: state.mfrTardinessSourceCount
-        ? percentage(total.manpowerLate, total.present)
+        ? percentage(total.manpowerLate, total.regularPost)
         : "—",
       dailyValue: (day) => state.mfrTardinessSourceCount
         ? percentage(day.manpowerLate, day.regularPost)
