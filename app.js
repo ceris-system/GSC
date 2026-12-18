@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v356",
-  "./styles.css?v=pwa-v356",
+  "./app.js?v=pwa-v357",
+  "./styles.css?v=pwa-v357",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -4885,16 +4885,27 @@ function renderManningSectionSummary() {
   els.manningSectionSummaryHead.appendChild(header.cloneNode(true));
   els.manningSectionSummarySpecialHead.appendChild(header);
 
-  const totalRow = document.createElement("tr");
-  totalRow.className = "manning-section-summary-total-row";
-  appendCell(totalRow, "TOTAL ALL SECTIONS");
-  [1, 2, 3].forEach(() => appendCell(totalRow, ""));
-  const totalClientReqCell = appendCell(totalRow, "0");
-  const totalActiveCell = appendCell(totalRow, "0");
-  const totalLackingCell = appendCell(totalRow, "0");
-  [7, 8].forEach(() => appendCell(totalRow, ""));
-  const totalForField = (fieldIndex) =>
-    rows.reduce((total, item) => {
+  const mainRows = rows.filter((item) =>
+    !MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item[0]))
+  );
+  const specialRows = rows.filter((item) =>
+    MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item[0]))
+  );
+  const createTotalRow = (label) => {
+    const row = document.createElement("tr");
+    row.className = "manning-section-summary-total-row";
+    appendCell(row, label);
+    [1, 2, 3].forEach(() => appendCell(row, ""));
+    const clientReqCell = appendCell(row, "0");
+    const activeCell = appendCell(row, "0");
+    const lackingCell = appendCell(row, "0");
+    [7, 8].forEach(() => appendCell(row, ""));
+    return { row, clientReqCell, activeCell, lackingCell };
+  };
+  const mainTotals = createTotalRow("TOTAL MAIN SECTIONS");
+  const specialTotals = createTotalRow("TOTAL SPECIAL SECTIONS");
+  const totalForField = (items, fieldIndex) =>
+    items.reduce((total, item) => {
       const value = Number(String(item[fieldIndex] ?? "").replace(/,/g, ""));
       return total + (Number.isFinite(value) ? value : 0);
     }, 0);
@@ -4902,19 +4913,28 @@ function renderManningSectionSummary() {
     const formatTotal = (value) => new Intl.NumberFormat("en-US", {
       maximumFractionDigits: 2,
     }).format(value);
-    const allCountsLoaded = state.manningRequirementsLoaded &&
-      state.manningSpecialCountsLoaded;
-    totalClientReqCell.textContent = allCountsLoaded
-      ? formatTotal(totalForField(4))
-      : "—";
-    totalActiveCell.textContent = allCountsLoaded
-      ? formatTotal(totalForField(5))
-      : "—";
-    totalLackingCell.textContent = allCountsLoaded
-      ? formatTotal(
-        rows.reduce((total, item) => total + getRequirementStatus(item).lacking, 0),
-      )
-      : "—";
+    const updateGroupTotals = (totals, items, countsLoaded) => {
+      totals.clientReqCell.textContent = countsLoaded
+        ? formatTotal(totalForField(items, 4))
+        : "—";
+      totals.activeCell.textContent = countsLoaded
+        ? formatTotal(totalForField(items, 5))
+        : "—";
+      totals.lackingCell.textContent = countsLoaded
+        ? formatTotal(
+          items.reduce(
+            (total, item) => total + getRequirementStatus(item).lacking,
+            0,
+          ),
+        )
+        : "—";
+    };
+    updateGroupTotals(mainTotals, mainRows, state.manningRequirementsLoaded);
+    updateGroupTotals(
+      specialTotals,
+      specialRows,
+      state.manningSpecialCountsLoaded,
+    );
   };
   const collectEdits = () => {
     const edits = { ...state.manningSummaryEdits };
@@ -5030,7 +5050,8 @@ function renderManningSectionSummary() {
     rowBody.appendChild(row);
   });
   updateTotals();
-  els.manningSectionSummaryBody.appendChild(totalRow);
+  els.manningSectionSummaryBody.appendChild(mainTotals.row);
+  els.manningSectionSummarySpecialBody.appendChild(specialTotals.row);
   renderManningSectionSummaryChart(rows);
   if (!state.manningRequirementsLoaded) {
     const existingNotice = els.manningSectionSummaryNotice.textContent.trim();
