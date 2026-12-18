@@ -1682,6 +1682,23 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .manning-section-summary-table input:focus {
   border-bottom: 1px solid currentColor;
 }
+.manning-section-summary-table-panels {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.manning-section-summary-table-panel {
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+.manning-section-summary-table-panel h3 {
+  margin: 0 0 5px;
+  color: #24364b;
+  font-size: 10px;
+  letter-spacing: .04em;
+}
 .manning-section-summary-actions {
   display: flex;
   align-items: center;
@@ -1777,7 +1794,36 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .manning-summary-bar-chart {
   min-height: 0;
   flex: 1;
+  overflow: visible;
+}
+.manning-summary-bar-charts {
+  min-height: 0;
+  flex: 1;
   overflow: auto;
+}
+.manning-summary-bar-chart-group {
+  display: flex;
+  flex-direction: column;
+  min-height: 320px;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #dfe5ec;
+  border-radius: 4px;
+  background: #fff;
+}
+.manning-summary-bar-chart-group + .manning-summary-bar-chart-group {
+  margin-top: 8px;
+}
+.manning-summary-bar-chart-group h4,
+.manning-summary-heatmap-group h4 {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: #f1f4f8;
+  color: #536276;
+  font-size: 9px;
+  letter-spacing: .04em;
 }
 .manning-summary-bar-svg {
   display: block;
@@ -1785,6 +1831,10 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   min-width: 720px;
   height: auto;
   font-family: "Roboto Mono", monospace;
+}
+#manningSummarySpecialBarChart .manning-summary-bar-svg {
+  width: min(100%, 500px);
+  min-width: 500px;
 }
 .manning-summary-bar-svg .bar-heading {
   fill: #5d6875;
@@ -1849,6 +1899,15 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   min-height: 0;
   flex: 1;
   overflow: auto;
+}
+.manning-summary-heatmap-group + .manning-summary-heatmap-group {
+  margin-top: 8px;
+}
+.manning-summary-heatmap-group {
+  padding: 4px;
+  border: 1px solid #dfe5ec;
+  border-radius: 4px;
+  background: #fff;
 }
 .manning-summary-heatmap-table {
   width: 100%;

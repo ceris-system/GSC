@@ -611,10 +611,22 @@
         <section class="summary-report-panel manning-section-summary-panel" aria-label="Manning totals by section">
           <p id="manningSectionSummaryNotice" class="summary-report-notice hidden" role="status"></p>
           <div id="manningSectionSummaryTableView" class="summary-report-table-scroll">
-            <table class="summary-report-table manning-section-summary-table">
-              <thead id="manningSectionSummaryHead"></thead>
-              <tbody id="manningSectionSummaryBody"></tbody>
-            </table>
+            <div class="manning-section-summary-table-panels">
+              <section class="manning-section-summary-table-panel" aria-label="Main sections">
+                <h3>MAIN SECTIONS</h3>
+                <table class="summary-report-table manning-section-summary-table">
+                  <thead id="manningSectionSummaryHead"></thead>
+                  <tbody id="manningSectionSummaryBody"></tbody>
+                </table>
+              </section>
+              <section class="manning-section-summary-table-panel" aria-label="Special sections">
+                <h3>SPECIAL SECTIONS</h3>
+                <table class="summary-report-table manning-section-summary-table">
+                  <thead id="manningSectionSummarySpecialHead"></thead>
+                  <tbody id="manningSectionSummarySpecialBody"></tbody>
+                </table>
+              </section>
+            </div>
           </div>
           <div id="manningSectionSummaryChartView" class="manning-section-summary-chart-view hidden" aria-label="Active compared with required staffing by section">
             <div id="manningSectionSummaryChart" class="manning-section-summary-chart">
@@ -635,7 +647,16 @@
                     <span><i class="required"></i> Required</span>
                     <span><i class="active"></i> Active</span>
                   </div>
-                  <div id="manningSummaryBarChart" class="manning-summary-bar-chart"></div>
+                  <div class="manning-summary-bar-charts">
+                    <section class="manning-summary-bar-chart-group" aria-label="Main section chart">
+                      <h4>MAIN SECTIONS</h4>
+                      <div id="manningSummaryBarChart" class="manning-summary-bar-chart"></div>
+                    </section>
+                    <section class="manning-summary-bar-chart-group" aria-label="Special section chart">
+                      <h4>SPECIAL SECTIONS</h4>
+                      <div id="manningSummarySpecialBarChart" class="manning-summary-bar-chart"></div>
+                    </section>
+                  </div>
                 </section>
                 <section class="manning-summary-panel manning-summary-pie-panel">
                   <h3>SECTION STATUS</h3>

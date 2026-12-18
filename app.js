@@ -460,6 +460,11 @@ const ATTENDANCE_MANNING_SHIFT_ONLY_FIELDS = [
 const ATTENDANCE_MANNING_STATUS_ONLY_FIELDS = [
   { field: "astat", label: "A.STAT", offset: 0 },
 ];
+const MANNING_SPECIAL_SECTION_KEYS = new Set([
+  "compliancereliever",
+  "crosstraineepm",
+  "relievergenworker",
+]);
 const ATTENDANCE_CROSS_TRAINING_LEGACY_FIELDS = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
@@ -1256,11 +1261,14 @@ const els = {
   manningSectionSummaryNotice: document.querySelector("#manningSectionSummaryNotice"),
   manningSectionSummaryHead: document.querySelector("#manningSectionSummaryHead"),
   manningSectionSummaryBody: document.querySelector("#manningSectionSummaryBody"),
+  manningSectionSummarySpecialHead: document.querySelector("#manningSectionSummarySpecialHead"),
+  manningSectionSummarySpecialBody: document.querySelector("#manningSectionSummarySpecialBody"),
   manningSectionSummaryTableView: document.querySelector("#manningSectionSummaryTableView"),
   manningSectionSummaryChartView: document.querySelector("#manningSectionSummaryChartView"),
   manningSummaryTotalRequired: document.querySelector("#manningSummaryTotalRequired"),
   manningSummaryTotalActive: document.querySelector("#manningSummaryTotalActive"),
   manningSummaryBarChart: document.querySelector("#manningSummaryBarChart"),
+  manningSummarySpecialBarChart: document.querySelector("#manningSummarySpecialBarChart"),
   manningSummaryPieChart: document.querySelector("#manningSummaryPieChart"),
   manningSummaryPieLegend: document.querySelector("#manningSummaryPieLegend"),
   manningSummaryHeatmap: document.querySelector("#manningSummaryHeatmap"),
@@ -4610,6 +4618,8 @@ function renderManningSectionSummary() {
   els.manningSectionSummaryNotice.classList.add("hidden");
   els.manningSectionSummaryHead.replaceChildren();
   els.manningSectionSummaryBody.replaceChildren();
+  els.manningSectionSummarySpecialHead.replaceChildren();
+  els.manningSectionSummarySpecialBody.replaceChildren();
   els.manningSectionSummaryTableView.classList.add("hidden");
   els.manningSectionSummaryChartView.classList.remove("hidden");
   els.manningSectionSummaryChartButton.textContent = "SHOW TABLE";
@@ -4711,11 +4721,12 @@ function renderManningSectionSummary() {
     "STATUS",
     "NAME OF RELIEVER",
   ].forEach((label) => appendCell(header, label, true));
-  els.manningSectionSummaryHead.appendChild(header);
+  els.manningSectionSummaryHead.appendChild(header.cloneNode(true));
+  els.manningSectionSummarySpecialHead.appendChild(header);
 
   const totalRow = document.createElement("tr");
   totalRow.className = "manning-section-summary-total-row";
-  appendCell(totalRow, "TOTAL");
+  appendCell(totalRow, "TOTAL ALL SECTIONS");
   [1, 2, 3].forEach(() => appendCell(totalRow, ""));
   const totalClientReqCell = appendCell(totalRow, "0");
   const totalActiveCell = appendCell(totalRow, "0");
@@ -4779,6 +4790,9 @@ function renderManningSectionSummary() {
   };
   rows.forEach((item) => {
     const row = document.createElement("tr");
+    const rowBody = MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item[0]))
+      ? els.manningSectionSummarySpecialBody
+      : els.manningSectionSummaryBody;
     appendCell(row, item[0]);
     [1, 2, 3, 4].forEach((fieldIndex) => {
       const cell = document.createElement("td");
@@ -4830,7 +4844,7 @@ function renderManningSectionSummary() {
     reliever.addEventListener("change", save);
     relieverCell.appendChild(reliever);
     row.appendChild(relieverCell);
-    els.manningSectionSummaryBody.appendChild(row);
+    rowBody.appendChild(row);
   });
   updateTotals();
   els.manningSectionSummaryBody.appendChild(totalRow);
@@ -4883,109 +4897,132 @@ function renderManningSectionSummaryChart(rows) {
     ? format(metrics.reduce((total, item) => total + item.active, 0))
     : "—";
 
-  const largestValue = Math.max(
-    1,
-    ...metrics.flatMap(({ required, active }) => [required, active]),
-  );
-  const maxValue = Math.max(10, Math.ceil(largestValue / 10) * 10);
-  const chartWidth = Math.max(900, metrics.length * 62 + 80);
-  const left = 48;
-  const right = 28;
-  const top = 42;
-  const plotHeight = 235;
-  const bottom = 128;
-  const chartHeight = top + plotHeight + bottom;
-  const plotWidth = chartWidth - left - right;
-  const groupWidth = plotWidth / Math.max(metrics.length, 1);
-  const barWidth = Math.min(18, groupWidth * 0.3);
-  const barDepth = 6;
-  const pairGap = 5;
-  const barSvg = document.createElementNS(svgNamespace, "svg");
-  barSvg.classList.add("manning-summary-bar-svg");
-  barSvg.setAttribute("viewBox", `0 0 ${chartWidth} ${chartHeight}`);
-  barSvg.setAttribute("role", "img");
-  barSvg.setAttribute("aria-label", "Required and active staffing by section");
-  const addBarElement = (tagName, attributes, text = "") => {
-    const element = document.createElementNS(svgNamespace, tagName);
-    Object.entries(attributes).forEach(([name, value]) =>
-      element.setAttribute(name, String(value))
+  const renderBarChart = (chartMetrics, container, ariaLabel, minChartWidth) => {
+    const largestValue = Math.max(
+      1,
+      ...chartMetrics.flatMap(({ required, active }) => [required, active]),
     );
-    if (text) element.textContent = text;
-    barSvg.appendChild(element);
-    return element;
-  };
-  addBarElement("text", {
-    x: left,
-    y: 16,
-    class: "bar-heading",
-  }, "EMPLOYEE COUNT");
-  for (let tick = 0; tick <= 4; tick += 1) {
-    const value = (maxValue / 4) * tick;
-    const y = top + plotHeight - (plotHeight / 4) * tick;
-    addBarElement("line", {
-      x1: left,
-      y1: y,
-      x2: chartWidth - right,
-      y2: y,
-      class: "bar-grid-line",
-    });
+    const maxValue = Math.max(10, Math.ceil(largestValue / 10) * 10);
+    const chartWidth = Math.max(
+      minChartWidth,
+      chartMetrics.length * 62 + 80,
+    );
+    const left = 48;
+    const right = 28;
+    const top = 42;
+    const plotHeight = 235;
+    const bottom = 128;
+    const chartHeight = top + plotHeight + bottom;
+    const plotWidth = chartWidth - left - right;
+    const groupWidth = plotWidth / Math.max(chartMetrics.length, 1);
+    const barWidth = Math.min(18, groupWidth * 0.3);
+    const barDepth = 6;
+    const pairGap = 5;
+    const barSvg = document.createElementNS(svgNamespace, "svg");
+    barSvg.classList.add("manning-summary-bar-svg");
+    barSvg.setAttribute("viewBox", `0 0 ${chartWidth} ${chartHeight}`);
+    barSvg.setAttribute("role", "img");
+    barSvg.setAttribute("aria-label", ariaLabel);
+    const addBarElement = (tagName, attributes, text = "") => {
+      const element = document.createElementNS(svgNamespace, tagName);
+      Object.entries(attributes).forEach(([name, value]) =>
+        element.setAttribute(name, String(value))
+      );
+      if (text) element.textContent = text;
+      barSvg.appendChild(element);
+      return element;
+    };
     addBarElement("text", {
-      x: left - 8,
-      y: y + 3,
-      "text-anchor": "end",
-      class: "bar-axis-label",
-    }, format(value));
-  }
-  metrics.forEach(({ section, required, active }, index) => {
-    const centerX = left + groupWidth * (index + 0.5);
-    const pairWidth = barWidth * 2 + pairGap;
-    const baseY = top + plotHeight;
-    [
-      { label: "Required", value: required, className: "required" },
-      { label: "Active", value: active, className: "active" },
-    ].forEach((bar, seriesIndex) => {
-      const x = centerX - pairWidth / 2 +
-        seriesIndex * (barWidth + pairGap);
-      const barHeight = (bar.value / maxValue) * plotHeight;
-      const y = baseY - barHeight;
-      if (barHeight > 0) {
-        addBarElement("path", {
-          d: `M ${x + barWidth} ${y} L ${x + barWidth + barDepth} ${y - barDepth} L ${x + barWidth + barDepth} ${baseY - barDepth} L ${x + barWidth} ${baseY} Z`,
-          class: `bar-side ${bar.className}`,
-        });
-        addBarElement("path", {
-          d: `M ${x} ${y} L ${x + barDepth} ${y - barDepth} L ${x + barWidth + barDepth} ${y - barDepth} L ${x + barWidth} ${y} Z`,
-          class: `bar-top ${bar.className}`,
-        });
-        const rect = addBarElement("rect", {
-          x,
-          y,
-          width: barWidth,
-          height: barHeight,
-          class: `bar-fill ${bar.className}`,
-        });
-        const title = document.createElementNS(svgNamespace, "title");
-        title.textContent = `${section} - ${bar.label}: ${format(bar.value)}`;
-        rect.appendChild(title);
-      }
+      x: left,
+      y: 16,
+      class: "bar-heading",
+    }, "EMPLOYEE COUNT");
+    for (let tick = 0; tick <= 4; tick += 1) {
+      const value = (maxValue / 4) * tick;
+      const y = top + plotHeight - (plotHeight / 4) * tick;
+      addBarElement("line", {
+        x1: left,
+        y1: y,
+        x2: chartWidth - right,
+        y2: y,
+        class: "bar-grid-line",
+      });
       addBarElement("text", {
-        x: x + (barWidth + barDepth) / 2,
-        y: Math.max(barHeight ? y - 5 : baseY - 5, top - 4),
-        "text-anchor": "middle",
-        class: "bar-value",
-      }, format(bar.value));
+        x: left - 8,
+        y: y + 3,
+        "text-anchor": "end",
+        class: "bar-axis-label",
+      }, format(value));
+    }
+    chartMetrics.forEach(({ section, required, active }, index) => {
+      const centerX = left + groupWidth * (index + 0.5);
+      const pairWidth = barWidth * 2 + pairGap;
+      const baseY = top + plotHeight;
+      [
+        { label: "Required", value: required, className: "required" },
+        { label: "Active", value: active, className: "active" },
+      ].forEach((bar, seriesIndex) => {
+        const x = centerX - pairWidth / 2 +
+          seriesIndex * (barWidth + pairGap);
+        const barHeight = (bar.value / maxValue) * plotHeight;
+        const y = baseY - barHeight;
+        if (barHeight > 0) {
+          addBarElement("path", {
+            d: `M ${x + barWidth} ${y} L ${x + barWidth + barDepth} ${y - barDepth} L ${x + barWidth + barDepth} ${baseY - barDepth} L ${x + barWidth} ${baseY} Z`,
+            class: `bar-side ${bar.className}`,
+          });
+          addBarElement("path", {
+            d: `M ${x} ${y} L ${x + barDepth} ${y - barDepth} L ${x + barWidth + barDepth} ${y - barDepth} L ${x + barWidth} ${y} Z`,
+            class: `bar-top ${bar.className}`,
+          });
+          const rect = addBarElement("rect", {
+            x,
+            y,
+            width: barWidth,
+            height: barHeight,
+            class: `bar-fill ${bar.className}`,
+          });
+          const title = document.createElementNS(svgNamespace, "title");
+          title.textContent = `${section} - ${bar.label}: ${format(bar.value)}`;
+          rect.appendChild(title);
+        }
+        addBarElement("text", {
+          x: x + (barWidth + barDepth) / 2,
+          y: Math.max(barHeight ? y - 5 : baseY - 5, top - 4),
+          "text-anchor": "middle",
+          class: "bar-value",
+        }, format(bar.value));
+      });
+      const labelX = centerX + groupWidth * 0.36;
+      const labelY = baseY + 18;
+      addBarElement("text", {
+        x: labelX,
+        y: labelY,
+        transform: `rotate(-52 ${labelX} ${labelY})`,
+        "text-anchor": "end",
+        class: "bar-section-label",
+      }, section);
     });
-    const labelX = centerX + groupWidth * 0.36;
-    const labelY = baseY + 18;
-    addBarElement("text", {
-      x: labelX,
-      y: labelY,
-      transform: `rotate(-52 ${labelX} ${labelY})`,
-      "text-anchor": "end",
-      class: "bar-section-label",
-    }, section);
-  });
-  els.manningSummaryBarChart.replaceChildren(barSvg);
+    container.replaceChildren(barSvg);
+  };
+  const mainMetrics = metrics.filter((item) =>
+    !MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item.section))
+  );
+  const specialMetrics = metrics.filter((item) =>
+    MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item.section))
+  );
+  renderBarChart(
+    mainMetrics,
+    els.manningSummaryBarChart,
+    "Required and active staffing by main section",
+    900,
+  );
+  renderBarChart(
+    specialMetrics,
+    els.manningSummarySpecialBarChart,
+    "Required and active staffing by special section",
+    500,
+  );
 
   const completeCount = metrics.filter(({ status }) => status === "COMPLETE").length;
   const pendingCount = metrics.length - completeCount;
@@ -5052,52 +5089,64 @@ function renderManningSectionSummaryChart(rows) {
     els.manningSummaryPieLegend.appendChild(item);
   });
 
-  const heatmap = document.createElement("table");
-  heatmap.className = "manning-summary-heatmap-table";
-  const heatmapHead = document.createElement("thead");
-  const headingRow = document.createElement("tr");
-  ["SECTION", "SEASONAL", "CLIENT REQ", "ACTIVE", "LACKING"].forEach((label) => {
-    const cell = document.createElement("th");
-    cell.scope = "col";
-    cell.textContent = label;
-    headingRow.appendChild(cell);
-  });
-  heatmapHead.appendChild(headingRow);
-  heatmap.appendChild(heatmapHead);
-  const heatmapBody = document.createElement("tbody");
   const columns = ["seasonal", "client", "active", "lacking"];
-  const columnMaxima = columns.map((key) =>
-    Math.max(1, ...metrics.map((item) => Math.abs(item[key])))
-  );
-  metrics.forEach((item) => {
-    const row = document.createElement("tr");
-    const sectionCell = document.createElement("th");
-    sectionCell.scope = "row";
-    sectionCell.textContent = item.section;
-    row.appendChild(sectionCell);
-    columns.forEach((key, index) => {
-      const value = item[key];
-      const intensity = Math.abs(value) / columnMaxima[index];
-      const cell = document.createElement("td");
-      cell.textContent = format(value);
-      if (key === "lacking") {
-        const color = value > 0
-          ? [240, 120, 54]
-          : value < 0
-          ? [59, 111, 196]
-          : [29, 154, 114];
-        cell.style.backgroundColor =
-          `rgba(${color.join(",")},${0.1 + intensity * 0.48})`;
-      } else {
-        cell.style.backgroundColor =
-          `rgba(59,111,196,${0.08 + intensity * 0.42})`;
-      }
-      row.appendChild(cell);
+  const renderHeatmapGroup = (title, groupMetrics) => {
+    const group = document.createElement("section");
+    group.className = "manning-summary-heatmap-group";
+    const heading = document.createElement("h4");
+    heading.textContent = title;
+    group.appendChild(heading);
+    const heatmap = document.createElement("table");
+    heatmap.className = "manning-summary-heatmap-table";
+    const heatmapHead = document.createElement("thead");
+    const headingRow = document.createElement("tr");
+    ["SECTION", "SEASONAL", "CLIENT REQ", "ACTIVE", "LACKING"].forEach((label) => {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = label;
+      headingRow.appendChild(cell);
     });
-    heatmapBody.appendChild(row);
-  });
-  heatmap.appendChild(heatmapBody);
-  els.manningSummaryHeatmap.replaceChildren(heatmap);
+    heatmapHead.appendChild(headingRow);
+    heatmap.appendChild(heatmapHead);
+    const heatmapBody = document.createElement("tbody");
+    const columnMaxima = columns.map((key) =>
+      Math.max(1, ...groupMetrics.map((item) => Math.abs(item[key])))
+    );
+    groupMetrics.forEach((item) => {
+      const row = document.createElement("tr");
+      const sectionCell = document.createElement("th");
+      sectionCell.scope = "row";
+      sectionCell.textContent = item.section;
+      row.appendChild(sectionCell);
+      columns.forEach((key, index) => {
+        const value = item[key];
+        const intensity = Math.abs(value) / columnMaxima[index];
+        const cell = document.createElement("td");
+        cell.textContent = format(value);
+        if (key === "lacking") {
+          const color = value > 0
+            ? [240, 120, 54]
+            : value < 0
+            ? [59, 111, 196]
+            : [29, 154, 114];
+          cell.style.backgroundColor =
+            `rgba(${color.join(",")},${0.1 + intensity * 0.48})`;
+        } else {
+          cell.style.backgroundColor =
+            `rgba(59,111,196,${0.08 + intensity * 0.42})`;
+        }
+        row.appendChild(cell);
+      });
+      heatmapBody.appendChild(row);
+    });
+    heatmap.appendChild(heatmapBody);
+    group.appendChild(heatmap);
+    return group;
+  };
+  els.manningSummaryHeatmap.replaceChildren(
+    renderHeatmapGroup("MAIN SECTIONS", mainMetrics),
+    renderHeatmapGroup("SPECIAL SECTIONS", specialMetrics),
+  );
 }
 
 function getManningSummaryLocalStorageKey() {
