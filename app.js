@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v349",
-  "./styles.css?v=pwa-v349",
+  "./app.js?v=pwa-v350",
+  "./styles.css?v=pwa-v350",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -4712,7 +4712,6 @@ async function loadManningSpecialAttendanceCounts(loadToken) {
     );
   }
   const requiredTabs = [
-    { key: "attendancereliever", label: "ATTENDANCE RELIEVER" },
     { key: "attendancecrosstraining", label: "ATTENDANCE CROSS TRAINING" },
   ];
   const sheetNames = requiredTabs.map((tab) =>
@@ -5218,6 +5217,11 @@ function renderManningSectionSummaryChart(rows) {
       "NO STAFFING DATA",
       label,
     );
+    const completeLegendItem = [...legend.children].find((item) =>
+      item.querySelector(".attendance-summary-chart-legend-label")
+        ?.textContent === "COMPLETE"
+    );
+    completeLegendItem?.remove();
   };
   renderStatusPie(
     metrics,
