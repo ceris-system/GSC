@@ -1187,16 +1187,13 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .attendance-toolbar-group .search-wrap { flex: 1 1 280px; min-width: 0; }
 .attendance-year-end-notice {
   display: flex;
-  flex: 0 1 390px;
+  flex: 1 1 620px;
   align-items: center;
-  width: 390px;
+  width: 620px;
   min-width: 0;
   min-height: 42px;
   overflow: hidden;
-  padding: 0 8px;
-  border: 1px solid #f0b5b5;
-  border-radius: 7px;
-  background: #fff1f1;
+  padding: 0 6px;
   color: #c62828;
   font-size: 16px;
   font-weight: 700;
@@ -1218,8 +1215,8 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   animation-play-state: paused;
 }
 @keyframes attendance-year-end-backup-scroll {
-  from { transform: translateX(-50%); }
-  to { transform: translateX(0); }
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
 }
 @keyframes attendance-year-end-backup-blink {
   50% { opacity: 0.3; }
@@ -3133,8 +3130,9 @@ dialog.reset-credential-dialog .dialog-actions { margin-top: 12px; }
     justify-content: flex-start;
     gap: 6px;
   }
-  .attendance-toolbar-group { width: 100%; min-width: 0; }
+  .attendance-toolbar-group { width: 100%; min-width: 0; flex-wrap: wrap; }
   .attendance-toolbar-group .search-wrap { flex-basis: 0; }
+  .attendance-year-end-notice { flex: 1 1 100%; width: 100%; }
   .source-bar label { flex-basis: 100%; }
   .summary-report-dialog-header { min-height: 56px; padding: 9px 14px; }
   .summary-report-panel { padding: 10px 12px; }
