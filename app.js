@@ -462,9 +462,14 @@ const ATTENDANCE_MANNING_STATUS_ONLY_FIELDS = [
 ];
 const MANNING_SPECIAL_SECTION_KEYS = new Set([
   "compliancereliever",
-  "crosstraineepm",
   "relievergenworker",
+  "crosstraineepm",
 ]);
+const MANNING_SPECIAL_SECTION_ORDER = [
+  "compliancereliever",
+  "relievergenworker",
+  "crosstraineepm",
+];
 const MANNING_SPECIAL_ATTENDANCE_SPREADSHEET_ID =
   "1yeQDQvGy0yapeologFclg9qg2WWbBOmOZ8XnMVm8PkU";
 const MANNING_SECTION_SUMMARY_BASELINE_SECTIONS = [
@@ -4667,9 +4672,20 @@ function getManningSpecialAttendanceCounts(attendanceSheets) {
       { requiredEmployees: new Set(), activeEmployees: new Set() },
     ]),
   );
+  const sectionsBySheet = new Map([
+    ["attendancereliever", new Set([
+      "compliancereliever",
+      "relievergenworker",
+    ])],
+    ["attendancecrosstraining", new Set(["crosstraineepm"])],
+  ]);
   attendanceSheets.forEach((sheet) => {
+    const sheetSections = sectionsBySheet.get(normalizeHeader(sheet.sheetName));
+    if (!sheetSections) return;
     sheet.rows.forEach((employee) => {
-      const sectionCounts = employeeCounts.get(normalizeHeader(employee.area));
+      const sectionKey = normalizeHeader(employee.area);
+      if (!sheetSections.has(sectionKey)) return;
+      const sectionCounts = employeeCounts.get(sectionKey);
       const employeeKey = getMfrEmployeeKey(employee);
       if (!sectionCounts || !employeeKey) return;
       sectionCounts.requiredEmployees.add(employeeKey);
@@ -4712,6 +4728,7 @@ async function loadManningSpecialAttendanceCounts(loadToken) {
     );
   }
   const requiredTabs = [
+    { key: "attendancereliever", label: "ATTENDANCE RELIEVER" },
     { key: "attendancecrosstraining", label: "ATTENDANCE CROSS TRAINING" },
   ];
   const sheetNames = requiredTabs.map((tab) =>
@@ -4941,7 +4958,18 @@ function renderManningSectionSummary() {
       els.manningSectionSummaryNotice.classList.remove("hidden");
     }
   };
-  rows.forEach((item) => {
+  const rowsForTables = [
+    ...rows.filter((item) =>
+      !MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item[0]))
+    ),
+    ...rows.filter((item) =>
+      MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item[0]))
+    ).sort((first, second) =>
+      MANNING_SPECIAL_SECTION_ORDER.indexOf(normalizeHeader(first[0])) -
+      MANNING_SPECIAL_SECTION_ORDER.indexOf(normalizeHeader(second[0]))
+    ),
+  ];
+  rowsForTables.forEach((item) => {
     const row = document.createElement("tr");
     const rowBody = MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item[0]))
       ? els.manningSectionSummarySpecialBody
@@ -5055,6 +5083,9 @@ function renderManningSectionSummaryChart(rows) {
   );
   const specialMetrics = metrics.filter((item) =>
     MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item.section))
+  ).sort((first, second) =>
+    MANNING_SPECIAL_SECTION_ORDER.indexOf(normalizeHeader(first.section)) -
+    MANNING_SPECIAL_SECTION_ORDER.indexOf(normalizeHeader(second.section))
   );
   const format = (value) => new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 2,
