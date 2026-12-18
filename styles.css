@@ -1198,6 +1198,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   font-size: 16px;
   font-weight: 700;
   line-height: 1.25;
+  text-transform: uppercase;
 }
 .attendance-year-end-backup-marquee {
   display: flex;
