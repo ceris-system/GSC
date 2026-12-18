@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v353",
-  "./styles.css?v=pwa-v353",
+  "./app.js?v=pwa-v354",
+  "./styles.css?v=pwa-v354",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -470,27 +470,13 @@ const MANNING_SPECIAL_SECTION_ORDER = [
   "relievergenworker",
   "crosstraineepm",
 ];
+const MANNING_SPECIAL_SECTION_LABELS = new Map([
+  ["compliancereliever", "COMPLIANCE - RELIEVER"],
+  ["relievergenworker", "RELIEVER - GEN WORKER"],
+  ["crosstraineepm", "CROSS TRAINEE - PM"],
+]);
 const MANNING_SPECIAL_ATTENDANCE_SPREADSHEET_ID =
   "1yeQDQvGy0yapeologFclg9qg2WWbBOmOZ8XnMVm8PkU";
-const MANNING_SECTION_SUMMARY_BASELINE_SECTIONS = [
-  "COMPLIANCE",
-  "COMPLIANCE - RELIEVER",
-  "COORDINATOR",
-  "CROSS TRAINEE - PM",
-  "FG",
-  "FG-SANDOVAL",
-  "FLO",
-  "FLO - BUFFER",
-  "PM",
-  "PRE-WEIGHING",
-  "RAW MAT",
-  "RELIEVER - GEN WORKER",
-  "SALES",
-  "Transport",
-  "WASHING AREA",
-  "WIP",
-  "WIP - SEASONAL",
-];
 const ATTENDANCE_CROSS_TRAINING_LEGACY_FIELDS = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
@@ -4621,11 +4607,7 @@ function addManningSectionCounts(request, payload, counts) {
 }
 
 function getManningSummaryTotalRequired(counts, edits) {
-  const sectionKeys = new Set([
-    ...MANNING_SECTION_SUMMARY_BASELINE_SECTIONS.map(normalizeHeader),
-    ...counts.keys(),
-  ]);
-  return [...sectionKeys].reduce((total, key) => {
+  return [...counts.keys()].reduce((total, key) => {
     const clientRequired = counts.get(key)?.count || 0;
     const seasonalInput = String(edits[key]?.[3] ?? "").replace(/,/g, "");
     const seasonalRequired = Number(seasonalInput);
@@ -4825,34 +4807,13 @@ function renderManningSectionSummary() {
   els.manningSectionSummaryChartButton.textContent = "SHOW TABLE";
   els.manningSectionSummaryChartButton.setAttribute("aria-pressed", "true");
 
-  const baselineKeys = new Set(
-    MANNING_SECTION_SUMMARY_BASELINE_SECTIONS.map(normalizeHeader),
-  );
   const requirementsBySection = state.manningRequirementsBySection;
-  const rows = MANNING_SECTION_SUMMARY_BASELINE_SECTIONS.map((section) => {
-    const sectionKey = normalizeHeader(section);
-    const isSpecialSection = MANNING_SPECIAL_SECTION_KEYS.has(sectionKey);
-    const countsLoaded = areManningSummaryCountsLoaded(section);
-    const specialCounts = state.manningSpecialCountsBySection.get(sectionKey);
-    const manningCount = requirementsBySection.get(sectionKey)?.count ?? 0;
-    return [
-      section,
-      "",
-      "",
-      "",
-      countsLoaded
-        ? String(isSpecialSection ? specialCounts?.required ?? 0 : manningCount)
-        : "",
-      countsLoaded
-        ? String(isSpecialSection ? specialCounts?.active ?? 0 : manningCount)
-        : "",
-      "",
-    ];
-  });
-  [...requirementsBySection.values()]
-    .filter(({ section }) => !baselineKeys.has(normalizeHeader(section)))
+  const rows = [...requirementsBySection.values()]
+    .filter(({ section }) =>
+      !MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(section))
+    )
     .sort((first, second) => first.section.localeCompare(second.section))
-    .forEach(({ section, count }) => rows.push([
+    .map(({ section, count }) => [
       section,
       "",
       "",
@@ -4860,7 +4821,20 @@ function renderManningSectionSummary() {
       String(count),
       String(count),
       "",
-    ]));
+    ]);
+  MANNING_SPECIAL_SECTION_ORDER.forEach((sectionKey) => {
+    const sectionCounts = state.manningSpecialCountsBySection.get(sectionKey);
+    if (!state.manningSpecialCountsLoaded || !sectionCounts?.required) return;
+    rows.push([
+      MANNING_SPECIAL_SECTION_LABELS.get(sectionKey),
+      "",
+      "",
+      "",
+      String(sectionCounts.required),
+      String(sectionCounts.active),
+      "",
+    ]);
+  });
   const savedEdits = state.manningSummaryEdits;
   rows.forEach((row) => {
     const saved = savedEdits[normalizeHeader(row[0])];
@@ -4950,9 +4924,13 @@ function renderManningSectionSummary() {
       : "—";
   };
   const collectEdits = () => {
-    const edits = {};
+    const edits = { ...state.manningSummaryEdits };
     rows.forEach((item) => {
-      edits[normalizeHeader(item[0])] = {
+      const sectionKey = normalizeHeader(item[0]);
+      edits[sectionKey] = {
+        ...(edits[sectionKey] && typeof edits[sectionKey] === "object"
+          ? edits[sectionKey]
+          : {}),
         1: item[1],
         2: item[2],
         3: item[3],
