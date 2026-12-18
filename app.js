@@ -465,6 +465,25 @@ const MANNING_SPECIAL_SECTION_KEYS = new Set([
   "crosstraineepm",
   "relievergenworker",
 ]);
+const MANNING_SECTION_SUMMARY_BASELINE_SECTIONS = [
+  "COMPLIANCE",
+  "COMPLIANCE - RELIEVER",
+  "COORDINATOR",
+  "CROSS TRAINEE - PM",
+  "FG",
+  "FG-SANDOVAL",
+  "FLO",
+  "FLO - BUFFER",
+  "PM",
+  "PRE-WEIGHING",
+  "RAW MAT",
+  "RELIEVER - GEN WORKER",
+  "SALES",
+  "Transport",
+  "WASHING AREA",
+  "WIP",
+  "WIP - SEASONAL",
+];
 const ATTENDANCE_CROSS_TRAINING_LEGACY_FIELDS = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
@@ -1066,6 +1085,9 @@ const state = {
   mfrTardinessSourceCount: 0,
   mfrPlantillaPostingCount: 0,
   mfrPlantillaSourceCount: 0,
+  mfrRequiredTotal: 0,
+  mfrRequiredLoaded: false,
+  mfrRequirementNotice: "",
   mfrAvailableDates: [],
   mfrLoadToken: 0,
   mfrLoading: false,
@@ -4586,6 +4608,21 @@ function addManningSectionCounts(request, payload, counts) {
   }
 }
 
+function getManningSummaryTotalRequired(counts, edits) {
+  const sectionKeys = new Set([
+    ...MANNING_SECTION_SUMMARY_BASELINE_SECTIONS.map(normalizeHeader),
+    ...counts.keys(),
+  ]);
+  return [...sectionKeys].reduce((total, key) => {
+    const clientRequired = counts.get(key)?.count || 0;
+    const seasonalInput = String(edits[key]?.[3] ?? "").replace(/,/g, "");
+    const seasonalRequired = Number(seasonalInput);
+    return total + clientRequired + (
+      Number.isFinite(seasonalRequired) ? seasonalRequired : 0
+    );
+  }, 0);
+}
+
 async function loadManningSectionCounts(loadToken) {
   state.manningRequirementsLoaded = false;
   state.manningRequirementsError = "";
@@ -4628,28 +4665,11 @@ function renderManningSectionSummary() {
   els.manningSectionSummaryChartButton.textContent = "SHOW TABLE";
   els.manningSectionSummaryChartButton.setAttribute("aria-pressed", "true");
 
-  const baselineSections = [
-    "COMPLIANCE",
-    "COMPLIANCE - RELIEVER",
-    "COORDINATOR",
-    "CROSS TRAINEE - PM",
-    "FG",
-    "FG-SANDOVAL",
-    "FLO",
-    "FLO - BUFFER",
-    "PM",
-    "PRE-WEIGHING",
-    "RAW MAT",
-    "RELIEVER - GEN WORKER",
-    "SALES",
-    "Transport",
-    "WASHING AREA",
-    "WIP",
-    "WIP - SEASONAL",
-  ];
-  const baselineKeys = new Set(baselineSections.map(normalizeHeader));
+  const baselineKeys = new Set(
+    MANNING_SECTION_SUMMARY_BASELINE_SECTIONS.map(normalizeHeader),
+  );
   const requirementsBySection = state.manningRequirementsBySection;
-  const rows = baselineSections.map((section) => [
+  const rows = MANNING_SECTION_SUMMARY_BASELINE_SECTIONS.map((section) => [
     section,
     "",
     "",
@@ -13265,6 +13285,54 @@ function parseMfrPlantillaPostingEmployees(sheetName, payload) {
   return employees;
 }
 
+function parseMfrPlantillaData(request, payload) {
+  const sectionCounts = new Map();
+  addManningSectionCounts(request, payload, sectionCounts);
+  return {
+    postingEmployees: parseMfrPlantillaPostingEmployees(
+      request.sheetName,
+      payload,
+    ),
+    sectionCounts,
+  };
+}
+
+async function loadMfrManningSummaryEdits() {
+  const localSummary = readLocalManningSummaryEdits();
+  try {
+    const result = await api("manningSummaryLoad");
+    const saved = result?.summary;
+    const serverEdits = saved && typeof saved === "object" &&
+        !Array.isArray(saved)
+      ? saved
+      : {};
+    if (localSummary.unsynced && localSummary.edits) {
+      return {
+        edits: localSummary.edits,
+        notice: "Using locally saved seasonal requirements awaiting cloud sync.",
+      };
+    }
+    if (Object.keys(serverEdits).length) {
+      return { edits: serverEdits, notice: "" };
+    }
+    return {
+      edits: localSummary.edits || state.manningSummaryEdits || {},
+      notice: "",
+    };
+  } catch (error) {
+    console.error("Could not load shared Plantilla summary edits:", error);
+    if (localSummary.edits) {
+      return {
+        edits: localSummary.edits,
+        notice: `Using local seasonal requirements because shared edits could not load. ${error.message || ""}`.trim(),
+      };
+    }
+    throw new Error(
+      `Could not load shared Plantilla summary edits. ${error.message || ""}`.trim(),
+    );
+  }
+}
+
 async function loadMfrAttendanceData() {
   const loadToken = ++state.mfrLoadToken;
   const attendanceRequests = getMfrAttendanceRequests();
@@ -13276,6 +13344,9 @@ async function loadMfrAttendanceData() {
   state.mfrTardinessSourceCount = 0;
   state.mfrPlantillaPostingCount = 0;
   state.mfrPlantillaSourceCount = 0;
+  state.mfrRequiredTotal = 0;
+  state.mfrRequiredLoaded = false;
+  state.mfrRequirementNotice = "";
   state.mfrAvailableDates = [];
   updateMfrWeeklyHeadcount();
   setMfrNotice(
@@ -13292,6 +13363,7 @@ async function loadMfrAttendanceData() {
   const loadedSheets = [];
   const tardinessByDate = new Map();
   const plantillaPostingEmployees = new Set();
+  const plantillaSectionCounts = new Map();
   let loadedTardinessSheets = 0;
   let loadedPlantillaSheets = 0;
   const loadErrors = [];
@@ -13382,7 +13454,7 @@ async function loadMfrAttendanceData() {
         const data = kind === "attendance"
           ? parseMfrAttendanceSheet(source, sheetName, payload)
           : kind === "plantilla"
-          ? parseMfrPlantillaPostingEmployees(sheetName, payload)
+          ? parseMfrPlantillaData(request, payload)
           : parseMfrTardinessSheet(sheetName, payload);
         return [{ ...request, data }];
       } catch (error) {
@@ -13427,9 +13499,16 @@ async function loadMfrAttendanceData() {
         return;
       }
       if (result.kind === "plantilla") {
-        result.data.forEach((employeeKey) =>
+        result.data.postingEmployees.forEach((employeeKey) =>
           plantillaPostingEmployees.add(employeeKey)
         );
+        result.data.sectionCounts.forEach((item, key) => {
+          const existing = plantillaSectionCounts.get(key);
+          plantillaSectionCounts.set(key, {
+            section: existing?.section || item.section,
+            count: (existing?.count || 0) + item.count,
+          });
+        });
         loadedPlantillaSheets += 1;
         return;
       }
@@ -13451,6 +13530,29 @@ async function loadMfrAttendanceData() {
     state.mfrTardinessSourceCount = loadedTardinessSheets;
     state.mfrPlantillaPostingCount = plantillaPostingEmployees.size;
     state.mfrPlantillaSourceCount = loadedPlantillaSheets;
+    if (
+      plantillaRequests.length > 0 &&
+      loadedPlantillaSheets === plantillaRequests.length
+    ) {
+      try {
+        const summary = await loadMfrManningSummaryEdits();
+        if (loadToken !== state.mfrLoadToken) return;
+        state.mfrRequiredTotal = getManningSummaryTotalRequired(
+          plantillaSectionCounts,
+          summary.edits,
+        );
+        state.mfrRequiredLoaded = true;
+        state.mfrRequirementNotice = summary.notice;
+      } catch (error) {
+        state.mfrRequirementNotice = (
+          `Required totals unavailable: ${error.message || ""}`
+        ).trim();
+      }
+    } else {
+      state.mfrRequirementNotice = plantillaRequests.length
+        ? `Required totals unavailable because only ${loadedPlantillaSheets} of ${plantillaRequests.length} assigned MANNING tabs loaded.`
+        : "Required totals unavailable because no assigned MANNING tabs were found.";
+    }
     updateMfrWeeklyHeadcount();
     state.mfrAvailableDates = [...new Set(
       loadedSheets.flatMap((sheet) => sheet.dates),
@@ -13463,7 +13565,8 @@ async function loadMfrAttendanceData() {
       plantillaRequests.length
         ? `${loadedPlantillaSheets} Plantilla tab(s) loaded.`
         : "No Plantilla tabs are assigned; regular-post metrics are unavailable.",
-    ];
+      state.mfrRequirementNotice,
+    ].filter(Boolean);
     if (loadErrors.length) {
       loadSummary.push(
         `${loadErrors.length} tab(s) failed to load. Expand failed tab details below.`,
@@ -13492,10 +13595,10 @@ async function loadMfrAttendanceData() {
 }
 
 function updateMfrWeeklyHeadcount() {
-  els.mfrWeeklyHeadcount.textContent = String(getMfrRequiredHeadcount());
+  els.mfrWeeklyHeadcount.textContent = String(getMfrAttendanceHeadcount());
 }
 
-function getMfrRequiredHeadcount() {
+function getMfrAttendanceHeadcount() {
   const employees = new Set();
   state.mfrAttendanceSheets.forEach((sheet) => {
     sheet.rows.forEach((employee) => {
@@ -13710,7 +13813,7 @@ function getMfrAttendanceDayTotals(date) {
     });
   });
   const tardinessTotals = state.mfrTardinessByDate.get(date);
-  const required = getMfrRequiredHeadcount();
+  const required = state.mfrRequiredLoaded ? state.mfrRequiredTotal : 0;
   return {
     required,
     regularPost: required ? state.mfrPlantillaPostingCount : 0,
@@ -13819,8 +13922,11 @@ function renderMfrWeeklyReport() {
       key: "required",
       label: "TOTAL REQUIRED",
       target: "",
-      total: weekTotal.required,
-      average: state.mfrPlantillaSourceCount
+      dailyValue: (day) => state.mfrRequiredLoaded
+        ? day.required
+        : "—",
+      total: state.mfrRequiredLoaded ? weekTotal.required : "—",
+      average: state.mfrRequiredLoaded && state.mfrPlantillaSourceCount
         ? percentage(weekTotal.regularPost, weekTotal.required)
         : "—",
       averageRowSpan: 2,
@@ -14059,8 +14165,11 @@ function renderMfrMonthlyReport() {
       key: "required",
       label: "TOTAL REQUIRED",
       target: "",
-      total: total.required,
-      average: state.mfrPlantillaSourceCount
+      dailyValue: (day) => state.mfrRequiredLoaded
+        ? day.required
+        : "—",
+      total: state.mfrRequiredLoaded ? total.required : "—",
+      average: state.mfrRequiredLoaded && state.mfrPlantillaSourceCount
         ? percentage(total.regularPost, total.required)
         : "—",
       averageRowSpan: 2,
