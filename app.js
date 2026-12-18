@@ -1280,6 +1280,7 @@ const els = {
   idrSummaryNotice: document.querySelector("#idrSummaryNotice"),
   idrSummaryFilterColumn: document.querySelector("#idrSummaryFilterColumn"),
   idrSummaryFilterValue: document.querySelector("#idrSummaryFilterValue"),
+  idrSummaryAgingFilter: document.querySelector("#idrSummaryAgingFilter"),
   idrDashboardSummaries: document.querySelector("#idrDashboardSummaries"),
   idrDashboardSummaryNotice: document.querySelector("#idrDashboardSummaryNotice"),
   idrSummaryAreaFilter: document.querySelector("#idrSummaryAreaFilter"),
@@ -1902,6 +1903,9 @@ els.idrSummaryFilterColumn.addEventListener("change", () => {
   renderIdrSummary(filteredRows());
 });
 els.idrSummaryFilterValue.addEventListener("change", () =>
+  renderIdrSummary(filteredRows())
+);
+els.idrSummaryAgingFilter.addEventListener("change", () =>
   renderIdrSummary(filteredRows())
 );
 els.tableAddButton.addEventListener("click", () => openRowDialog());
@@ -3378,12 +3382,13 @@ async function api(action, payload = {}, options = {}) {
   if (!queuedDashboardEditActions.has(action)) {
     return await invokeApi(action, payload);
   }
-  if (dashboardEditQueueUnavailable) {
-    return await queueDirectDashboardEdit(action, payload, options);
-  }
-
   const category = payload.category ?? state.activeCategory;
   const spreadsheetId = payload.spreadsheetId ?? state.spreadsheetId;
+  const directPayload = { ...payload, category, spreadsheetId };
+  if (dashboardEditQueueUnavailable) {
+    return await queueDirectDashboardEdit(action, directPayload, options);
+  }
+
   let queueItem;
   try {
     queueItem = await invokeApi("dashboardEditEnqueue", {
@@ -3400,7 +3405,7 @@ async function api(action, payload = {}, options = {}) {
         "The spreadsheet service does not support queued edits; saving directly.",
       );
     }
-    return await queueDirectDashboardEdit(action, payload, options);
+    return await queueDirectDashboardEdit(action, directPayload, options);
   }
   if (typeof options.onQueued === "function") {
     options.onQueued(queueItem);
@@ -7553,6 +7558,7 @@ function renderIdrSummary(rows) {
   const offenseDateIndex = columns.find(({ key }) =>
     key === "offenseDate"
   )?.index ?? -1;
+  const agingColumn = columns.find(({ key }) => key === "aging");
   const filterColumns = columns.filter((column) =>
     column.derived || column.index >= 0
   );
@@ -7601,17 +7607,62 @@ function renderIdrSummary(rows) {
     els.idrSummaryFilterValue.disabled = true;
   }
   const selectedFilterValue = els.idrSummaryFilterValue.value;
-  const visibleRows = filterColumn && selectedFilterValue !== "__ALL__"
-    ? summaryRows.filter((sourceRow) =>
+  const previousAgingFilter = els.idrSummaryAgingFilter.value;
+  const agingValues = new Map();
+  if (agingColumn) {
+    summaryRows.forEach((sourceRow) => {
+      const value = getIdrSummaryDisplayValue(
+        sourceRow,
+        agingColumn,
+        offenseDateIndex,
+      ).trim();
+      const key = getIdrSummaryFilterKey(value);
+      if (!agingValues.has(key)) agingValues.set(key, value || "(BLANK)");
+    });
+  }
+  const sortedAgingValues = [...agingValues.entries()].sort(([, first], [, second]) => {
+    const firstDays = Number.parseInt(first, 10);
+    const secondDays = Number.parseInt(second, 10);
+    if (Number.isFinite(firstDays) && Number.isFinite(secondDays)) {
+      return firstDays - secondDays;
+    }
+    if (Number.isFinite(firstDays)) return -1;
+    if (Number.isFinite(secondDays)) return 1;
+    return first.localeCompare(second, undefined, { sensitivity: "base" });
+  });
+  els.idrSummaryAgingFilter.replaceChildren(
+    new Option("ALL AGING", "__ALL__"),
+    ...sortedAgingValues.map(([key, value]) => new Option(value, key)),
+  );
+  els.idrSummaryAgingFilter.value = agingValues.has(previousAgingFilter)
+    ? previousAgingFilter
+    : "__ALL__";
+  const selectedAgingFilter = els.idrSummaryAgingFilter.value;
+  const visibleRows = summaryRows.filter((sourceRow) => {
+    if (
+      filterColumn &&
+      selectedFilterValue !== "__ALL__" &&
       getIdrSummaryFilterKey(
         getIdrSummaryDisplayValue(
           sourceRow,
           filterColumn,
           offenseDateIndex,
         ),
-      ) === selectedFilterValue
-    )
-    : summaryRows;
+      ) !== selectedFilterValue
+    ) return false;
+    if (
+      agingColumn &&
+      selectedAgingFilter !== "__ALL__" &&
+      getIdrSummaryFilterKey(
+        getIdrSummaryDisplayValue(
+          sourceRow,
+          agingColumn,
+          offenseDateIndex,
+        ),
+      ) !== selectedAgingFilter
+    ) return false;
+    return true;
+  });
   const headcount = countDashboardHeadcount(visibleRows);
   els.idrSummaryHeadcount.textContent = headcount === null
     ? "—"
@@ -7630,9 +7681,14 @@ function renderIdrSummary(rows) {
   } else if (!summaryRows.length) {
     notices.push("No IDR records match the selected area.");
   } else if (!visibleRows.length) {
-    notices.push(
-      `No IDR records match the selected ${filterColumn.label} value.`,
-    );
+    if (filterColumn && selectedFilterValue !== "__ALL__") {
+      notices.push(
+        `No IDR records match the selected ${filterColumn.label} value.`,
+      );
+    }
+    if (selectedAgingFilter !== "__ALL__") {
+      notices.push("No IDR records match the selected aging.");
+    }
   }
   els.idrSummaryNotice.textContent = notices.join(" ");
   els.idrSummaryNotice.classList.toggle("hidden", !notices.length);
@@ -13422,9 +13478,10 @@ function getMfrAttendanceDayTotals(date) {
     });
   });
   const tardinessTotals = state.mfrTardinessByDate.get(date);
+  const required = requiredEmployees.size;
   return {
-    required: requiredEmployees.size,
-    regularPost: state.mfrPlantillaPostingCount,
+    required,
+    regularPost: required ? state.mfrPlantillaPostingCount : 0,
     reliever: relieverEmployees.size,
     crossTrainee: crossTraineeEmployees.size,
     absent: absentEmployees.size,
@@ -13541,9 +13598,10 @@ function renderMfrWeeklyReport() {
       label: "TOTAL REG. POST",
       target: "",
       omitAverageCell: true,
-      dailyValue: (day) => state.mfrPlantillaSourceCount
-        ? day.regularPost
-        : "—",
+      dailyValue: (day) =>
+        state.mfrPlantillaSourceCount && day.required
+          ? day.regularPost
+          : "—",
       total: state.mfrPlantillaSourceCount ? weekTotal.regularPost : "—",
     },
     {
@@ -13779,9 +13837,10 @@ function renderMfrMonthlyReport() {
       label: "TOTAL REG. POST",
       target: "",
       omitAverageCell: true,
-      dailyValue: (day) => state.mfrPlantillaSourceCount
-        ? day.regularPost
-        : "—",
+      dailyValue: (day) =>
+        state.mfrPlantillaSourceCount && day.required
+          ? day.regularPost
+          : "—",
       total: state.mfrPlantillaSourceCount ? total.regularPost : "—",
     },
     {
