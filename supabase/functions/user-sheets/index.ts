@@ -4235,62 +4235,29 @@ Deno.serve(async (request: Request) => {
 
     const body = await readJson(request);
     const action = typeof body.action === "string" ? body.action : "";
-    if (
-      action === "leaveApprovalNotifications" ||
-      action === "leaveApprovalNotificationsRead"
-    ) {
+    if (action === "leaveApprovalNotifications") {
       if (profile.role !== "master_admin") {
         throw new HttpError(
           403,
           "Only a master administrator can access leave approval notifications.",
         );
       }
-      if (action === "leaveApprovalNotifications") {
-        const { data: notifications, error, count } = await adminClient
-          .from("leave_approval_notifications")
-          .select(
-            "id, source_spreadsheet_id, source_sheet_name, sheet_row_number, employee_code, employee_name, leave_type, leave_start, created_at",
-            { count: "exact" },
-          )
-          .eq("admin_user_id", user.id)
-          .is("read_at", null)
-          .order("created_at", { ascending: false })
-          .limit(100);
-        if (error) {
-          throw new HttpError(500, "Could not load leave approval notifications.");
-        }
-        return jsonResponse({
-          notifications: notifications || [],
-          unreadCount: count || 0,
-        });
-      }
-
-      const notificationIds = body.notificationIds;
-      if (
-        !Array.isArray(notificationIds) ||
-        notificationIds.length > 100 ||
-        notificationIds.some((id) =>
-          typeof id !== "string" ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-            .test(id)
-        )
-      ) {
-        throw new HttpError(400, "Choose valid leave notification IDs.");
-      }
-      if (!notificationIds.length) {
-        return jsonResponse({ updatedCount: 0 });
-      }
-      const { data: updatedNotifications, error } = await adminClient
+      const { data: notifications, error, count } = await adminClient
         .from("leave_approval_notifications")
-        .update({ read_at: new Date().toISOString() })
+        .select(
+          "id, source_spreadsheet_id, source_sheet_name, sheet_row_number, employee_code, employee_name, leave_type, leave_start, created_at",
+          { count: "exact" },
+        )
         .eq("admin_user_id", user.id)
-        .is("read_at", null)
-        .in("id", notificationIds)
-        .select("id");
+        .order("created_at", { ascending: false })
+        .limit(100);
       if (error) {
-        throw new HttpError(500, "Could not mark leave notifications as read.");
+        throw new HttpError(500, "Could not load leave approval notifications.");
       }
-      return jsonResponse({ updatedCount: updatedNotifications?.length || 0 });
+      return jsonResponse({
+        notifications: notifications || [],
+        pendingCount: count || 0,
+      });
     }
     if (action === "dashboardEditEnqueue") {
       const editAction = typeof body.editAction === "string"
@@ -5967,7 +5934,49 @@ Deno.serve(async (request: Request) => {
               body: JSON.stringify({ requests: deleteRequests }),
             },
           );
-          return jsonResponse({ deleted: true, rowNumber });
+          let notificationWarning = "";
+          try {
+            const { error: deleteNotificationError } = await adminClient
+              .from("leave_approval_notifications")
+              .delete()
+              .eq("source_spreadsheet_id", spreadsheetId)
+              .eq("source_sheet_name", sheetName)
+              .eq("sheet_row_number", rowNumber);
+            if (deleteNotificationError) throw deleteNotificationError;
+
+            const { data: shiftedNotifications, error: shiftedQueryError } =
+              await adminClient
+                .from("leave_approval_notifications")
+                .select("id, sheet_row_number")
+                .eq("source_spreadsheet_id", spreadsheetId)
+                .eq("source_sheet_name", sheetName)
+                .gt("sheet_row_number", rowNumber)
+                .order("sheet_row_number", { ascending: true })
+                .order("id", { ascending: true });
+            if (shiftedQueryError) throw shiftedQueryError;
+
+            for (const notification of shiftedNotifications || []) {
+              const { error: shiftError } = await adminClient
+                .from("leave_approval_notifications")
+                .update({
+                  sheet_row_number: notification.sheet_row_number - 1,
+                })
+                .eq("id", notification.id);
+              if (shiftError) throw shiftError;
+            }
+          } catch (error) {
+            console.error(
+              "Leave entry deleted, but pending notifications could not be synchronized:",
+              error,
+            );
+            notificationWarning =
+              "The leave entry was deleted, but pending notifications could not be updated.";
+          }
+          return jsonResponse({
+            deleted: true,
+            rowNumber,
+            ...(notificationWarning ? { notificationWarning } : {}),
+          });
         }
       }
 
@@ -6198,47 +6207,60 @@ Deno.serve(async (request: Request) => {
       );
       let notificationWarning = "";
       let notificationSent = false;
-      if (isAppend && !isMasterAdmin && status === "PENDING") {
+      if ((isAppend && status === "PENDING") || (!isAppend && isMasterAdmin)) {
         try {
-          const { data: masterAdmins, error: masterAdminsError } =
-            await adminClient
-              .from("profiles")
-              .select("id")
-              .eq("role", "master_admin");
-          if (masterAdminsError) {
-            throw masterAdminsError;
-          }
-          if (!masterAdmins?.length) {
-            notificationWarning =
-              "The leave request was saved, but no master administrator account was found to notify.";
-          } else {
-            const { error: notificationInsertError } = await adminClient
+          if (status !== "PENDING") {
+            const { error: deleteNotificationError } = await adminClient
               .from("leave_approval_notifications")
-              .insert(
-                masterAdmins.map(({ id }) => ({
-                  admin_user_id: id,
-                  requester_user_id: user.id,
-                  source_spreadsheet_id: spreadsheetId,
-                  source_sheet_name: sheetName,
-                  sheet_row_number: rowIndex + 1,
-                  employee_code: employeeCode,
-                  employee_name: getValue("fullname"),
-                  leave_type: getValue("leavetype"),
-                  leave_start: googleDateIso(leaveStartSerial),
-                })),
-              );
-            if (notificationInsertError) {
-              throw notificationInsertError;
+              .delete()
+              .eq("source_spreadsheet_id", spreadsheetId)
+              .eq("source_sheet_name", sheetName)
+              .eq("sheet_row_number", rowIndex + 1);
+            if (deleteNotificationError) throw deleteNotificationError;
+          } else {
+            const { data: masterAdmins, error: masterAdminsError } =
+              await adminClient
+                .from("profiles")
+                .select("id")
+                .eq("role", "master_admin");
+            if (masterAdminsError) {
+              throw masterAdminsError;
             }
-            notificationSent = true;
+            if (!masterAdmins?.length) {
+              notificationWarning =
+                "The leave request was saved, but no master administrator account was found to notify.";
+            } else {
+              const { error: notificationUpsertError } = await adminClient
+                .from("leave_approval_notifications")
+                .upsert(
+                  masterAdmins.map(({ id }) => ({
+                    admin_user_id: id,
+                    requester_user_id: user.id,
+                    source_spreadsheet_id: spreadsheetId,
+                    source_sheet_name: sheetName,
+                    sheet_row_number: rowIndex + 1,
+                    employee_code: employeeCode,
+                    employee_name: getValue("fullname"),
+                    leave_type: getValue("leavetype"),
+                    leave_start: googleDateIso(leaveStartSerial) ??
+                      getValue("leavestart"),
+                  })),
+                  {
+                    onConflict:
+                      "admin_user_id,source_spreadsheet_id,source_sheet_name,sheet_row_number",
+                  },
+                );
+              if (notificationUpsertError) throw notificationUpsertError;
+              notificationSent = isAppend;
+            }
           }
         } catch (error) {
           console.error(
-            "Leave request saved, but master-admin notification failed:",
+            "Leave entry saved, but pending notifications could not be synchronized:",
             error,
           );
           notificationWarning =
-            "The leave request was saved, but master administrators could not be notified.";
+            "The leave entry was saved, but master-admin notifications could not be synchronized.";
         }
       }
       return jsonResponse({

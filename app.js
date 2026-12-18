@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v370",
-  "./styles.css?v=pwa-v370",
+  "./app.js?v=pwa-v371",
+  "./styles.css?v=pwa-v371",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1054,6 +1054,7 @@ const state = {
   leaveApprovalNotifications: [],
   leaveApprovalNotificationsLoaded: false,
   leaveApprovalNotificationsLoading: false,
+  leaveApprovalPendingCount: 0,
   leaveApprovalNotificationTimer: 0,
   changingPassword: false,
   manningSectionSummaryOpen: false,
@@ -2056,20 +2057,6 @@ els.openLeaveApprovalDashboardButton.addEventListener("click", async () => {
     return;
   }
 
-  const notificationIds = state.leaveApprovalNotifications
-    .map(({ id }) => id)
-    .filter((id) => typeof id === "string");
-  try {
-    if (notificationIds.length) {
-      await invokeApi("leaveApprovalNotificationsRead", { notificationIds });
-      await refreshLeaveApprovalNotifications();
-    }
-  } catch (error) {
-    console.error("Could not mark leave approval notifications as read:", error);
-    els.leaveApprovalNotificationsNotice.textContent =
-      "Could not update these notifications. Please try again.";
-    return;
-  }
   els.leaveApprovalNotificationsDialog.close();
   selectDashboardView("leave monitoring");
 });
@@ -2094,7 +2081,6 @@ window.MADAM_AUTH_READY.then(async (auth) => {
   els.connectionLabel.textContent = `Signed in: ${auth.profile.username}`;
   if (auth.profile.role === "master_admin") {
     els.manageUsersLink.classList.remove("hidden");
-    els.leaveApprovalNotificationsButton.classList.remove("hidden");
   }
   await loadAssignedDashboard();
   if (auth.profile.role === "master_admin") {
@@ -2149,28 +2135,32 @@ async function refreshLeaveApprovalNotifications(announce = false) {
     const previousIds = new Set(
       state.leaveApprovalNotifications.map(({ id }) => id),
     );
+    const pendingCount = Number(result.pendingCount) || 0;
     const hasNewNotification = state.leaveApprovalNotificationsLoaded
       ? notifications.some(({ id }) => !previousIds.has(id))
-      : Number(result.unreadCount) > 0;
+      : pendingCount > 0;
     state.leaveApprovalNotifications = notifications;
     state.leaveApprovalNotificationsLoaded = true;
-    const unreadCount = Number(result.unreadCount) || 0;
-    els.leaveApprovalNotificationsCount.textContent = unreadCount > 99
-      ? "99+"
-      : String(unreadCount);
-    els.leaveApprovalNotificationsCount.classList.toggle(
+    state.leaveApprovalPendingCount = pendingCount;
+    els.leaveApprovalNotificationsCount.textContent = String(pendingCount);
+    els.leaveApprovalNotificationsButton.classList.toggle(
       "hidden",
-      unreadCount === 0,
+      pendingCount === 0,
+    );
+    els.leaveApprovalNotificationsButton.classList.toggle(
+      "has-pending",
+      pendingCount > 0,
     );
     els.leaveApprovalNotificationsButton.setAttribute(
       "aria-label",
-      `${unreadCount} pending leave approval${unreadCount === 1 ? "" : "s"}`,
+      `${pendingCount} pending leave approval${pendingCount === 1 ? "" : "s"}`,
     );
-    els.leaveApprovalNotificationsButton.title = "";
+    els.leaveApprovalNotificationsButton.title =
+      `${pendingCount} pending leave approval${pendingCount === 1 ? "" : "s"}. Select to see more.`;
     renderLeaveApprovalNotifications();
-    if (announce && hasNewNotification) {
+    if (announce && hasNewNotification && !els.leaveApprovalNotificationsDialog.open) {
       toast(
-        `${unreadCount} leave request${unreadCount === 1 ? "" : "s"} pending approval.`,
+        `${pendingCount} leave request${pendingCount === 1 ? "" : "s"} pending approval.`,
       );
     }
     return true;
@@ -2191,12 +2181,14 @@ function renderLeaveApprovalNotifications() {
   els.leaveApprovalNotificationsList.replaceChildren();
   if (!notifications.length) {
     els.leaveApprovalNotificationsNotice.textContent =
-      "There are no unread leave approval requests.";
+      "There are no pending leave approval requests.";
     return;
   }
 
-  els.leaveApprovalNotificationsNotice.textContent =
-    "These leave requests are waiting for approval.";
+  els.leaveApprovalNotificationsNotice.textContent = state.leaveApprovalPendingCount >
+      notifications.length
+    ? `Showing the latest ${notifications.length} of ${state.leaveApprovalPendingCount} pending requests.`
+    : "These leave requests are waiting for approval.";
   for (const notification of notifications) {
     const item = document.createElement("li");
     const employee = document.createElement("strong");
@@ -12819,6 +12811,9 @@ async function saveRow(event) {
       return;
     }
     const refreshed = await loadSheetData();
+    if (isLeaveMonitoring && state.profile?.role === "master_admin") {
+      void refreshLeaveApprovalNotifications();
+    }
     els.rowDialog.close();
     if (isMasterlistInactiveEdit) {
       toast(refreshed
@@ -12917,7 +12912,7 @@ async function deleteRow(rowIndex) {
   }
   state.deletingRow = true;
   try {
-    await api(
+    const result = await api(
       isPlantillaCrossTraining
         ? "plantillaRowDelete"
         : isPlantillaAttendanceReliever
@@ -12931,14 +12926,18 @@ async function deleteRow(rowIndex) {
         rowNumber: isLeaveMonitoring ? state.rowNumbers[rowIndex] : undefined,
       },
     );
+    if (isLeaveMonitoring && state.profile?.role === "master_admin") {
+      void refreshLeaveApprovalNotifications();
+    }
     const refreshed = await loadSheetData();
-    toast(refreshed
+    const deleteMessage = refreshed
       ? isLeaveMonitoring
         ? "Leave entry deleted."
         : "Row deleted"
       : isLeaveMonitoring
       ? "Leave entry deleted, but the table could not be refreshed."
-      : "Row deleted, but the table could not be refreshed.");
+      : "Row deleted, but the table could not be refreshed.";
+    toast(`${deleteMessage}${result?.notificationWarning ? ` ${result.notificationWarning}` : ""}`);
   } catch (error) {
     toast(error.message || "Could not delete this row.");
   } finally {

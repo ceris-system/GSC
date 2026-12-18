@@ -567,6 +567,13 @@ body {
   height: 16px;
   fill: currentColor;
 }
+.leave-approval-notifications-button.has-pending {
+  animation: leave-approval-attention 1.2s steps(2, start) infinite;
+}
+.leave-approval-notifications-button.has-pending svg {
+  transform-origin: 50% 12%;
+  animation: leave-approval-bell-ring 1s ease-in-out infinite;
+}
 .leave-approval-notification-count {
   display: inline-grid;
   min-width: 20px;
@@ -578,6 +585,16 @@ body {
   color: #fff;
   font-size: 10px;
   font-weight: 800;
+}
+@keyframes leave-approval-attention {
+  0%, 100% { background: #fff7f7; box-shadow: 0 0 0 0 rgba(198, 40, 40, 0); }
+  50% { background: #ffe1e1; box-shadow: 0 0 0 4px rgba(198, 40, 40, .12); }
+}
+@keyframes leave-approval-bell-ring {
+  0%, 100% { transform: rotate(0); }
+  12%, 36%, 60% { transform: rotate(14deg); }
+  24%, 48%, 72% { transform: rotate(-14deg); }
+  84% { transform: rotate(0); }
 }
 .user-greeting {
   margin: 0 0 3px;
