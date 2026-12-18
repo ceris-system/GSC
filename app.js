@@ -13133,23 +13133,53 @@ async function loadMfrAttendanceData() {
   let loadedTardinessSheets = 0;
   let loadedPlantillaSheets = 0;
   const loadErrors = [];
+  const attendanceGroups = new Map();
+  attendanceRequests.forEach((request) => {
+    const key = `${request.source.category}\u0000${request.source.spreadsheetId}`;
+    if (!attendanceGroups.has(key)) {
+      attendanceGroups.set(key, { source: request.source, requests: [] });
+    }
+    attendanceGroups.get(key).requests.push(request);
+  });
+  const attendanceBatches = [...attendanceGroups.values()].flatMap((group) => {
+    const batches = [];
+    for (let index = 0; index < group.requests.length; index += 8) {
+      batches.push({
+        source: group.source,
+        requests: group.requests.slice(index, index + 8),
+        kind: "attendanceBatch",
+      });
+    }
+    return batches;
+  });
+  const totalTabRequests = attendanceRequests.length +
+    plantillaRequests.length + tardinessRequests.length;
   const sourceRequests = [
-    ...attendanceRequests.map((request) => ({ ...request, kind: "attendance" })),
+    ...attendanceBatches,
     ...plantillaRequests.map((request) => ({ ...request, kind: "plantilla" })),
     ...tardinessRequests.map((request) => ({ ...request, kind: "tardiness" })),
   ];
   try {
     let completedRequests = 0;
-    const results = await Promise.all(sourceRequests.map(async (request) => {
+    const resultGroups = await Promise.all(sourceRequests.map(async (request) => {
       const { source, sheetName, kind } = request;
+      const requestCount = kind === "attendanceBatch"
+        ? request.requests.length
+        : 1;
       let timeoutId;
       try {
         const payload = await Promise.race([
-          api("values", {
-            category: source.category,
-            spreadsheetId: source.spreadsheetId,
-            sheetName,
-          }),
+          kind === "attendanceBatch"
+            ? api("attendanceValuesBatch", {
+              category: source.category,
+              spreadsheetId: source.spreadsheetId,
+              sheetNames: request.requests.map((item) => item.sheetName),
+            })
+            : api("values", {
+              category: source.category,
+              spreadsheetId: source.spreadsheetId,
+              sheetName,
+            }),
           new Promise((resolve, reject) => {
             timeoutId = setTimeout(
               () => reject(new Error("The sheet request timed out after 45 seconds.")),
@@ -13157,26 +13187,64 @@ async function loadMfrAttendanceData() {
             );
           }),
         ]);
+        if (kind === "attendanceBatch") {
+          return request.requests.map((item) => {
+            try {
+              const sheetPayload = payload?.sheets?.[item.sheetName];
+              if (!sheetPayload) {
+                throw new Error(
+                  `The batch response did not include "${item.sheetName}".`,
+                );
+              }
+              return {
+                ...item,
+                kind: "attendance",
+                data: parseMfrAttendanceSheet(
+                  item.source,
+                  item.sheetName,
+                  sheetPayload,
+                ),
+              };
+            } catch (error) {
+              return {
+                ...item,
+                kind: "attendance",
+                error,
+                errorMessage: error instanceof Error
+                  ? error.message
+                  : String(error),
+              };
+            }
+          });
+        }
         const data = kind === "attendance"
           ? parseMfrAttendanceSheet(source, sheetName, payload)
           : kind === "plantilla"
           ? parseMfrPlantillaPostingEmployees(sheetName, payload)
           : parseMfrTardinessSheet(sheetName, payload);
-        return { ...request, data };
+        return [{ ...request, data }];
       } catch (error) {
         const errorMessage = error instanceof Error
           ? error.message
           : String(error);
-        return { ...request, error, errorMessage };
+        return kind === "attendanceBatch"
+          ? request.requests.map((item) => ({
+            ...item,
+            kind: "attendance",
+            error,
+            errorMessage,
+          }))
+          : [{ ...request, error, errorMessage }];
       } finally {
         clearTimeout(timeoutId);
-        completedRequests += 1;
+        completedRequests += requestCount;
         if (loadToken === state.mfrLoadToken) {
           els.mfrNotice.textContent =
-            `LOADING ASSIGNED ATTENDANCE, PLANTILLA, AND TARDINESS TABS (${completedRequests}/${sourceRequests.length})...`;
+            `LOADING ASSIGNED ATTENDANCE, PLANTILLA, AND TARDINESS TABS (${completedRequests}/${totalTabRequests})...`;
         }
       }
     }));
+    const results = resultGroups.flat();
     if (loadToken !== state.mfrLoadToken) return;
 
     results.forEach((result) => {
