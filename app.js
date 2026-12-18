@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v348",
-  "./styles.css?v=pwa-v348",
+  "./app.js?v=pwa-v349",
+  "./styles.css?v=pwa-v349",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -465,6 +465,8 @@ const MANNING_SPECIAL_SECTION_KEYS = new Set([
   "crosstraineepm",
   "relievergenworker",
 ]);
+const MANNING_SPECIAL_ATTENDANCE_SPREADSHEET_ID =
+  "1yeQDQvGy0yapeologFclg9qg2WWbBOmOZ8XnMVm8PkU";
 const MANNING_SECTION_SUMMARY_BASELINE_SECTIONS = [
   "COMPLIANCE",
   "COMPLIANCE - RELIEVER",
@@ -1067,6 +1069,9 @@ const state = {
   manningRequirementsBySection: new Map(),
   manningRequirementsLoaded: false,
   manningRequirementsError: "",
+  manningSpecialCountsBySection: new Map(),
+  manningSpecialCountsLoaded: false,
+  manningSpecialCountsError: "",
   absentAttendanceDates: [],
   absentAttendanceLoadErrors: [],
   absentAttendanceSyncError: "",
@@ -4655,6 +4660,109 @@ async function loadManningSectionCounts(loadToken) {
   return true;
 }
 
+function getManningSpecialAttendanceCounts(attendanceSheets) {
+  const employeeCounts = new Map(
+    [...MANNING_SPECIAL_SECTION_KEYS].map((key) => [
+      key,
+      { requiredEmployees: new Set(), activeEmployees: new Set() },
+    ]),
+  );
+  attendanceSheets.forEach((sheet) => {
+    sheet.rows.forEach((employee) => {
+      const sectionCounts = employeeCounts.get(normalizeHeader(employee.area));
+      const employeeKey = getMfrEmployeeKey(employee);
+      if (!sectionCounts || !employeeKey) return;
+      sectionCounts.requiredEmployees.add(employeeKey);
+      if (normalizeMfrShift(employee.shift)) {
+        sectionCounts.activeEmployees.add(employeeKey);
+      }
+    });
+  });
+  return new Map(
+    [...employeeCounts].map(([key, counts]) => [
+      key,
+      {
+        required: counts.requiredEmployees.size,
+        active: counts.activeEmployees.size,
+      },
+    ]),
+  );
+}
+
+function areManningSummaryCountsLoaded(section) {
+  return MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(section))
+    ? state.manningSpecialCountsLoaded
+    : state.manningRequirementsLoaded;
+}
+
+async function loadManningSpecialAttendanceCounts(loadToken) {
+  state.manningSpecialCountsLoaded = false;
+  state.manningSpecialCountsError = "";
+  const source = state.sources.find((item) =>
+    dashboardKey(item.category) === "attendance" &&
+    item.spreadsheetId === MANNING_SPECIAL_ATTENDANCE_SPREADSHEET_ID
+  );
+  if (!source) {
+    throw new Error(
+      "The linked Special Sections Attendance spreadsheet is not assigned to this account.",
+    );
+  }
+  const requiredTabs = [
+    { key: "attendancereliever", label: "ATTENDANCE RELIEVER" },
+    { key: "attendancecrosstraining", label: "ATTENDANCE CROSS TRAINING" },
+  ];
+  const sheetNames = requiredTabs.map((tab) =>
+    (source.allowedSheets || []).find((name) =>
+      normalizeHeader(name) === tab.key
+    )
+  );
+  const missingTabs = requiredTabs.flatMap((tab, index) =>
+    sheetNames[index] ? [] : [tab.label]
+  );
+  if (missingTabs.length) {
+    throw new Error(
+      `The linked Attendance assignment is missing ${missingTabs.join(" and ")}.`,
+    );
+  }
+  const payload = await api("attendanceValuesBatch", {
+    category: source.category,
+    spreadsheetId: source.spreadsheetId,
+    sheetNames,
+  });
+  if (loadToken !== state.manningSummaryLoadToken) return false;
+  const areaColumn = ATTENDANCE_MASTERLIST_COLUMNS.find((column) =>
+    column.label === "AREA"
+  );
+  const areaAliases = new Set(
+    (areaColumn?.aliases || []).map(normalizeHeader),
+  );
+  const attendanceSheets = sheetNames.map((sheetName) => {
+    const sheetData = payload?.sheets?.[sheetName];
+    if (!sheetData || !Array.isArray(sheetData.values)) {
+      throw new Error(`No Attendance data was returned for "${sheetName}".`);
+    }
+    const headerRowNumber = detectHeaderRow(sheetData.values);
+    if (!headerRowNumber) {
+      throw new Error(`Could not find a header row in "${sheetName}".`);
+    }
+    const headers = sheetData.values[headerRowNumber - 1] || [];
+    if (!headers.some((header) => areaAliases.has(normalizeHeader(header)))) {
+      throw new Error(
+        `"${sheetName}" is missing the AREA ASSIGNMENT/SECTION column.`,
+      );
+    }
+    if (!headers.some((header) => normalizeHeader(header) === "shift")) {
+      throw new Error(`"${sheetName}" is missing the SHIFT column.`);
+    }
+    return parseMfrAttendanceSheet(source, sheetName, sheetData);
+  });
+  if (loadToken !== state.manningSummaryLoadToken) return false;
+  state.manningSpecialCountsBySection =
+    getManningSpecialAttendanceCounts(attendanceSheets);
+  state.manningSpecialCountsLoaded = true;
+  return true;
+}
+
 function renderManningSectionSummary() {
   els.manningSectionSummaryNotice.textContent = "";
   els.manningSectionSummaryNotice.classList.add("hidden");
@@ -4671,19 +4779,26 @@ function renderManningSectionSummary() {
     MANNING_SECTION_SUMMARY_BASELINE_SECTIONS.map(normalizeHeader),
   );
   const requirementsBySection = state.manningRequirementsBySection;
-  const rows = MANNING_SECTION_SUMMARY_BASELINE_SECTIONS.map((section) => [
-    section,
-    "",
-    "",
-    "",
-    state.manningRequirementsLoaded
-      ? String(requirementsBySection.get(normalizeHeader(section))?.count ?? 0)
-      : "",
-    state.manningRequirementsLoaded
-      ? String(requirementsBySection.get(normalizeHeader(section))?.count ?? 0)
-      : "",
-    "",
-  ]);
+  const rows = MANNING_SECTION_SUMMARY_BASELINE_SECTIONS.map((section) => {
+    const sectionKey = normalizeHeader(section);
+    const isSpecialSection = MANNING_SPECIAL_SECTION_KEYS.has(sectionKey);
+    const countsLoaded = areManningSummaryCountsLoaded(section);
+    const specialCounts = state.manningSpecialCountsBySection.get(sectionKey);
+    const manningCount = requirementsBySection.get(sectionKey)?.count ?? 0;
+    return [
+      section,
+      "",
+      "",
+      "",
+      countsLoaded
+        ? String(isSpecialSection ? specialCounts?.required ?? 0 : manningCount)
+        : "",
+      countsLoaded
+        ? String(isSpecialSection ? specialCounts?.active ?? 0 : manningCount)
+        : "",
+      "",
+    ];
+  });
   [...requirementsBySection.values()]
     .filter(({ section }) => !baselineKeys.has(normalizeHeader(section)))
     .sort((first, second) => first.section.localeCompare(second.section))
@@ -4692,10 +4807,8 @@ function renderManningSectionSummary() {
       "",
       "",
       "",
-      state.manningRequirementsLoaded
-        ? String(count)
-        : "",
-      state.manningRequirementsLoaded ? String(count) : "",
+      String(count),
+      String(count),
       "",
     ]));
   const savedEdits = state.manningSummaryEdits;
@@ -4715,15 +4828,21 @@ function renderManningSectionSummary() {
     return cell;
   };
   const getRequirementStatus = (item) => {
-    if (!state.manningRequirementsLoaded) {
+    if (!areManningSummaryCountsLoaded(item[0])) {
       return { lacking: 0, status: "PENDING" };
     }
-    const hasRequiredCount = [3, 4].some((index) =>
+    const isSpecialSection = MANNING_SPECIAL_SECTION_KEYS.has(
+      normalizeHeader(item[0]),
+    );
+    const hasRequiredCount = (isSpecialSection ? [4] : [3, 4]).some((index) =>
       String(item[index] ?? "").trim() !== ""
     );
+    const required = isSpecialSection
+      ? Number(item[4] || 0)
+      : Number(item[3] || 0) + Number(item[4] || 0);
     const lacking = Math.max(
       0,
-      Number(item[3] || 0) + Number(item[4] || 0) - Number(item[5] || 0),
+      required - Number(item[5] || 0),
     );
     return {
       lacking,
@@ -4766,13 +4885,15 @@ function renderManningSectionSummary() {
     const formatTotal = (value) => new Intl.NumberFormat("en-US", {
       maximumFractionDigits: 2,
     }).format(value);
-    totalClientReqCell.textContent = state.manningRequirementsLoaded
+    const allCountsLoaded = state.manningRequirementsLoaded &&
+      state.manningSpecialCountsLoaded;
+    totalClientReqCell.textContent = allCountsLoaded
       ? formatTotal(totalForField(4))
       : "—";
-    totalActiveCell.textContent = state.manningRequirementsLoaded
+    totalActiveCell.textContent = allCountsLoaded
       ? formatTotal(totalForField(5))
       : "—";
-    totalLackingCell.textContent = state.manningRequirementsLoaded
+    totalLackingCell.textContent = allCountsLoaded
       ? formatTotal(
         rows.reduce((total, item) => total + getRequirementStatus(item).lacking, 0),
       )
@@ -4828,7 +4949,9 @@ function renderManningSectionSummary() {
       input.value = String(item[fieldIndex] ?? "");
       if (fieldIndex === 4) {
         input.readOnly = true;
-        input.title = "Calculated from all assigned MANNING tabs.";
+        input.title = MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item[0]))
+          ? "Counted by AREA ASSIGNMENT/SECTION in the linked Attendance tabs."
+          : "Calculated from all assigned MANNING tabs.";
       }
       if (input.type === "text") input.value = input.value.toUpperCase();
       if (fieldIndex !== 4) {
@@ -4852,7 +4975,10 @@ function renderManningSectionSummary() {
     });
     appendCell(row, item[5]);
     const { lacking, status } = getRequirementStatus(item);
-    appendCell(row, state.manningRequirementsLoaded ? lacking : "—");
+    appendCell(
+      row,
+      areManningSummaryCountsLoaded(item[0]) ? lacking : "—",
+    );
     const statusCell = appendCell(row, status);
     statusCell.className = status === "COMPLETE"
       ? "manning-section-summary-completed"
@@ -4892,26 +5018,31 @@ function renderManningSectionSummaryChart(rows) {
     const number = Number(String(value ?? "").replace(/,/g, ""));
     return Number.isFinite(number) ? number : 0;
   };
-  const metrics = rows.map((item) => ({
-    section: String(item[0]),
-    seasonal: getNumber(item[3]),
-    client: getNumber(item[4]),
-    required: state.manningRequirementsLoaded
-      ? getNumber(item[3]) + getNumber(item[4])
-      : 0,
-    active: state.manningRequirementsLoaded ? getNumber(item[5]) : 0,
-    lacking: Math.max(
-      0,
-      getNumber(item[3]) + getNumber(item[4]) - getNumber(item[5]),
-    ),
-    status: !state.manningRequirementsLoaded
-      ? "PENDING"
-      : !String(item[3] ?? "").trim() && !String(item[4] ?? "").trim()
-      ? "PENDING"
-      : getNumber(item[3]) + getNumber(item[4]) <= getNumber(item[5])
-      ? "COMPLETE"
-      : "LACKING / PENDING",
-  }));
+  const metrics = rows.map((item) => {
+    const countsLoaded = areManningSummaryCountsLoaded(item[0]);
+    const isSpecialSection = MANNING_SPECIAL_SECTION_KEYS.has(
+      normalizeHeader(item[0]),
+    );
+    const required = isSpecialSection
+      ? getNumber(item[4])
+      : getNumber(item[3]) + getNumber(item[4]);
+    const active = getNumber(item[5]);
+    return {
+      section: String(item[0]),
+      seasonal: getNumber(item[3]),
+      client: getNumber(item[4]),
+      required: countsLoaded ? required : 0,
+      active: countsLoaded ? active : 0,
+      lacking: Math.max(0, required - active),
+      status: !countsLoaded
+        ? "PENDING"
+        : !String(item[3] ?? "").trim() && !String(item[4] ?? "").trim()
+        ? "PENDING"
+        : required <= active
+        ? "COMPLETE"
+        : "LACKING / PENDING",
+    };
+  });
   const mainMetrics = metrics.filter((item) =>
     !MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item.section))
   );
@@ -4921,18 +5052,20 @@ function renderManningSectionSummaryChart(rows) {
   const format = (value) => new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 2,
   }).format(value);
-  els.manningSummaryTotalRequired.textContent = state.manningRequirementsLoaded
+  const allCountsLoaded = state.manningRequirementsLoaded &&
+    state.manningSpecialCountsLoaded;
+  els.manningSummaryTotalRequired.textContent = allCountsLoaded
     ? format(metrics.reduce((total, item) => total + item.required, 0))
     : "—";
-  els.manningSummaryTotalActive.textContent = state.manningRequirementsLoaded
+  els.manningSummaryTotalActive.textContent = allCountsLoaded
     ? format(metrics.reduce((total, item) => total + item.active, 0))
     : "—";
   els.manningSummarySpecialTotalRequired.textContent =
-    state.manningRequirementsLoaded
+    state.manningSpecialCountsLoaded
       ? format(specialMetrics.reduce((total, item) => total + item.required, 0))
       : "—";
   els.manningSummarySpecialTotalActive.textContent =
-    state.manningRequirementsLoaded
+    state.manningSpecialCountsLoaded
       ? format(specialMetrics.reduce((total, item) => total + item.active, 0))
       : "—";
 
@@ -5271,6 +5404,9 @@ async function openManningSectionSummaryPage() {
   state.manningRequirementsLoaded = false;
   state.manningRequirementsError = "";
   state.manningRequirementsBySection = new Map();
+  state.manningSpecialCountsLoaded = false;
+  state.manningSpecialCountsError = "";
+  state.manningSpecialCountsBySection = new Map();
   state.manningSectionSummaryOpen = true;
   document.body.classList.add("manning-summary-open");
   els.manningDashboardView.classList.add("hidden");
@@ -5337,6 +5473,19 @@ async function openManningSectionSummaryPage() {
     state.manningRequirementsError = error instanceof Error
       ? error.message
       : String(error);
+  }
+  if (loadToken !== state.manningSummaryLoadToken) return;
+  els.manningSectionSummaryNotice.textContent =
+    "Loading Special Sections AREA ASSIGNMENT/SECTION and SHIFT counts from Attendance...";
+  try {
+    const loaded = await loadManningSpecialAttendanceCounts(loadToken);
+    if (!loaded || loadToken !== state.manningSummaryLoadToken) return;
+  } catch (error) {
+    console.error("Could not calculate Special Sections counts from Attendance:", error);
+    if (loadToken !== state.manningSummaryLoadToken) return;
+    state.manningSpecialCountsError = error instanceof Error
+      ? error.message
+      : String(error);
   } finally {
     if (loadToken === state.manningSummaryLoadToken) {
       const cacheError = saveLocalManningSummaryEdits(
@@ -5346,6 +5495,9 @@ async function openManningSectionSummaryPage() {
       renderManningSectionSummary();
       const notices = [
         sharedLoadNotice,
+        state.manningSpecialCountsError
+          ? `Special section counts are unavailable. ${state.manningSpecialCountsError}`
+          : "",
         cacheError
           ? sharedLoaded
             ? "Shared data loaded, but this device could not cache it."
