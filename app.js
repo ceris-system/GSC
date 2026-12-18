@@ -1040,6 +1040,9 @@ const state = {
   manningSummarySaveVersion: 0,
   manningSummarySaveCount: 0,
   manningSummaryLoadToken: 0,
+  manningRequirementsBySection: new Map(),
+  manningRequirementsLoaded: false,
+  manningRequirementsError: "",
   absentAttendanceDates: [],
   absentAttendanceLoadErrors: [],
   absentAttendanceSyncError: "",
@@ -4503,6 +4506,105 @@ function renderLeaveMonitoringSummary() {
   );
 }
 
+function addManningSectionRequirementCounts(request, payload, counts) {
+  const values = Array.isArray(payload?.values) ? payload.values : [];
+  const headerRowNumber = detectHeaderRow(values);
+  if (!headerRowNumber) {
+    throw new Error(`Could not find a header row in "${request.sheetName}".`);
+  }
+  const headers = values[headerRowNumber - 1] || [];
+  let sectionIndexes = headers.flatMap((header, index) =>
+    [
+      "section",
+      "sectionbldg",
+      "sectionbuilding",
+      "sectionarea",
+      "areaassignmentsection",
+      "areaassignment",
+    ].includes(normalizeHeader(header))
+      ? [index]
+      : []
+  );
+  if (!sectionIndexes.length) {
+    sectionIndexes = headers.flatMap((header, index) =>
+      normalizeHeader(header) === "area" ? [index] : []
+    );
+  }
+  if (sectionIndexes.length !== 1) {
+    throw new Error(
+      `"${request.sheetName}" must have exactly one SECTION/AREA ASSIGNMENT column.`,
+    );
+  }
+  const employeeIndexes = headers.flatMap((header, index) =>
+    [
+      "empcode",
+      "emploc",
+      "employeecode",
+      "empid",
+      "employeeid",
+      "fullname",
+      "employeename",
+      "empname",
+      "staffname",
+      "name",
+      "position",
+    ].includes(normalizeHeader(header))
+      ? [index]
+      : []
+  );
+  if (!employeeIndexes.length) {
+    throw new Error(
+      `"${request.sheetName}" must have an employee code, name, or position column.`,
+    );
+  }
+
+  const sectionIndex = sectionIndexes[0];
+  for (let rowIndex = headerRowNumber; rowIndex < values.length; rowIndex += 1) {
+    const row = values[rowIndex] || [];
+    const section = String(row[sectionIndex] ?? "").trim();
+    if (
+      !section ||
+      !employeeIndexes.some((index) => String(row[index] ?? "").trim())
+    ) continue;
+    const key = normalizeHeader(section);
+    const existing = counts.get(key);
+    counts.set(key, {
+      section: existing?.section || section,
+      count: (existing?.count || 0) + 1,
+    });
+  }
+}
+
+async function loadManningSectionRequirements(loadToken) {
+  state.manningRequirementsLoaded = false;
+  state.manningRequirementsError = "";
+  const requests = getMfrPlantillaRequests();
+  if (!requests.length) {
+    throw new Error("No assigned MANNING tabs were found.");
+  }
+  const counts = new Map();
+  for (const request of requests) {
+    if (loadToken !== state.manningSummaryLoadToken) return false;
+    try {
+      const payload = await api("values", {
+        category: request.source.category,
+        spreadsheetId: request.source.spreadsheetId,
+        sheetName: request.sheetName,
+      });
+      addManningSectionRequirementCounts(request, payload, counts);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Could not count "${request.sheetName}" in "${request.source.spreadsheetName || request.source.spreadsheetId}". ${message}`,
+      );
+    }
+  }
+  if (loadToken !== state.manningSummaryLoadToken) return false;
+  state.manningRequirementsBySection = counts;
+  state.manningRequirementsLoaded = true;
+  return true;
+}
+
 function renderManningSectionSummary() {
   els.manningSectionSummaryNotice.textContent = "";
   els.manningSectionSummaryNotice.classList.add("hidden");
@@ -4558,24 +4660,52 @@ function renderManningSectionSummary() {
   ];
   // Keep the requested section roster visible; live counts override the reference values.
   const baselineKeys = new Set(baselineSections.map(([section]) => normalizeHeader(section)));
+  const requirementsBySection = state.manningRequirementsBySection;
   const rows = baselineSections.map(([section, fallbackActive]) => [
     section,
     "",
     "",
     "",
-    "",
+    state.manningRequirementsLoaded
+      ? String(requirementsBySection.get(normalizeHeader(section))?.count ?? 0)
+      : "",
     activeBySection.get(normalizeHeader(section))?.active ?? fallbackActive,
     "",
   ]);
   [...activeBySection.values()]
     .filter(({ section }) => !baselineKeys.has(normalizeHeader(section)))
     .sort((first, second) => first.section.localeCompare(second.section))
-    .forEach(({ section, active }) => rows.push([section, "", "", "", "", active, ""]));
+    .forEach(({ section, active }) => rows.push([
+      section,
+      "",
+      "",
+      "",
+      state.manningRequirementsLoaded
+        ? String(requirementsBySection.get(normalizeHeader(section))?.count ?? 0)
+        : "",
+      active,
+      "",
+    ]));
+  [...requirementsBySection.values()]
+    .filter(({ section }) =>
+      !baselineKeys.has(normalizeHeader(section)) &&
+      !activeBySection.has(normalizeHeader(section))
+    )
+    .sort((first, second) => first.section.localeCompare(second.section))
+    .forEach(({ section, count }) => rows.push([
+      section,
+      "",
+      "",
+      "",
+      state.manningRequirementsLoaded ? String(count) : "",
+      0,
+      "",
+    ]));
   const savedEdits = state.manningSummaryEdits;
   rows.forEach((row) => {
     const saved = savedEdits[normalizeHeader(row[0])];
     if (!saved || typeof saved !== "object") return;
-    [1, 2, 3, 4, 6].forEach((fieldIndex) => {
+    [1, 2, 3, 6].forEach((fieldIndex) => {
       if (typeof saved[fieldIndex] === "string") row[fieldIndex] = saved[fieldIndex];
     });
   });
@@ -4588,6 +4718,9 @@ function renderManningSectionSummary() {
     return cell;
   };
   const getRequirementStatus = (item) => {
+    if (!state.manningRequirementsLoaded) {
+      return { lacking: 0, status: "PENDING" };
+    }
     const hasRequiredCount = [3, 4].some((index) =>
       String(item[index] ?? "").trim() !== ""
     );
@@ -4635,11 +4768,15 @@ function renderManningSectionSummary() {
     const formatTotal = (value) => new Intl.NumberFormat("en-US", {
       maximumFractionDigits: 2,
     }).format(value);
-    totalClientReqCell.textContent = formatTotal(totalForField(4));
+    totalClientReqCell.textContent = state.manningRequirementsLoaded
+      ? formatTotal(totalForField(4))
+      : "—";
     totalActiveCell.textContent = formatTotal(totalForField(5));
-    totalLackingCell.textContent = formatTotal(
-      rows.reduce((total, item) => total + getRequirementStatus(item).lacking, 0),
-    );
+    totalLackingCell.textContent = state.manningRequirementsLoaded
+      ? formatTotal(
+        rows.reduce((total, item) => total + getRequirementStatus(item).lacking, 0),
+      )
+      : "—";
   };
   const collectEdits = () => {
     const edits = {};
@@ -4648,7 +4785,6 @@ function renderManningSectionSummary() {
         1: item[1],
         2: item[2],
         3: item[3],
-        4: item[4],
         6: item[6],
       };
     });
@@ -4687,27 +4823,33 @@ function renderManningSectionSummary() {
       input.min = "0";
       input.step = "any";
       input.value = String(item[fieldIndex] ?? "");
+      if (fieldIndex === 4) {
+        input.readOnly = true;
+        input.title = "Calculated from all assigned MANNING tabs.";
+      }
       if (input.type === "text") input.value = input.value.toUpperCase();
-      input.addEventListener("input", () => {
-        if (input.type === "text") input.value = input.value.toUpperCase();
-        item[fieldIndex] = input.value;
-        const { lacking, status } = getRequirementStatus(item);
-        row.children[6].textContent = String(lacking);
-        row.children[7].textContent = status;
-        row.children[7].className = status === "COMPLETE"
-          ? "manning-section-summary-completed"
-          : "manning-section-summary-pending";
-        updateTotals();
-        renderManningSectionSummaryChart(rows);
-        saveDraft();
-      });
-      input.addEventListener("change", save);
+      if (fieldIndex !== 4) {
+        input.addEventListener("input", () => {
+          if (input.type === "text") input.value = input.value.toUpperCase();
+          item[fieldIndex] = input.value;
+          const { lacking, status } = getRequirementStatus(item);
+          row.children[6].textContent = String(lacking);
+          row.children[7].textContent = status;
+          row.children[7].className = status === "COMPLETE"
+            ? "manning-section-summary-completed"
+            : "manning-section-summary-pending";
+          updateTotals();
+          renderManningSectionSummaryChart(rows);
+          saveDraft();
+        });
+        input.addEventListener("change", save);
+      }
       cell.appendChild(input);
       row.appendChild(cell);
     });
     appendCell(row, item[5]);
     const { lacking, status } = getRequirementStatus(item);
-    appendCell(row, lacking);
+    appendCell(row, state.manningRequirementsLoaded ? lacking : "—");
     const statusCell = appendCell(row, status);
     statusCell.className = status === "COMPLETE"
       ? "manning-section-summary-completed"
@@ -4729,6 +4871,16 @@ function renderManningSectionSummary() {
   updateTotals();
   els.manningSectionSummaryBody.appendChild(totalRow);
   renderManningSectionSummaryChart(rows);
+  if (!state.manningRequirementsLoaded) {
+    const existingNotice = els.manningSectionSummaryNotice.textContent.trim();
+    const requirementNotice = state.manningRequirementsError ||
+      "Required counts are unavailable until all assigned MANNING tabs load.";
+    els.manningSectionSummaryNotice.textContent = [
+      existingNotice,
+      requirementNotice,
+    ].filter(Boolean).join(" ");
+    els.manningSectionSummaryNotice.classList.remove("hidden");
+  }
 }
 
 function renderManningSectionSummaryChart(rows) {
@@ -4741,13 +4893,17 @@ function renderManningSectionSummaryChart(rows) {
     section: String(item[0]),
     seasonal: getNumber(item[3]),
     client: getNumber(item[4]),
-    required: getNumber(item[3]) + getNumber(item[4]),
+    required: state.manningRequirementsLoaded
+      ? getNumber(item[3]) + getNumber(item[4])
+      : 0,
     active: getNumber(item[5]),
     lacking: Math.max(
       0,
       getNumber(item[3]) + getNumber(item[4]) - getNumber(item[5]),
     ),
-    status: !String(item[3] ?? "").trim() && !String(item[4] ?? "").trim()
+    status: !state.manningRequirementsLoaded
+      ? "PENDING"
+      : !String(item[3] ?? "").trim() && !String(item[4] ?? "").trim()
       ? "PENDING"
       : getNumber(item[3]) + getNumber(item[4]) <= getNumber(item[5])
       ? "COMPLETE"
@@ -4756,9 +4912,9 @@ function renderManningSectionSummaryChart(rows) {
   const format = (value) => new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 2,
   }).format(value);
-  els.manningSummaryTotalRequired.textContent = format(
-    metrics.reduce((total, item) => total + item.required, 0),
-  );
+  els.manningSummaryTotalRequired.textContent = state.manningRequirementsLoaded
+    ? format(metrics.reduce((total, item) => total + item.required, 0))
+    : "—";
   els.manningSummaryTotalActive.textContent = format(
     metrics.reduce((total, item) => total + item.active, 0),
   );
@@ -5105,6 +5261,9 @@ function saveManningSummaryEdits(edits) {
 
 async function openManningSectionSummaryPage() {
   const loadToken = ++state.manningSummaryLoadToken;
+  state.manningRequirementsLoaded = false;
+  state.manningRequirementsError = "";
+  state.manningRequirementsBySection = new Map();
   state.manningSectionSummaryOpen = true;
   document.body.classList.add("manning-summary-open");
   els.manningDashboardView.classList.add("hidden");
@@ -5116,6 +5275,8 @@ async function openManningSectionSummaryPage() {
   els.manningSectionSummaryChartView.classList.add("hidden");
   els.manningSectionSummaryChartButton.disabled = true;
   const localSummary = readLocalManningSummaryEdits();
+  let sharedLoadNotice = "";
+  let sharedLoaded = false;
   try {
     const result = await api("manningSummaryLoad");
     if (loadToken !== state.manningSummaryLoadToken) return;
@@ -5140,35 +5301,57 @@ async function openManningSectionSummaryPage() {
       state.manningSummaryEdits = {};
     }
     if (loadToken !== state.manningSummaryLoadToken) return;
-    const cacheError = saveLocalManningSummaryEdits(
-      state.manningSummaryEdits,
-      false,
-    );
-    renderManningSectionSummary();
-    if (cacheError) {
-      els.manningSectionSummaryNotice.textContent =
-        "Shared data loaded, but this device could not cache it.";
-      els.manningSectionSummaryNotice.classList.remove("hidden");
-    }
+    sharedLoaded = true;
   } catch (error) {
     console.error("Could not load shared Manning summary:", error);
     if (loadToken !== state.manningSummaryLoadToken) return;
     state.manningSummaryEdits = localSummary.edits || {};
-    renderManningSectionSummary();
     const localStatus = localSummary.edits
       ? "Showing this device's saved data."
       : localSummary.localError
       ? "This device's storage is unavailable."
       : "You can edit; changes will be saved on this device.";
-    els.manningSectionSummaryNotice.textContent =
+    sharedLoadNotice =
       `${localStatus} Cloud sync unavailable. ${error.message || ""}`.trim();
     if (localSummary.localError) {
-      els.manningSectionSummaryNotice.textContent +=
-        " Local storage could not be read.";
+      sharedLoadNotice += " Local storage could not be read.";
     }
-    els.manningSectionSummaryNotice.classList.remove("hidden");
+  }
+  if (loadToken !== state.manningSummaryLoadToken) return;
+  els.manningSectionSummaryNotice.textContent =
+    "Loading required counts from all assigned MANNING tabs...";
+  els.manningSectionSummaryNotice.classList.remove("hidden");
+  try {
+    const loaded = await loadManningSectionRequirements(loadToken);
+    if (!loaded || loadToken !== state.manningSummaryLoadToken) return;
+  } catch (error) {
+    console.error("Could not calculate required counts from MANNING tabs:", error);
+    if (loadToken !== state.manningSummaryLoadToken) return;
+    state.manningRequirementsError = error instanceof Error
+      ? error.message
+      : String(error);
   } finally {
     if (loadToken === state.manningSummaryLoadToken) {
+      const cacheError = saveLocalManningSummaryEdits(
+        state.manningSummaryEdits,
+        !sharedLoaded,
+      );
+      renderManningSectionSummary();
+      const notices = [
+        sharedLoadNotice,
+        cacheError
+          ? sharedLoaded
+            ? "Shared data loaded, but this device could not cache it."
+            : "This device could not cache the pending summary data."
+          : "",
+      ].filter(Boolean);
+      if (notices.length) {
+        els.manningSectionSummaryNotice.textContent = [
+          els.manningSectionSummaryNotice.textContent,
+          ...notices,
+        ].filter(Boolean).join(" ");
+        els.manningSectionSummaryNotice.classList.remove("hidden");
+      }
       els.manningSectionSummaryChartButton.disabled = false;
     }
   }
