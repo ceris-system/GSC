@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v359",
-  "./styles.css?v=pwa-v359",
+  "./app.js?v=pwa-v360",
+  "./styles.css?v=pwa-v360",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -13924,9 +13924,11 @@ async function loadMfrWeeklyDashboard(forceRefresh = false) {
 
 function populateMfrWeeklyMonthOptions() {
   const previousMonth = els.mfrWeeklyMonthFilter.value;
-  const months = [...new Set(
-    state.mfrAvailableDates.map((date) => date.slice(0, 7)),
-  )].sort();
+  const currentMonth = getMfrCurrentMonth();
+  const months = [...new Set([
+    ...state.mfrAvailableDates.map((date) => date.slice(0, 7)),
+    currentMonth,
+  ])].sort();
   els.mfrWeeklyMonthFilter.replaceChildren(
     new Option(months.length ? "SELECT MONTH" : "NO MONTHS AVAILABLE", ""),
   );
@@ -13937,15 +13939,30 @@ function populateMfrWeeklyMonthOptions() {
       month,
     ));
   });
-  const latestMonth = months[months.length - 1] || "";
   els.mfrWeeklyMonthFilter.value = months.includes(previousMonth)
     ? previousMonth
-    : latestMonth;
+    : currentMonth;
   updateMfrWeeklyWeekOptions();
 }
 
 function mfrDateToIso(date) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
+}
+
+function getMfrCurrentMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function getMfrCurrentWeekStart() {
+  const now = new Date();
+  const monday = new Date(Date.UTC(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ));
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  return mfrDateToIso(monday);
 }
 
 function getMfrIsoWeekNumber(date) {
@@ -13994,7 +14011,23 @@ function getMfrMonthWeeks(month) {
       });
     }
   }
-  return weeks;
+  const currentWeekStart = getMfrCurrentWeekStart();
+  if (
+    month === getMfrCurrentMonth() &&
+    !weeks.some((week) => week.startDate === currentWeekStart)
+  ) {
+    const monday = new Date(`${currentWeekStart}T00:00:00Z`);
+    const sunday = new Date(monday);
+    sunday.setUTCDate(sunday.getUTCDate() + 6);
+    weeks.push({
+      startDate: currentWeekStart,
+      endDate: mfrDateToIso(sunday),
+      weekNumber: getMfrIsoWeekNumber(monday),
+    });
+  }
+  return weeks.sort((first, second) =>
+    first.startDate.localeCompare(second.startDate)
+  );
 }
 
 function updateMfrWeeklyWeekOptions() {
@@ -14016,12 +14049,19 @@ function updateMfrWeeklyWeekOptions() {
       week.startDate,
     ));
   });
-  const latestWeek = weeks[weeks.length - 1]?.startDate || "";
+  const currentWeekStart = month === getMfrCurrentMonth()
+    ? getMfrCurrentWeekStart()
+    : "";
+  const defaultWeek = weeks.some((week) =>
+    week.startDate === currentWeekStart
+  )
+    ? currentWeekStart
+    : weeks[weeks.length - 1]?.startDate || "";
   els.mfrWeeklyWeekFilter.value = weeks.some((week) =>
     week.startDate === previousWeek
   )
     ? previousWeek
-    : latestWeek;
+    : defaultWeek;
   els.mfrWeeklyWeekFilter.disabled = !weeks.length || state.mfrLoading;
 }
 
