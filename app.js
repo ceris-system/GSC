@@ -13592,18 +13592,9 @@ async function loadMfrAttendanceData() {
 }
 
 function updateMfrWeeklyHeadcount() {
-  els.mfrWeeklyHeadcount.textContent = String(getMfrAttendanceHeadcount());
-}
-
-function getMfrAttendanceHeadcount() {
-  const employees = new Set();
-  state.mfrAttendanceSheets.forEach((sheet) => {
-    sheet.rows.forEach((employee) => {
-      const key = getMfrEmployeeKey(employee);
-      if (key) employees.add(key);
-    });
-  });
-  return employees.size;
+  els.mfrWeeklyHeadcount.textContent = state.mfrRequiredLoaded
+    ? String(state.mfrRequiredTotal)
+    : "—";
 }
 
 function getMfrEmployeeKey(employee) {
@@ -13817,7 +13808,7 @@ function getMfrAttendanceDayTotals(date) {
   const regularPost = !required
     ? 0
     : useAttendanceShiftRequirement
-    ? getMfrDailyAttendanceSummary([date]).total.requirement
+    ? getMfrAttendanceShiftHeadcount(date)
     : state.mfrPlantillaPostingCount;
   return {
     required,
@@ -13829,6 +13820,21 @@ function getMfrAttendanceDayTotals(date) {
     manpowerLate: tardinessTotals?.manpowerLate || 0,
     minutesLate: tardinessTotals?.minutesLate || 0,
   };
+}
+
+function getMfrAttendanceShiftHeadcount(date) {
+  const employees = new Set();
+  state.mfrAttendanceSheets.forEach((sheet) => {
+    if (sheet.kind !== "roster") return;
+    sheet.rows.forEach((employee) => {
+      const attendance = employee.byDate.get(date);
+      const shift = normalizeMfrShift(attendance?.shift || employee.shift);
+      if (!shift) return;
+      const employeeKey = getMfrEmployeeKey(employee);
+      if (employeeKey) employees.add(employeeKey);
+    });
+  });
+  return employees.size;
 }
 
 function renderMfrWeeklyReport() {
