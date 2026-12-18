@@ -4922,13 +4922,13 @@ function renderManningSectionSummaryChart(rows) {
     const maxValue = Math.max(10, Math.ceil(largestValue / 10) * 10);
     const chartWidth = Math.max(
       minChartWidth,
-      chartMetrics.length * 62 + 80,
+      chartMetrics.length * 36 + 80,
     );
     const left = 48;
     const right = 28;
-    const top = 42;
-    const plotHeight = 235;
-    const bottom = 128;
+    const top = 36;
+    const plotHeight = 175;
+    const bottom = 110;
     const chartHeight = top + plotHeight + bottom;
     const plotWidth = chartWidth - left - right;
     const groupWidth = plotWidth / Math.max(chartMetrics.length, 1);
@@ -5026,13 +5026,13 @@ function renderManningSectionSummaryChart(rows) {
     mainMetrics,
     els.manningSummaryBarChart,
     "Required and active staffing by main section",
-    900,
+    540,
   );
   renderBarChart(
     specialMetrics,
     els.manningSummarySpecialBarChart,
     "Required and active staffing by special section",
-    500,
+    420,
   );
 
   const statusColors = new Map([
