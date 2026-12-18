@@ -1186,18 +1186,55 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .attendance-toolbar-group { display: flex; align-items: center; gap: 10px; }
 .attendance-toolbar-group .search-wrap { flex: 1 1 280px; min-width: 0; }
 .attendance-year-end-notice {
-  display: inline-flex;
+  display: block;
   flex: 0 1 390px;
-  align-items: center;
-  min-height: 38px;
-  padding: 6px 10px;
-  border: 1px solid #f2d28b;
+  width: 390px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #f0b5b5;
   border-radius: 7px;
-  background: #fff8e8;
-  color: #805400;
+  background: #fff1f1;
+  color: #c62828;
   font-size: 10px;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 38px;
+}
+.attendance-year-end-backup-marquee {
+  display: flex;
+  width: max-content;
+  animation: attendance-year-end-backup-scroll 22s linear infinite,
+    attendance-year-end-backup-blink 1.2s steps(2, start) infinite;
+}
+.attendance-year-end-backup-message {
+  flex: 0 0 auto;
+  padding-right: 36px;
+  white-space: nowrap;
+}
+.attendance-year-end-notice:hover .attendance-year-end-backup-marquee {
+  animation-play-state: paused;
+}
+@keyframes attendance-year-end-backup-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes attendance-year-end-backup-blink {
+  50% { opacity: 0.3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .attendance-year-end-backup-marquee {
+    animation: none;
+  }
+  .attendance-year-end-backup-message:not(:first-child) {
+    display: none;
+  }
+  .attendance-year-end-backup-message:first-child {
+    padding: 0 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .attendance-year-end-notice {
+    line-height: 1.35;
+  }
 }
 .idr-year-filter {
   display: flex;
