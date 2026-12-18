@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v357",
-  "./styles.css?v=pwa-v357",
+  "./app.js?v=pwa-v358",
+  "./styles.css?v=pwa-v358",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -4839,7 +4839,7 @@ function renderManningSectionSummary() {
   rows.forEach((row) => {
     const saved = savedEdits[normalizeHeader(row[0])];
     if (!saved || typeof saved !== "object") return;
-    [1, 2, 3, 6].forEach((fieldIndex) => {
+    [1, 2, 3, 4, 6].forEach((fieldIndex) => {
       if (typeof saved[fieldIndex] === "string") row[fieldIndex] = saved[fieldIndex];
     });
   });
@@ -4997,31 +4997,48 @@ function renderManningSectionSummary() {
       const input = document.createElement("input");
       input.type = fieldIndex >= 3 ? "number" : "text";
       input.min = "0";
-      input.step = "any";
+      input.step = fieldIndex === 4 ? "1" : "any";
       input.value = String(item[fieldIndex] ?? "");
       if (fieldIndex === 4) {
-        input.readOnly = true;
         input.title = MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item[0]))
-          ? "Counted by AREA ASSIGNMENT/SECTION in the linked Attendance tabs."
-          : "Calculated from all assigned MANNING tabs.";
+          ? "Edit to override the count fetched from Attendance."
+          : "Edit to override the count fetched from MANNING.";
       }
       if (input.type === "text") input.value = input.value.toUpperCase();
-      if (fieldIndex !== 4) {
-        input.addEventListener("input", () => {
-          if (input.type === "text") input.value = input.value.toUpperCase();
-          item[fieldIndex] = input.value;
-          const { lacking, status } = getRequirementStatus(item);
-          row.children[6].textContent = String(lacking);
-          row.children[7].textContent = status;
-          row.children[7].className = status === "COMPLETE"
-            ? "manning-section-summary-completed"
-            : "manning-section-summary-pending";
-          updateTotals();
-          renderManningSectionSummaryChart(rows);
-          saveDraft();
-        });
-        input.addEventListener("change", save);
-      }
+      input.addEventListener("input", () => {
+        if (input.type === "text") input.value = input.value.toUpperCase();
+        item[fieldIndex] = input.value;
+        if (fieldIndex === 4) {
+          const sectionKey = normalizeHeader(item[0]);
+          const edits = { ...state.manningSummaryEdits };
+          const sectionEdits = {
+            ...(edits[sectionKey] && typeof edits[sectionKey] === "object"
+              ? edits[sectionKey]
+              : {}),
+          };
+          if (input.value.trim()) {
+            sectionEdits[4] = input.value;
+          } else {
+            delete sectionEdits[4];
+          }
+          if (Object.keys(sectionEdits).length) {
+            edits[sectionKey] = sectionEdits;
+          } else {
+            delete edits[sectionKey];
+          }
+          state.manningSummaryEdits = edits;
+        }
+        const { lacking, status } = getRequirementStatus(item);
+        row.children[6].textContent = String(lacking);
+        row.children[7].textContent = status;
+        row.children[7].className = status === "COMPLETE"
+          ? "manning-section-summary-completed"
+          : "manning-section-summary-pending";
+        updateTotals();
+        renderManningSectionSummaryChart(rows);
+        saveDraft();
+      });
+      input.addEventListener("change", save);
       cell.appendChild(input);
       row.appendChild(cell);
     });
