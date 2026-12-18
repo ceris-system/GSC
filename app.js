@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v361",
-  "./styles.css?v=pwa-v361",
+  "./app.js?v=pwa-v362",
+  "./styles.css?v=pwa-v362",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -8065,10 +8065,21 @@ function renderIdrSummary(rows) {
     els.idrSummaryFilterValue.disabled = true;
   }
   const selectedFilterValue = els.idrSummaryFilterValue.value;
+  const headerFilteredRows = summaryRows.filter((sourceRow) =>
+    !filterColumn ||
+    selectedFilterValue === "__ALL__" ||
+    getIdrSummaryFilterKey(
+      getIdrSummaryDisplayValue(
+        sourceRow,
+        filterColumn,
+        offenseDateIndex,
+      ),
+    ) === selectedFilterValue
+  );
   const previousAgingFilter = els.idrSummaryAgingFilter.value;
   const agingValues = new Map();
   if (agingColumn) {
-    summaryRows.forEach((sourceRow) => {
+    headerFilteredRows.forEach((sourceRow) => {
       const value = getIdrSummaryDisplayValue(
         sourceRow,
         agingColumn,
@@ -8096,31 +8107,17 @@ function renderIdrSummary(rows) {
     ? previousAgingFilter
     : "__ALL__";
   const selectedAgingFilter = els.idrSummaryAgingFilter.value;
-  const visibleRows = summaryRows.filter((sourceRow) => {
-    if (
-      filterColumn &&
-      selectedFilterValue !== "__ALL__" &&
-      getIdrSummaryFilterKey(
-        getIdrSummaryDisplayValue(
-          sourceRow,
-          filterColumn,
-          offenseDateIndex,
-        ),
-      ) !== selectedFilterValue
-    ) return false;
-    if (
-      agingColumn &&
-      selectedAgingFilter !== "__ALL__" &&
-      getIdrSummaryFilterKey(
-        getIdrSummaryDisplayValue(
-          sourceRow,
-          agingColumn,
-          offenseDateIndex,
-        ),
-      ) !== selectedAgingFilter
-    ) return false;
-    return true;
-  });
+  const visibleRows = headerFilteredRows.filter((sourceRow) =>
+    !agingColumn ||
+    selectedAgingFilter === "__ALL__" ||
+    getIdrSummaryFilterKey(
+      getIdrSummaryDisplayValue(
+        sourceRow,
+        agingColumn,
+        offenseDateIndex,
+      ),
+    ) === selectedAgingFilter
+  );
   const headcount = countDashboardHeadcount(visibleRows);
   els.idrSummaryHeadcount.textContent = headcount === null
     ? "—"
