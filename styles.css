@@ -1645,14 +1645,15 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .manning-section-summary-table {
   width: 100%;
   min-width: 0;
-  height: 100%;
+  height: auto;
   margin: 0;
   table-layout: fixed;
 }
 .manning-section-summary-table th,
 .manning-section-summary-table td {
-  padding: 4px 3px;
+  padding: 2px 3px;
   font-size: 9px;
+  line-height: 1.1;
 }
 .manning-section-summary-table th:nth-child(1) { width: 13%; }
 .manning-section-summary-table th:nth-child(2) { width: 13%; }
@@ -1666,9 +1667,10 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .manning-section-summary-table input {
   width: 100%;
   min-width: 0;
-  height: 24px;
-  padding: 2px 1px;
+  height: 18px;
+  padding: 0 1px;
   font-size: 9px;
+  line-height: 16px;
   text-align: center;
   border: 0;
   border-radius: 0;
