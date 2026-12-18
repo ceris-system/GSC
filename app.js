@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v360",
-  "./styles.css?v=pwa-v360",
+  "./app.js?v=pwa-v361",
+  "./styles.css?v=pwa-v361",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1050,6 +1050,7 @@ const state = {
   sources: [],
   activeCategory: "",
   activeDashboard: "manning",
+  spreadsheetMetadataCache: new Map(),
   changingPassword: false,
   manningSectionSummaryOpen: false,
   manningSummaryEdits: {},
@@ -3453,9 +3454,42 @@ async function loadSpreadsheet(id, dataLoadId = ++state.dataLoadId) {
   setSelectPlaceholder(els.sheetSelect, "Loading sheets...");
   clearTableData();
   try {
-    const data = await api("metadata");
-    if (dataLoadId !== state.dataLoadId) return false;
     const activeSource = getActiveSource();
+    const metadataCacheKey = JSON.stringify([
+      normalizeHeader(activeSource?.category),
+      id,
+      [...(activeSource?.allowedSheets || [])].sort(),
+    ]);
+    const now = Date.now();
+    for (const [key, entry] of state.spreadsheetMetadataCache) {
+      if (!entry.pending && entry.expiresAt <= now) {
+        state.spreadsheetMetadataCache.delete(key);
+      }
+    }
+    let data;
+    const cached = state.spreadsheetMetadataCache.get(metadataCacheKey);
+    if (cached?.data && cached.expiresAt > now) {
+      data = cached.data;
+    } else if (cached?.pending) {
+      data = await cached.pending;
+    } else {
+      const pending = api("metadata");
+      state.spreadsheetMetadataCache.set(metadataCacheKey, {
+        expiresAt: 0,
+        pending,
+      });
+      try {
+        data = await pending;
+        state.spreadsheetMetadataCache.set(metadataCacheKey, {
+          expiresAt: Date.now() + 30_000,
+          data,
+        });
+      } catch (error) {
+        state.spreadsheetMetadataCache.delete(metadataCacheKey);
+        throw error;
+      }
+    }
+    if (dataLoadId !== state.dataLoadId) return false;
     const allowedSheets = new Set(activeSource?.allowedSheets || []);
     state.sheets = (data.sheets || []).filter((sheet) =>
       allowedSheets.has(sheet.properties?.title)

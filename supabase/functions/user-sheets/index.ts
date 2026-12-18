@@ -3324,15 +3324,7 @@ function isWritableSheetName(sheetName: string): boolean {
   return normalized === "manning" || normalized === "manningsheet";
 }
 
-async function getDashboardSpreadsheet(
-  spreadsheetId: string,
-): Promise<SheetMetadata> {
-  return await googleApi(
-    spreadsheetMetadataPath(spreadsheetId),
-  ) as SheetMetadata;
-}
-
-const attendanceUpdateMetadataCache = new Map<
+const dashboardSpreadsheetMetadataCache = new Map<
   string,
   {
     expiresAt: number;
@@ -3341,31 +3333,39 @@ const attendanceUpdateMetadataCache = new Map<
   }
 >();
 
-async function getAttendanceUpdateSpreadsheet(
+async function getDashboardSpreadsheet(
   spreadsheetId: string,
 ): Promise<SheetMetadata> {
-  const cached = attendanceUpdateMetadataCache.get(spreadsheetId);
+  const cached = dashboardSpreadsheetMetadataCache.get(spreadsheetId);
   if (cached?.metadata && cached.expiresAt > Date.now()) {
     return cached.metadata;
   }
   if (cached?.pending) return await cached.pending;
 
-  const pending = getDashboardSpreadsheet(spreadsheetId);
-  attendanceUpdateMetadataCache.set(spreadsheetId, {
+  const pending = googleApi(
+    spreadsheetMetadataPath(spreadsheetId),
+  ).then((metadata) => metadata as SheetMetadata);
+  dashboardSpreadsheetMetadataCache.set(spreadsheetId, {
     expiresAt: 0,
     pending,
   });
   try {
     const metadata = await pending;
-    attendanceUpdateMetadataCache.set(spreadsheetId, {
+    dashboardSpreadsheetMetadataCache.set(spreadsheetId, {
       expiresAt: Date.now() + 30_000,
       metadata,
     });
     return metadata;
   } catch (error) {
-    attendanceUpdateMetadataCache.delete(spreadsheetId);
+    dashboardSpreadsheetMetadataCache.delete(spreadsheetId);
     throw error;
   }
+}
+
+async function getAttendanceUpdateSpreadsheet(
+  spreadsheetId: string,
+): Promise<SheetMetadata> {
+  return await getDashboardSpreadsheet(spreadsheetId);
 }
 
 function findSheet(metadata: SheetMetadata, sheetName: string) {
@@ -5130,15 +5130,14 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "metadata") {
-      const metadata = await getDashboardSpreadsheet(spreadsheetId);
-      const allowedNames = new Set(allowedSheetNames);
       return jsonResponse({
-        ...metadata,
         category: assignment.category,
         defaultSheetName: assignment.sheet_name,
-        sheets: (metadata.sheets || []).filter((sheet) =>
-          allowedNames.has(sheet.properties?.title || "")
-        ),
+        sheets: [...new Set(
+          allowedSheetNames.filter((sheetName) =>
+            typeof sheetName === "string" && sheetName.trim()
+          ),
+        )].map((title) => ({ properties: { title } })),
       });
     }
 
@@ -7702,7 +7701,7 @@ Deno.serve(async (request: Request) => {
         requests,
       );
       if (createDateHeader) {
-        attendanceUpdateMetadataCache.delete(spreadsheetId);
+        dashboardSpreadsheetMetadataCache.delete(spreadsheetId);
       }
       return jsonResponse({
         updated: true,
