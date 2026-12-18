@@ -13247,14 +13247,8 @@ function parseMfrPlantillaPostingEmployees(sheetName, payload) {
     throw new Error(`Could not find a header row in "${sheetName}".`);
   }
   const headers = values[headerRowNumber - 1] || [];
-  const employeeCodeIndexes = headers.flatMap((header, index) =>
-    [
-      "emploc",
-      "empcode",
-      "employeecode",
-      "empid",
-      "employeeid",
-    ].includes(normalizeHeader(header))
+  const fullNameIndexes = headers.flatMap((header, index) =>
+    ["fullname", "employeename", "name"].includes(normalizeHeader(header))
       ? [index]
       : []
   );
@@ -13267,20 +13261,23 @@ function parseMfrPlantillaPostingEmployees(sheetName, payload) {
       ? [index]
       : []
   );
-  if (employeeCodeIndexes.length !== 1 || postingIndexes.length !== 1) {
+  if (fullNameIndexes.length !== 1 || postingIndexes.length !== 1) {
     throw new Error(
-      `"${sheetName}" must have one EMPLOC/EMPCODE and one POSTING/NON-POSTING column.`,
+      `"${sheetName}" must have one FULL NAME and one POSTING/NON-POSTING column.`,
     );
   }
 
   const employees = new Set();
   for (let rowIndex = headerRowNumber; rowIndex < values.length; rowIndex += 1) {
     const row = values[rowIndex] || [];
-    const empCode = String(row[employeeCodeIndexes[0]] ?? "")
+    const fullName = String(row[fullNameIndexes[0]] ?? "")
       .trim()
+      .replace(/\s+/g, " ")
       .toUpperCase();
     const posting = normalizeHeader(row[postingIndexes[0]]);
-    if (empCode && posting === "posting") employees.add(`CODE:${empCode}`);
+    if (fullName && posting === "posting") {
+      employees.add(`NAME:${fullName}`);
+    }
   }
   return employees;
 }
@@ -13814,9 +13811,17 @@ function getMfrAttendanceDayTotals(date) {
   });
   const tardinessTotals = state.mfrTardinessByDate.get(date);
   const required = state.mfrRequiredLoaded ? state.mfrRequiredTotal : 0;
+  const dateOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
+  const useAttendanceShiftRequirement = dateOfWeek === 0 || dateOfWeek === 6 ||
+    Boolean(getPhilippineHoliday(date));
+  const regularPost = !required
+    ? 0
+    : useAttendanceShiftRequirement
+    ? getMfrDailyAttendanceSummary([date]).total.requirement
+    : state.mfrPlantillaPostingCount;
   return {
     required,
-    regularPost: required ? state.mfrPlantillaPostingCount : 0,
+    regularPost,
     reliever: relieverEmployees.size,
     crossTrainee: crossTraineeEmployees.size,
     absent: absentEmployees.size,
