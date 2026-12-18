@@ -4673,7 +4673,11 @@ function getManningSpecialAttendanceCounts(attendanceSheets) {
       const employeeKey = getMfrEmployeeKey(employee);
       if (!sectionCounts || !employeeKey) return;
       sectionCounts.requiredEmployees.add(employeeKey);
-      if (normalizeMfrShift(employee.shift)) {
+      const hasShift = normalizeMfrShift(employee.shift) ||
+        [...(employee.byDate?.values() || [])].some((attendance) =>
+          normalizeMfrShift(attendance.shift)
+        );
+      if (hasShift) {
         sectionCounts.activeEmployees.add(employeeKey);
       }
     });
@@ -4746,12 +4750,16 @@ async function loadManningSpecialAttendanceCounts(loadToken) {
       throw new Error(`Could not find a header row in "${sheetName}".`);
     }
     const headers = sheetData.values[headerRowNumber - 1] || [];
+    const subheaders = sheetData.values[headerRowNumber] || [];
     if (!headers.some((header) => areaAliases.has(normalizeHeader(header)))) {
       throw new Error(
         `"${sheetName}" is missing the AREA ASSIGNMENT/SECTION column.`,
       );
     }
-    if (!headers.some((header) => normalizeHeader(header) === "shift")) {
+    const hasShiftHeader = [headers, subheaders].some((row) =>
+      row.some((header) => normalizeHeader(header) === "shift")
+    );
+    if (!hasShiftHeader) {
       throw new Error(`"${sheetName}" is missing the SHIFT column.`);
     }
     return parseMfrAttendanceSheet(source, sheetName, sheetData);
