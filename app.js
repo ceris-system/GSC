@@ -13801,14 +13801,22 @@ function getMfrAttendanceDayTotals(date) {
     });
   });
   const tardinessTotals = state.mfrTardinessByDate.get(date);
-  const required = state.mfrRequiredLoaded ? state.mfrRequiredTotal : 0;
   const dateOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
   const useAttendanceShiftRequirement = dateOfWeek === 0 || dateOfWeek === 6 ||
     Boolean(getPhilippineHoliday(date));
+  const attendanceShiftHeadcount = state.mfrRequiredLoaded &&
+      useAttendanceShiftRequirement
+    ? getMfrAttendanceShiftHeadcount(date)
+    : 0;
+  const required = !state.mfrRequiredLoaded
+    ? 0
+    : useAttendanceShiftRequirement
+    ? attendanceShiftHeadcount
+    : state.mfrRequiredTotal;
   const regularPost = !required
     ? 0
     : useAttendanceShiftRequirement
-    ? getMfrAttendanceShiftHeadcount(date)
+    ? attendanceShiftHeadcount
     : state.mfrPlantillaPostingCount;
   return {
     required,
