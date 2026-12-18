@@ -13492,6 +13492,10 @@ async function loadMfrAttendanceData() {
 }
 
 function updateMfrWeeklyHeadcount() {
+  els.mfrWeeklyHeadcount.textContent = String(getMfrRequiredHeadcount());
+}
+
+function getMfrRequiredHeadcount() {
   const employees = new Set();
   state.mfrAttendanceSheets.forEach((sheet) => {
     sheet.rows.forEach((employee) => {
@@ -13499,7 +13503,7 @@ function updateMfrWeeklyHeadcount() {
       if (key) employees.add(key);
     });
   });
-  els.mfrWeeklyHeadcount.textContent = String(employees.size);
+  return employees.size;
 }
 
 function getMfrEmployeeKey(employee) {
@@ -13689,7 +13693,6 @@ function updateMfrWeeklyWeekOptions() {
 }
 
 function getMfrAttendanceDayTotals(date) {
-  const requiredEmployees = new Set();
   const relieverEmployees = new Set();
   const crossTraineeEmployees = new Set();
   const absentEmployees = new Set();
@@ -13700,7 +13703,6 @@ function getMfrAttendanceDayTotals(date) {
       const attendance = employee.byDate.get(date);
       const employeeKey = getMfrEmployeeCodeKey(employee);
       if (!employeeKey) return;
-      requiredEmployees.add(employeeKey);
       if (sheet.kind === "reliever") relieverEmployees.add(employeeKey);
       if (sheet.kind === "cross") crossTraineeEmployees.add(employeeKey);
       if (attendance?.status === "√") presentEmployees.add(employeeKey);
@@ -13708,7 +13710,7 @@ function getMfrAttendanceDayTotals(date) {
     });
   });
   const tardinessTotals = state.mfrTardinessByDate.get(date);
-  const required = requiredEmployees.size;
+  const required = getMfrRequiredHeadcount();
   return {
     required,
     regularPost: required ? state.mfrPlantillaPostingCount : 0,
@@ -13976,17 +13978,18 @@ function getMfrMonthWeekdayTotals(month) {
     "minutesLate",
   ];
   const weekdays = Array.from({ length: 7 }, createTotals);
-  state.mfrAvailableDates
-    .filter((date) => date.startsWith(`${month}-`))
-    .forEach((date) => {
-      const parsedDate = parseDashboardDate(date, date);
-      if (!parsedDate) return;
-      const weekdayIndex = (parsedDate.getUTCDay() + 6) % 7;
-      const dayTotals = getMfrAttendanceDayTotals(date);
-      metricKeys.forEach((key) => {
-        weekdays[weekdayIndex][key] += dayTotals[key];
-      });
+  const [year, monthNumber] = month.split("-").map(Number);
+  const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  for (let dayNumber = 1; dayNumber <= daysInMonth; dayNumber += 1) {
+    const date = mfrDateToIso(
+      new Date(Date.UTC(year, monthNumber - 1, dayNumber)),
+    );
+    const weekdayIndex = (parseDashboardDate(date, date).getUTCDay() + 6) % 7;
+    const dayTotals = getMfrAttendanceDayTotals(date);
+    metricKeys.forEach((key) => {
+      weekdays[weekdayIndex][key] += dayTotals[key];
     });
+  }
 
   const total = createTotals();
   weekdays.forEach((weekday) => {
