@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v369",
-  "./styles.css?v=pwa-v369",
+  "./app.js?v=pwa-v370",
+  "./styles.css?v=pwa-v370",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1051,6 +1051,10 @@ const state = {
   activeCategory: "",
   activeDashboard: "manning",
   spreadsheetMetadataCache: new Map(),
+  leaveApprovalNotifications: [],
+  leaveApprovalNotificationsLoaded: false,
+  leaveApprovalNotificationsLoading: false,
+  leaveApprovalNotificationTimer: 0,
   changingPassword: false,
   manningSectionSummaryOpen: false,
   manningSummaryEdits: {},
@@ -1233,6 +1237,13 @@ const els = {
   mfrSummaryChartLegend: document.querySelector("#mfrSummaryChartLegend"),
   comingSoonView: document.querySelector("#comingSoonView"),
   comingSoonTitle: document.querySelector("#comingSoonTitle"),
+  leaveApprovalNotificationsButton: document.querySelector("#leaveApprovalNotificationsButton"),
+  leaveApprovalNotificationsCount: document.querySelector("#leaveApprovalNotificationsCount"),
+  leaveApprovalNotificationsDialog: document.querySelector("#leaveApprovalNotificationsDialog"),
+  closeLeaveApprovalNotificationsButton: document.querySelector("#closeLeaveApprovalNotificationsButton"),
+  leaveApprovalNotificationsNotice: document.querySelector("#leaveApprovalNotificationsNotice"),
+  leaveApprovalNotificationsList: document.querySelector("#leaveApprovalNotificationsList"),
+  openLeaveApprovalDashboardButton: document.querySelector("#openLeaveApprovalDashboardButton"),
   sourceSelect: document.querySelector("#sourceSelect"),
   dashboardNav: document.querySelector(".nav"),
   userGreeting: document.querySelector("#userGreeting"),
@@ -2016,6 +2027,52 @@ els.cancelChangePasswordButton.addEventListener("click", () =>
 );
 els.changePasswordDialog.addEventListener("close", applyPendingAppUpdate);
 els.logoutButton.addEventListener("click", signOut);
+els.leaveApprovalNotificationsButton.addEventListener("click", async () => {
+  const refreshed = await refreshLeaveApprovalNotifications();
+  if (refreshed || state.leaveApprovalNotificationsLoaded) {
+    renderLeaveApprovalNotifications();
+    if (!refreshed) {
+      els.leaveApprovalNotificationsNotice.textContent =
+        "Could not refresh notifications. Showing the last loaded requests.";
+    }
+  }
+  if (!els.leaveApprovalNotificationsDialog.open) {
+    els.leaveApprovalNotificationsDialog.showModal();
+  }
+});
+els.closeLeaveApprovalNotificationsButton.addEventListener("click", () =>
+  els.leaveApprovalNotificationsDialog.close()
+);
+els.leaveApprovalNotificationsDialog.addEventListener("close", applyPendingAppUpdate);
+els.openLeaveApprovalDashboardButton.addEventListener("click", async () => {
+  const leaveMonitoringAssigned = state.sources.some(
+    (source) => dashboardKey(source.category) === "leave monitoring",
+  );
+  if (!leaveMonitoringAssigned) {
+    els.leaveApprovalNotificationsDialog.close();
+    showNoticeModal(
+      "Leave Monitoring is not assigned to your account. Ask an administrator to assign it so you can review these requests.",
+    );
+    return;
+  }
+
+  const notificationIds = state.leaveApprovalNotifications
+    .map(({ id }) => id)
+    .filter((id) => typeof id === "string");
+  try {
+    if (notificationIds.length) {
+      await invokeApi("leaveApprovalNotificationsRead", { notificationIds });
+      await refreshLeaveApprovalNotifications();
+    }
+  } catch (error) {
+    console.error("Could not mark leave approval notifications as read:", error);
+    els.leaveApprovalNotificationsNotice.textContent =
+      "Could not update these notifications. Please try again.";
+    return;
+  }
+  els.leaveApprovalNotificationsDialog.close();
+  selectDashboardView("leave monitoring");
+});
 
 window.MADAM_AUTH_READY.then(async (auth) => {
   if (!auth) return;
@@ -2035,15 +2092,27 @@ window.MADAM_AUTH_READY.then(async (auth) => {
   });
   updateUserGreeting();
   els.connectionLabel.textContent = `Signed in: ${auth.profile.username}`;
-  if (auth.profile.role === "master_admin") els.manageUsersLink.classList.remove("hidden");
+  if (auth.profile.role === "master_admin") {
+    els.manageUsersLink.classList.remove("hidden");
+    els.leaveApprovalNotificationsButton.classList.remove("hidden");
+  }
   await loadAssignedDashboard();
+  if (auth.profile.role === "master_admin") {
+    await refreshLeaveApprovalNotifications(true);
+    state.leaveApprovalNotificationTimer = window.setInterval(() => {
+      if (!document.hidden) void refreshLeaveApprovalNotifications(true);
+    }, 30 * 1000);
+  }
 }).catch((error) => {
   console.error("Dashboard initialization failed:", error);
   toast(error.message || "Could not load your dashboard.");
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) updateUserGreeting();
+  if (!document.hidden) {
+    updateUserGreeting();
+    void refreshLeaveApprovalNotifications(true);
+  }
 });
 
 function updateUserGreeting() {
@@ -2063,6 +2132,90 @@ function updateUserGreeting() {
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(" ");
   els.userGreeting.textContent = `${greeting}, ${displayName}`;
+}
+
+async function refreshLeaveApprovalNotifications(announce = false) {
+  if (
+    state.profile?.role !== "master_admin" ||
+    state.leaveApprovalNotificationsLoading
+  ) return false;
+
+  state.leaveApprovalNotificationsLoading = true;
+  try {
+    const result = await invokeApi("leaveApprovalNotifications");
+    const notifications = Array.isArray(result.notifications)
+      ? result.notifications
+      : [];
+    const previousIds = new Set(
+      state.leaveApprovalNotifications.map(({ id }) => id),
+    );
+    const hasNewNotification = state.leaveApprovalNotificationsLoaded
+      ? notifications.some(({ id }) => !previousIds.has(id))
+      : Number(result.unreadCount) > 0;
+    state.leaveApprovalNotifications = notifications;
+    state.leaveApprovalNotificationsLoaded = true;
+    const unreadCount = Number(result.unreadCount) || 0;
+    els.leaveApprovalNotificationsCount.textContent = unreadCount > 99
+      ? "99+"
+      : String(unreadCount);
+    els.leaveApprovalNotificationsCount.classList.toggle(
+      "hidden",
+      unreadCount === 0,
+    );
+    els.leaveApprovalNotificationsButton.setAttribute(
+      "aria-label",
+      `${unreadCount} pending leave approval${unreadCount === 1 ? "" : "s"}`,
+    );
+    els.leaveApprovalNotificationsButton.title = "";
+    renderLeaveApprovalNotifications();
+    if (announce && hasNewNotification) {
+      toast(
+        `${unreadCount} leave request${unreadCount === 1 ? "" : "s"} pending approval.`,
+      );
+    }
+    return true;
+  } catch (error) {
+    console.error("Could not load leave approval notifications:", error);
+    els.leaveApprovalNotificationsButton.title =
+      "Could not load leave approval notifications.";
+    els.leaveApprovalNotificationsNotice.textContent =
+      "Notifications could not be loaded. Please try again.";
+    return false;
+  } finally {
+    state.leaveApprovalNotificationsLoading = false;
+  }
+}
+
+function renderLeaveApprovalNotifications() {
+  const notifications = state.leaveApprovalNotifications;
+  els.leaveApprovalNotificationsList.replaceChildren();
+  if (!notifications.length) {
+    els.leaveApprovalNotificationsNotice.textContent =
+      "There are no unread leave approval requests.";
+    return;
+  }
+
+  els.leaveApprovalNotificationsNotice.textContent =
+    "These leave requests are waiting for approval.";
+  for (const notification of notifications) {
+    const item = document.createElement("li");
+    const employee = document.createElement("strong");
+    employee.textContent = notification.employee_name || "Unknown employee";
+    const details = document.createElement("span");
+    const leaveStart = new Date(`${notification.leave_start}T00:00:00`);
+    const leaveDate = Number.isNaN(leaveStart.getTime())
+      ? notification.leave_start
+      : leaveStart.toLocaleDateString();
+    details.textContent =
+      `${notification.employee_code} · ${notification.leave_type} · Starts ${leaveDate}`;
+    const submitted = document.createElement("time");
+    const createdAt = new Date(notification.created_at);
+    submitted.textContent = Number.isNaN(createdAt.getTime())
+      ? ""
+      : `Submitted ${createdAt.toLocaleString()}`;
+    item.append(employee, details, submitted);
+    els.leaveApprovalNotificationsList.appendChild(item);
+  }
 }
 
 function getActiveSource() {
@@ -12688,9 +12841,18 @@ async function saveRow(event) {
         "Not transferred",
       );
     } else if (isLeaveMonitoring) {
-      toast(refreshed
-        ? (isEditing ? "Leave entry updated." : "Leave entry added.")
-        : "Leave entry saved, but the table could not be refreshed.");
+      const saveMessage = isEditing
+        ? "Leave entry updated."
+        : result?.notificationSent
+        ? "Leave request submitted. Master administrators have been notified."
+        : "Leave entry added.";
+      const refreshWarning = refreshed
+        ? ""
+        : " The table could not be refreshed.";
+      const notificationWarning = result?.notificationWarning
+        ? ` ${result.notificationWarning}`
+        : "";
+      toast(`${saveMessage}${refreshWarning}${notificationWarning}`);
     } else if (isIdrEntry) {
       toast(refreshed
         ? "IDR entry added."
