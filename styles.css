@@ -1627,6 +1627,8 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .manning-summary-open .manning-section-summary-page {
   height: 100dvh;
   min-height: 0;
+  width: min(100%, 1200px);
+  margin: 0 auto;
 }
 .manning-summary-open .summary-report-dialog-header {
   min-height: 42px;
