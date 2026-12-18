@@ -4506,7 +4506,7 @@ function renderLeaveMonitoringSummary() {
   );
 }
 
-function addManningSectionRequirementCounts(request, payload, counts) {
+function addManningSectionCounts(request, payload, counts) {
   const values = Array.isArray(payload?.values) ? payload.values : [];
   const headerRowNumber = detectHeaderRow(values);
   if (!headerRowNumber) {
@@ -4575,7 +4575,7 @@ function addManningSectionRequirementCounts(request, payload, counts) {
   }
 }
 
-async function loadManningSectionRequirements(loadToken) {
+async function loadManningSectionCounts(loadToken) {
   state.manningRequirementsLoaded = false;
   state.manningRequirementsError = "";
   const requests = getMfrPlantillaRequests();
@@ -4591,7 +4591,7 @@ async function loadManningSectionRequirements(loadToken) {
         spreadsheetId: request.source.spreadsheetId,
         sheetName: request.sheetName,
       });
-      addManningSectionRequirementCounts(request, payload, counts);
+      addManningSectionCounts(request, payload, counts);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(
@@ -4615,53 +4615,28 @@ function renderManningSectionSummary() {
   els.manningSectionSummaryChartButton.textContent = "SHOW TABLE";
   els.manningSectionSummaryChartButton.setAttribute("aria-pressed", "true");
 
-  const sectionIndex = state.headers.findIndex((header) =>
-    ["section", "sectionbldg", "areaassignmentsection", "areaassignment"]
-      .includes(normalizeHeader(header))
-  );
-  if (sectionIndex < 0) {
-    els.manningSectionSummaryNotice.textContent =
-      state.headers.length
-        ? "This sheet has no section column; the saved section roster is shown."
-        : "No spreadsheet is selected; the saved section roster is shown.";
-    els.manningSectionSummaryNotice.classList.remove("hidden");
-  }
-  const activeBySection = new Map();
-  if (sectionIndex >= 0) {
-    state.rows.forEach((sourceRow) => {
-      const section = String(sourceRow[sectionIndex] ?? "").trim();
-      if (!section) return;
-      const key = normalizeHeader(section);
-      const existing = activeBySection.get(key);
-      activeBySection.set(key, {
-        section: existing?.section || section,
-        active: (existing?.active || 0) + 1,
-      });
-    });
-  }
   const baselineSections = [
-    ["COMPLIANCE", 2],
-    ["COMPLIANCE - RELIEVER", 1],
-    ["COORDINATOR", 4],
-    ["CROSS TRAINEE - PM", 2],
-    ["FG", 30],
-    ["FG-SANDOVAL", 16],
-    ["FLO", 24],
-    ["FLO - BUFFER", 5],
-    ["PM", 19],
-    ["PRE-WEIGHING", 2],
-    ["RAW MAT", 13],
-    ["RELIEVER - GEN WORKER", 7],
-    ["SALES", 3],
-    ["Transport", 19],
-    ["WASHING AREA", 8],
-    ["WIP", 37],
-    ["WIP - SEASONAL", 5],
+    "COMPLIANCE",
+    "COMPLIANCE - RELIEVER",
+    "COORDINATOR",
+    "CROSS TRAINEE - PM",
+    "FG",
+    "FG-SANDOVAL",
+    "FLO",
+    "FLO - BUFFER",
+    "PM",
+    "PRE-WEIGHING",
+    "RAW MAT",
+    "RELIEVER - GEN WORKER",
+    "SALES",
+    "Transport",
+    "WASHING AREA",
+    "WIP",
+    "WIP - SEASONAL",
   ];
-  // Keep the requested section roster visible; live counts override the reference values.
-  const baselineKeys = new Set(baselineSections.map(([section]) => normalizeHeader(section)));
+  const baselineKeys = new Set(baselineSections.map(normalizeHeader));
   const requirementsBySection = state.manningRequirementsBySection;
-  const rows = baselineSections.map(([section, fallbackActive]) => [
+  const rows = baselineSections.map((section) => [
     section,
     "",
     "",
@@ -4669,36 +4644,23 @@ function renderManningSectionSummary() {
     state.manningRequirementsLoaded
       ? String(requirementsBySection.get(normalizeHeader(section))?.count ?? 0)
       : "",
-    activeBySection.get(normalizeHeader(section))?.active ?? fallbackActive,
+    state.manningRequirementsLoaded
+      ? String(requirementsBySection.get(normalizeHeader(section))?.count ?? 0)
+      : "",
     "",
   ]);
-  [...activeBySection.values()]
-    .filter(({ section }) => !baselineKeys.has(normalizeHeader(section)))
-    .sort((first, second) => first.section.localeCompare(second.section))
-    .forEach(({ section, active }) => rows.push([
-      section,
-      "",
-      "",
-      "",
-      state.manningRequirementsLoaded
-        ? String(requirementsBySection.get(normalizeHeader(section))?.count ?? 0)
-        : "",
-      active,
-      "",
-    ]));
   [...requirementsBySection.values()]
-    .filter(({ section }) =>
-      !baselineKeys.has(normalizeHeader(section)) &&
-      !activeBySection.has(normalizeHeader(section))
-    )
+    .filter(({ section }) => !baselineKeys.has(normalizeHeader(section)))
     .sort((first, second) => first.section.localeCompare(second.section))
     .forEach(({ section, count }) => rows.push([
       section,
       "",
       "",
       "",
+      state.manningRequirementsLoaded
+        ? String(count)
+        : "",
       state.manningRequirementsLoaded ? String(count) : "",
-      0,
       "",
     ]));
   const savedEdits = state.manningSummaryEdits;
@@ -4771,7 +4733,9 @@ function renderManningSectionSummary() {
     totalClientReqCell.textContent = state.manningRequirementsLoaded
       ? formatTotal(totalForField(4))
       : "—";
-    totalActiveCell.textContent = formatTotal(totalForField(5));
+    totalActiveCell.textContent = state.manningRequirementsLoaded
+      ? formatTotal(totalForField(5))
+      : "—";
     totalLackingCell.textContent = state.manningRequirementsLoaded
       ? formatTotal(
         rows.reduce((total, item) => total + getRequirementStatus(item).lacking, 0),
@@ -4874,7 +4838,7 @@ function renderManningSectionSummary() {
   if (!state.manningRequirementsLoaded) {
     const existingNotice = els.manningSectionSummaryNotice.textContent.trim();
     const requirementNotice = state.manningRequirementsError ||
-      "Required counts are unavailable until all assigned MANNING tabs load.";
+      "CLIENT REQ and ACTIVE counts are unavailable until all assigned MANNING tabs load.";
     els.manningSectionSummaryNotice.textContent = [
       existingNotice,
       requirementNotice,
@@ -4896,7 +4860,7 @@ function renderManningSectionSummaryChart(rows) {
     required: state.manningRequirementsLoaded
       ? getNumber(item[3]) + getNumber(item[4])
       : 0,
-    active: getNumber(item[5]),
+    active: state.manningRequirementsLoaded ? getNumber(item[5]) : 0,
     lacking: Math.max(
       0,
       getNumber(item[3]) + getNumber(item[4]) - getNumber(item[5]),
@@ -4915,9 +4879,9 @@ function renderManningSectionSummaryChart(rows) {
   els.manningSummaryTotalRequired.textContent = state.manningRequirementsLoaded
     ? format(metrics.reduce((total, item) => total + item.required, 0))
     : "—";
-  els.manningSummaryTotalActive.textContent = format(
-    metrics.reduce((total, item) => total + item.active, 0),
-  );
+  els.manningSummaryTotalActive.textContent = state.manningRequirementsLoaded
+    ? format(metrics.reduce((total, item) => total + item.active, 0))
+    : "—";
 
   const largestValue = Math.max(
     1,
@@ -5319,13 +5283,13 @@ async function openManningSectionSummaryPage() {
   }
   if (loadToken !== state.manningSummaryLoadToken) return;
   els.manningSectionSummaryNotice.textContent =
-    "Loading required counts from all assigned MANNING tabs...";
+    "Loading CLIENT REQ and ACTIVE counts from all assigned MANNING tabs...";
   els.manningSectionSummaryNotice.classList.remove("hidden");
   try {
-    const loaded = await loadManningSectionRequirements(loadToken);
+    const loaded = await loadManningSectionCounts(loadToken);
     if (!loaded || loadToken !== state.manningSummaryLoadToken) return;
   } catch (error) {
-    console.error("Could not calculate required counts from MANNING tabs:", error);
+    console.error("Could not calculate CLIENT REQ and ACTIVE counts from MANNING tabs:", error);
     if (loadToken !== state.manningSummaryLoadToken) return;
     state.manningRequirementsError = error instanceof Error
       ? error.message
