@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v354",
-  "./styles.css?v=pwa-v354",
+  "./app.js?v=pwa-v356",
+  "./styles.css?v=pwa-v356",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -4855,15 +4855,8 @@ function renderManningSectionSummary() {
     if (!areManningSummaryCountsLoaded(item[0])) {
       return { lacking: 0, status: "PENDING" };
     }
-    const isSpecialSection = MANNING_SPECIAL_SECTION_KEYS.has(
-      normalizeHeader(item[0]),
-    );
-    const hasRequiredCount = (isSpecialSection ? [4] : [3, 4]).some((index) =>
-      String(item[index] ?? "").trim() !== ""
-    );
-    const required = isSpecialSection
-      ? Number(item[4] || 0)
-      : Number(item[3] || 0) + Number(item[4] || 0);
+    const hasRequiredCount = String(item[4] ?? "").trim() !== "";
+    const required = getManningSummaryClientRequired(item);
     const lacking = Math.max(
       0,
       required - Number(item[5] || 0),
@@ -5051,6 +5044,11 @@ function renderManningSectionSummary() {
   }
 }
 
+function getManningSummaryClientRequired(item) {
+  const required = Number(String(item[4] ?? "").replace(/,/g, ""));
+  return Number.isFinite(required) ? required : 0;
+}
+
 function renderManningSectionSummaryChart(rows) {
   const svgNamespace = "http://www.w3.org/2000/svg";
   const getNumber = (value) => {
@@ -5059,12 +5057,7 @@ function renderManningSectionSummaryChart(rows) {
   };
   const metrics = rows.map((item) => {
     const countsLoaded = areManningSummaryCountsLoaded(item[0]);
-    const isSpecialSection = MANNING_SPECIAL_SECTION_KEYS.has(
-      normalizeHeader(item[0]),
-    );
-    const required = isSpecialSection
-      ? getNumber(item[4])
-      : getNumber(item[3]) + getNumber(item[4]);
+    const required = getManningSummaryClientRequired(item);
     const active = getNumber(item[5]);
     return {
       section: String(item[0]),
@@ -5075,7 +5068,7 @@ function renderManningSectionSummaryChart(rows) {
       lacking: Math.max(0, required - active),
       status: !countsLoaded
         ? "PENDING"
-        : !String(item[3] ?? "").trim() && !String(item[4] ?? "").trim()
+        : !String(item[4] ?? "").trim()
         ? "PENDING"
         : required <= active
         ? "COMPLETE"
