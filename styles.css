@@ -1185,6 +1185,20 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .search-wrap input { margin: 0; padding-left: 36px; background: #fafbfc; }
 .attendance-toolbar-group { display: flex; align-items: center; gap: 10px; }
 .attendance-toolbar-group .search-wrap { flex: 1 1 280px; min-width: 0; }
+.attendance-year-end-notice {
+  display: inline-flex;
+  flex: 0 1 390px;
+  align-items: center;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid #f2d28b;
+  border-radius: 7px;
+  background: #fff8e8;
+  color: #805400;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+}
 .idr-year-filter {
   display: flex;
   flex: 0 0 168px;

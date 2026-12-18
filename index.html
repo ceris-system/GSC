@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v362" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v363" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -441,6 +441,9 @@
               <button id="attendanceViewArchivesButton" class="secondary-button compact hidden" type="button">
                 VIEW ARCHIVES
               </button>
+              <span id="attendanceYearEndBackupNotice" class="attendance-year-end-notice hidden" role="note">
+                Alert: Please save a backup before year-end. Back up Absent Monitoring before Attendance.
+              </span>
               <button id="attendanceArchiveExitButton" class="secondary-button compact hidden" type="button">
                 BACK TO CURRENT ATTENDANCE
               </button>
@@ -1478,6 +1481,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v362"></script>
+    <script src="app.js?v=pwa-v363"></script>
   </body>
 </html>

@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v362",
-  "./styles.css?v=pwa-v362",
+  "./app.js?v=pwa-v363",
+  "./styles.css?v=pwa-v363",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1356,6 +1356,7 @@ const els = {
   attendanceSummaryButton: document.querySelector("#attendanceSummaryButton"),
   attendanceBackupButton: document.querySelector("#attendanceBackupButton"),
   attendanceViewArchivesButton: document.querySelector("#attendanceViewArchivesButton"),
+  attendanceYearEndBackupNotice: document.querySelector("#attendanceYearEndBackupNotice"),
   attendanceArchiveExitButton: document.querySelector("#attendanceArchiveExitButton"),
   attendanceSummaryDialog: document.querySelector("#attendanceSummaryDialog"),
   attendanceSummaryFromDate: document.querySelector("#attendanceSummaryFromDate"),
@@ -2402,11 +2403,15 @@ function updateDashboardView(dashboard) {
       els.attendanceViewArchivesButton,
     );
     els.attendanceSummaryButton.parentElement.appendChild(
+      els.attendanceYearEndBackupNotice,
+    );
+    els.attendanceSummaryButton.parentElement.appendChild(
       els.attendanceArchiveExitButton,
     );
   } else {
     els.attendanceBackupButton.remove();
     els.attendanceViewArchivesButton.remove();
+    els.attendanceYearEndBackupNotice.remove();
     els.attendanceArchiveExitButton.remove();
   }
   const monitoringActionButtons = [
@@ -2525,6 +2530,10 @@ function updateCrudControls() {
   els.attendanceViewArchivesButton.disabled =
     !canShowAttendanceArchives || state.loadingTardinessArchives ||
     state.savingTardinessBackup;
+  els.attendanceYearEndBackupNotice.classList.toggle(
+    "hidden",
+    !canShowAttendanceArchives || new Date().getMonth() !== 11,
+  );
   els.attendanceArchiveExitButton.classList.toggle(
     "hidden",
     !isAttendanceDashboard() || !state.tardinessArchiveMode,
