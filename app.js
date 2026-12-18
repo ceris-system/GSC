@@ -1267,11 +1267,14 @@ const els = {
   manningSectionSummaryChartView: document.querySelector("#manningSectionSummaryChartView"),
   manningSummaryTotalRequired: document.querySelector("#manningSummaryTotalRequired"),
   manningSummaryTotalActive: document.querySelector("#manningSummaryTotalActive"),
+  manningSummarySpecialTotalRequired: document.querySelector("#manningSummarySpecialTotalRequired"),
+  manningSummarySpecialTotalActive: document.querySelector("#manningSummarySpecialTotalActive"),
   manningSummaryBarChart: document.querySelector("#manningSummaryBarChart"),
   manningSummarySpecialBarChart: document.querySelector("#manningSummarySpecialBarChart"),
   manningSummaryPieChart: document.querySelector("#manningSummaryPieChart"),
   manningSummaryPieLegend: document.querySelector("#manningSummaryPieLegend"),
   manningSummaryHeatmap: document.querySelector("#manningSummaryHeatmap"),
+  manningSummarySpecialHeatmap: document.querySelector("#manningSummarySpecialHeatmap"),
   changePasswordButton: document.querySelector("#changePasswordButton"),
   changePasswordDialog: document.querySelector("#changePasswordDialog"),
   changePasswordForm: document.querySelector("#changePasswordForm"),
@@ -4887,6 +4890,12 @@ function renderManningSectionSummaryChart(rows) {
       ? "COMPLETE"
       : "LACKING / PENDING",
   }));
+  const mainMetrics = metrics.filter((item) =>
+    !MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item.section))
+  );
+  const specialMetrics = metrics.filter((item) =>
+    MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item.section))
+  );
   const format = (value) => new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 2,
   }).format(value);
@@ -4896,6 +4905,14 @@ function renderManningSectionSummaryChart(rows) {
   els.manningSummaryTotalActive.textContent = state.manningRequirementsLoaded
     ? format(metrics.reduce((total, item) => total + item.active, 0))
     : "—";
+  els.manningSummarySpecialTotalRequired.textContent =
+    state.manningRequirementsLoaded
+      ? format(specialMetrics.reduce((total, item) => total + item.required, 0))
+      : "—";
+  els.manningSummarySpecialTotalActive.textContent =
+    state.manningRequirementsLoaded
+      ? format(specialMetrics.reduce((total, item) => total + item.active, 0))
+      : "—";
 
   const renderBarChart = (chartMetrics, container, ariaLabel, minChartWidth) => {
     const largestValue = Math.max(
@@ -5005,12 +5022,6 @@ function renderManningSectionSummaryChart(rows) {
     });
     container.replaceChildren(barSvg);
   };
-  const mainMetrics = metrics.filter((item) =>
-    !MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item.section))
-  );
-  const specialMetrics = metrics.filter((item) =>
-    MANNING_SPECIAL_SECTION_KEYS.has(normalizeHeader(item.section))
-  );
   renderBarChart(
     mainMetrics,
     els.manningSummaryBarChart,
@@ -5024,78 +5035,36 @@ function renderManningSectionSummaryChart(rows) {
     500,
   );
 
-  const completeCount = metrics.filter(({ status }) => status === "COMPLETE").length;
-  const pendingCount = metrics.length - completeCount;
-  const totalSections = Math.max(metrics.length, 1);
-  const pieSize = 220;
-  const center = pieSize / 2;
-  const radius = 82;
-  const pieSvg = document.createElementNS(svgNamespace, "svg");
-  pieSvg.setAttribute("viewBox", `0 0 ${pieSize} ${pieSize}`);
-  pieSvg.setAttribute("role", "img");
-  pieSvg.setAttribute(
-    "aria-label",
-    `${completeCount} complete sections, ${pendingCount} lacking or pending sections`,
-  );
-  const slices = [
-    { label: "COMPLETE", count: completeCount, color: "#1d9a72" },
-    { label: "LACKING / PENDING", count: pendingCount, color: "#f07836" },
-  ];
-  let angle = -Math.PI / 2;
-  slices.forEach(({ label, count, color }) => {
-    if (!count) return;
-    const nextAngle = angle + (count / totalSections) * Math.PI * 2;
-    const startX = center + radius * Math.cos(angle);
-    const startY = center + radius * Math.sin(angle);
-    const endX = center + radius * Math.cos(nextAngle);
-    const endY = center + radius * Math.sin(nextAngle);
-    const largeArc = nextAngle - angle > Math.PI ? 1 : 0;
-    const slice = document.createElementNS(
-      svgNamespace,
-      count === totalSections ? "circle" : "path",
+  const statusColors = new Map([
+    ["COMPLETE", "#1d9a72"],
+    ["LACKING / PENDING", "#f07836"],
+  ]);
+  const renderStatusPie = (groupMetrics, chart, legend, label) => {
+    const completeCount = groupMetrics.filter(({ status }) =>
+      status === "COMPLETE"
+    ).length;
+    const pendingCount = groupMetrics.length - completeCount;
+    render3dPieChart(
+      chart,
+      legend,
+      [
+        { label: "COMPLETE", value: completeCount },
+        { label: "LACKING / PENDING", value: pendingCount },
+      ],
+      statusColors,
+      "NO STAFFING DATA",
+      label,
     );
-    if (count === totalSections) {
-      slice.setAttribute("cx", String(center));
-      slice.setAttribute("cy", String(center));
-      slice.setAttribute("r", String(radius));
-    } else {
-      slice.setAttribute(
-        "d",
-        `M ${center} ${center} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`,
-      );
-    }
-    slice.setAttribute("fill", color);
-    slice.setAttribute("stroke", "#fff");
-    slice.setAttribute("stroke-width", "2");
-    const title = document.createElementNS(svgNamespace, "title");
-    title.textContent = `${label}: ${count}`;
-    slice.appendChild(title);
-    pieSvg.appendChild(slice);
-    angle = nextAngle;
-  });
-  els.manningSummaryPieChart.replaceChildren(pieSvg);
-  els.manningSummaryPieLegend.replaceChildren();
-  slices.forEach(({ label, count, color }) => {
-    const item = document.createElement("div");
-    item.className = "manning-summary-pie-legend-item";
-    const swatch = document.createElement("i");
-    swatch.style.backgroundColor = color;
-    const labelElement = document.createElement("span");
-    labelElement.textContent = label;
-    const countElement = document.createElement("strong");
-    countElement.textContent =
-      `${count} (${Math.round((count / totalSections) * 100)}%)`;
-    item.append(swatch, labelElement, countElement);
-    els.manningSummaryPieLegend.appendChild(item);
-  });
+  };
+  renderStatusPie(
+    metrics,
+    els.manningSummaryPieChart,
+    els.manningSummaryPieLegend,
+    "Three-dimensional section status chart for all sections",
+  );
 
   const columns = ["seasonal", "client", "active", "lacking"];
-  const renderHeatmapGroup = (title, groupMetrics) => {
-    const group = document.createElement("section");
-    group.className = "manning-summary-heatmap-group";
-    const heading = document.createElement("h4");
-    heading.textContent = title;
-    group.appendChild(heading);
+  const renderHeatmap = (groupMetrics, container) => {
     const heatmap = document.createElement("table");
     heatmap.className = "manning-summary-heatmap-table";
     const heatmapHead = document.createElement("thead");
@@ -5140,13 +5109,10 @@ function renderManningSectionSummaryChart(rows) {
       heatmapBody.appendChild(row);
     });
     heatmap.appendChild(heatmapBody);
-    group.appendChild(heatmap);
-    return group;
+    container.replaceChildren(heatmap);
   };
-  els.manningSummaryHeatmap.replaceChildren(
-    renderHeatmapGroup("MAIN SECTIONS", mainMetrics),
-    renderHeatmapGroup("SPECIAL SECTIONS", specialMetrics),
-  );
+  renderHeatmap(mainMetrics, els.manningSummaryHeatmap);
+  renderHeatmap(specialMetrics, els.manningSummarySpecialHeatmap);
 }
 
 function getManningSummaryLocalStorageKey() {

@@ -630,45 +630,65 @@
           </div>
           <div id="manningSectionSummaryChartView" class="manning-section-summary-chart-view hidden" aria-label="Active compared with required staffing by section">
             <div id="manningSectionSummaryChart" class="manning-section-summary-chart">
-              <div class="manning-section-summary-dashboard">
-                <section class="manning-summary-kpis" aria-label="Staffing totals">
-                  <article class="manning-summary-kpi">
-                    <span>TOTAL REQUIRED</span>
-                    <strong id="manningSummaryTotalRequired">0</strong>
-                  </article>
-                  <article class="manning-summary-kpi">
-                    <span>TOTAL ACTIVE</span>
-                    <strong id="manningSummaryTotalActive">0</strong>
-                  </article>
-                </section>
-                <section class="manning-summary-panel manning-summary-bar-panel">
-                  <h3>ACTIVE VS REQUIRED</h3>
-                  <div class="manning-summary-bar-legend">
-                    <span><i class="required"></i> Required</span>
-                    <span><i class="active"></i> Active</span>
-                  </div>
-                  <div class="manning-summary-bar-charts">
-                    <section class="manning-summary-bar-chart-group" aria-label="Main section chart">
-                      <h4>MAIN SECTIONS</h4>
-                      <div id="manningSummaryBarChart" class="manning-summary-bar-chart"></div>
-                    </section>
-                    <section class="manning-summary-bar-chart-group" aria-label="Special section chart">
-                      <h4>SPECIAL SECTIONS</h4>
-                      <div id="manningSummarySpecialBarChart" class="manning-summary-bar-chart"></div>
-                    </section>
-                  </div>
-                </section>
-                <section class="manning-summary-panel manning-summary-pie-panel">
-                  <h3>SECTION STATUS</h3>
-                  <div class="manning-summary-pie-content">
-                    <div id="manningSummaryPieChart" class="manning-summary-pie-chart"></div>
-                    <div id="manningSummaryPieLegend" class="manning-summary-pie-legend"></div>
-                  </div>
-                </section>
-                <section class="manning-summary-panel manning-summary-heatmap-panel">
-                  <h3>STAFFING BY SECTION</h3>
-                  <div id="manningSummaryHeatmap" class="manning-summary-heatmap"></div>
-                </section>
+              <div class="manning-section-summary-dashboards">
+                <div class="manning-section-summary-dashboard manning-summary-main-dashboard" aria-label="Main section dashboard">
+                  <section class="manning-summary-kpis" aria-label="Overall staffing totals">
+                    <article class="manning-summary-kpi">
+                      <span>TOTAL REQUIRED</span>
+                      <strong id="manningSummaryTotalRequired">0</strong>
+                    </article>
+                    <article class="manning-summary-kpi">
+                      <span>TOTAL ACTIVE</span>
+                      <strong id="manningSummaryTotalActive">0</strong>
+                    </article>
+                  </section>
+                  <section class="manning-summary-panel manning-summary-main-bar-panel">
+                    <h3>ACTIVE VS REQUIRED</h3>
+                    <div class="manning-summary-bar-legend">
+                      <span><i class="required"></i> Required</span>
+                      <span><i class="active"></i> Active</span>
+                    </div>
+                    <div id="manningSummaryBarChart" class="manning-summary-bar-chart"></div>
+                  </section>
+                  <section class="manning-summary-panel manning-summary-main-pie-panel">
+                    <h3>OVERALL SECTION STATUS</h3>
+                    <div class="manning-summary-pie-content">
+                      <div class="manning-summary-pie-chart">
+                        <svg id="manningSummaryPieChart" class="summary-3d-pie-chart" role="img" aria-label="Three-dimensional section status chart"></svg>
+                      </div>
+                      <ul id="manningSummaryPieLegend" class="attendance-summary-chart-legend manning-summary-pie-legend"></ul>
+                    </div>
+                  </section>
+                  <section class="manning-summary-panel manning-summary-main-heatmap-panel">
+                    <h3>STAFFING BY SECTION</h3>
+                    <div id="manningSummaryHeatmap" class="manning-summary-heatmap"></div>
+                  </section>
+                </div>
+                <div class="manning-section-summary-dashboard manning-summary-special-dashboard" aria-label="Special section dashboard">
+                  <h3 class="manning-summary-dashboard-title">SPECIAL SECTIONS</h3>
+                  <section class="manning-summary-kpis manning-summary-special-kpis" aria-label="Special section staffing totals">
+                    <article class="manning-summary-kpi manning-summary-special-kpi">
+                      <span>SPECIAL REQUIRED</span>
+                      <strong id="manningSummarySpecialTotalRequired">0</strong>
+                    </article>
+                    <article class="manning-summary-kpi manning-summary-special-kpi">
+                      <span>SPECIAL ACTIVE</span>
+                      <strong id="manningSummarySpecialTotalActive">0</strong>
+                    </article>
+                  </section>
+                  <section class="manning-summary-panel manning-summary-special-bar-panel">
+                    <h3>ACTIVE VS REQUIRED</h3>
+                    <div class="manning-summary-bar-legend">
+                      <span><i class="required"></i> Required</span>
+                      <span><i class="active"></i> Active</span>
+                    </div>
+                    <div id="manningSummarySpecialBarChart" class="manning-summary-bar-chart"></div>
+                  </section>
+                  <section class="manning-summary-panel manning-summary-special-heatmap-panel">
+                    <h3>STAFFING BY SECTION</h3>
+                    <div id="manningSummarySpecialHeatmap" class="manning-summary-heatmap"></div>
+                  </section>
+                </div>
               </div>
           </div>
         </section>
