@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v350",
-  "./styles.css?v=pwa-v350",
+  "./app.js?v=pwa-v351",
+  "./styles.css?v=pwa-v351",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -441,7 +441,7 @@ const ATTENDANCE_MASTERLIST_COLUMNS = [
   { label: "EMPCODE", aliases: ["EMPCODE", "EMPLOC", "EMPLOYEE CODE", "EMP CODE"] },
   { label: "FULL NAME", aliases: ["FULL NAME", "EMPLOYEE NAME", "NAME"] },
   { label: "POSITION", aliases: ["POSITION"] },
-  { label: "AREA", aliases: ["AREA", "AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "SECTION"] },
+  { label: "AREA", aliases: ["AREA ASSIGNMENT/SECTION", "AREA ASSIGNMENT", "SECTION", "AREA"] },
   { label: "SHIFT", aliases: ["SHIFT"] }
 ];
 const ATTENDANCE_CROSS_TRAINING_FIELDS = [
@@ -4781,8 +4781,14 @@ async function loadManningSpecialAttendanceCounts(loadToken) {
     return parseMfrAttendanceSheet(source, sheetName, sheetData);
   });
   if (loadToken !== state.manningSummaryLoadToken) return false;
-  state.manningSpecialCountsBySection =
+  const sectionCounts =
     getManningSpecialAttendanceCounts(attendanceSheets);
+  if ([...sectionCounts.values()].every(({ required }) => required === 0)) {
+    throw new Error(
+      "No employees matched the special section names in AREA ASSIGNMENT/SECTION on the linked Attendance tabs.",
+    );
+  }
+  state.manningSpecialCountsBySection = sectionCounts;
   state.manningSpecialCountsLoaded = true;
   return true;
 }
