@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v358",
-  "./styles.css?v=pwa-v358",
+  "./app.js?v=pwa-v359",
+  "./styles.css?v=pwa-v359",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -4867,7 +4867,7 @@ function renderManningSectionSummary() {
         ? "PENDING"
         : lacking === 0
         ? "COMPLETE"
-        : "LACKING / PENDING",
+        : "INCOMPLETE",
     };
   };
   const header = document.createElement("tr");
@@ -5005,7 +5005,7 @@ function renderManningSectionSummary() {
           : "Edit to override the count fetched from MANNING.";
       }
       if (input.type === "text") input.value = input.value.toUpperCase();
-      input.addEventListener("input", () => {
+      const updateInputValue = (saveDraftChanges = true) => {
         if (input.type === "text") input.value = input.value.toUpperCase();
         item[fieldIndex] = input.value;
         if (fieldIndex === 4) {
@@ -5036,9 +5036,13 @@ function renderManningSectionSummary() {
           : "manning-section-summary-pending";
         updateTotals();
         renderManningSectionSummaryChart(rows);
-        saveDraft();
+        if (saveDraftChanges) saveDraft();
+      };
+      input.addEventListener("input", () => updateInputValue());
+      input.addEventListener("change", () => {
+        updateInputValue(false);
+        save();
       });
-      input.addEventListener("change", save);
       cell.appendChild(input);
       row.appendChild(cell);
     });
@@ -5110,7 +5114,7 @@ function renderManningSectionSummaryChart(rows) {
         ? "PENDING"
         : required <= active
         ? "COMPLETE"
-        : "LACKING / PENDING",
+        : "INCOMPLETE",
     };
   });
   const mainMetrics = metrics.filter((item) =>
@@ -5265,7 +5269,7 @@ function renderManningSectionSummaryChart(rows) {
 
   const statusColors = new Map([
     ["COMPLETE", "#1d9a72"],
-    ["LACKING / PENDING", "#f07836"],
+    ["INCOMPLETE", "#f07836"],
   ]);
   const renderStatusPie = (groupMetrics, chart, legend, label) => {
     const completeCount = groupMetrics.filter(({ status }) =>
@@ -5277,7 +5281,7 @@ function renderManningSectionSummaryChart(rows) {
       legend,
       [
         { label: "COMPLETE", value: completeCount },
-        { label: "LACKING / PENDING", value: pendingCount },
+        { label: "INCOMPLETE", value: pendingCount },
       ],
       statusColors,
       "NO STAFFING DATA",
