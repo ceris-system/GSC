@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v347" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v348" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -669,13 +669,22 @@
                   <h3 class="manning-summary-dashboard-title">SPECIAL SECTIONS</h3>
                   <section class="manning-summary-kpis manning-summary-special-kpis" aria-label="Special section staffing totals">
                     <article class="manning-summary-kpi manning-summary-special-kpi">
-                      <span>SPECIAL REQUIRED</span>
+                      <span>SPECIAL REQUIRED HC</span>
                       <strong id="manningSummarySpecialTotalRequired">0</strong>
                     </article>
                     <article class="manning-summary-kpi manning-summary-special-kpi">
-                      <span>SPECIAL ACTIVE</span>
+                      <span>SPECIAL ACTIVE HC</span>
                       <strong id="manningSummarySpecialTotalActive">0</strong>
                     </article>
+                  </section>
+                  <section class="manning-summary-panel manning-summary-special-pie-panel">
+                    <h3>OVERALL SPECIAL SECTION STATUS</h3>
+                    <div class="manning-summary-pie-content">
+                      <div class="manning-summary-pie-chart">
+                        <svg id="manningSummarySpecialPieChart" class="summary-3d-pie-chart" role="img" aria-label="Three-dimensional special section status chart"></svg>
+                      </div>
+                      <ul id="manningSummarySpecialPieLegend" class="attendance-summary-chart-legend manning-summary-pie-legend"></ul>
+                    </div>
                   </section>
                   <section class="manning-summary-panel manning-summary-special-bar-panel">
                     <h3>ACTIVE VS REQUIRED</h3>
@@ -1469,6 +1478,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v347"></script>
+    <script src="app.js?v=pwa-v348"></script>
   </body>
 </html>

@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v347",
-  "./styles.css?v=pwa-v347",
+  "./app.js?v=pwa-v348",
+  "./styles.css?v=pwa-v348",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1295,6 +1295,8 @@ const els = {
   manningSummarySpecialBarChart: document.querySelector("#manningSummarySpecialBarChart"),
   manningSummaryPieChart: document.querySelector("#manningSummaryPieChart"),
   manningSummaryPieLegend: document.querySelector("#manningSummaryPieLegend"),
+  manningSummarySpecialPieChart: document.querySelector("#manningSummarySpecialPieChart"),
+  manningSummarySpecialPieLegend: document.querySelector("#manningSummarySpecialPieLegend"),
   manningSummaryHeatmap: document.querySelector("#manningSummaryHeatmap"),
   manningSummarySpecialHeatmap: document.querySelector("#manningSummarySpecialHeatmap"),
   changePasswordButton: document.querySelector("#changePasswordButton"),
@@ -5081,6 +5083,12 @@ function renderManningSectionSummaryChart(rows) {
     els.manningSummaryPieChart,
     els.manningSummaryPieLegend,
     "Three-dimensional section status chart for all sections",
+  );
+  renderStatusPie(
+    specialMetrics,
+    els.manningSummarySpecialPieChart,
+    els.manningSummarySpecialPieLegend,
+    "Three-dimensional section status chart for special sections",
   );
 
   const columns = ["seasonal", "client", "active", "lacking"];

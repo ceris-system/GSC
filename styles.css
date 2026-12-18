@@ -1720,7 +1720,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .manning-section-summary-dashboards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1.35fr) minmax(0, .65fr);
+  grid-template-rows: minmax(0, 1.1fr) minmax(0, .9fr);
   gap: 8px;
   width: 100%;
   height: 100%;
@@ -1738,7 +1738,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 }
 .manning-summary-special-dashboard {
   grid-template-columns: minmax(130px, .72fr) minmax(240px, 1.3fr) minmax(250px, 1.15fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, .8fr) minmax(0, 1fr);
 }
 .manning-summary-dashboard-title {
   margin: 0;
@@ -1819,8 +1819,9 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   grid-row: 1;
 }
 .manning-summary-special-kpis { grid-column: 1; grid-row: 2; }
-.manning-summary-special-bar-panel { grid-column: 2; grid-row: 2; }
-.manning-summary-special-heatmap-panel { grid-column: 3; grid-row: 2; }
+.manning-summary-special-pie-panel { grid-column: 1; grid-row: 3; }
+.manning-summary-special-bar-panel { grid-column: 2; grid-row: 2 / -1; }
+.manning-summary-special-heatmap-panel { grid-column: 3; grid-row: 2 / -1; }
 .manning-summary-bar-legend {
   display: flex;
   gap: 14px;
@@ -1976,15 +1977,17 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   }
   .manning-summary-special-dashboard {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto auto;
+    grid-template-rows: auto auto auto auto auto;
   }
   .manning-summary-special-dashboard .manning-summary-dashboard-title,
   .manning-summary-special-kpis,
+  .manning-summary-special-pie-panel,
   .manning-summary-special-bar-panel,
   .manning-summary-special-heatmap-panel {
     grid-column: 1;
     grid-row: auto;
   }
+  .manning-summary-special-pie-panel { min-height: 220px; }
   .manning-summary-special-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: minmax(80px, auto);
