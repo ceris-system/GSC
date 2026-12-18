@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v351",
-  "./styles.css?v=pwa-v351",
+  "./app.js?v=pwa-v353",
+  "./styles.css?v=pwa-v353",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -4677,22 +4677,32 @@ function getManningSpecialAttendanceCounts(attendanceSheets) {
       "compliancereliever",
       "relievergenworker",
     ])],
-    ["attendancecrosstraining", new Set(["crosstraineepm"])],
   ]);
   attendanceSheets.forEach((sheet) => {
-    const sheetSections = sectionsBySheet.get(normalizeHeader(sheet.sheetName));
-    if (!sheetSections) return;
+    const sheetKey = normalizeHeader(sheet.sheetName);
+    const sheetSections = sectionsBySheet.get(sheetKey);
     sheet.rows.forEach((employee) => {
-      const sectionKey = normalizeHeader(employee.area);
-      if (!sheetSections.has(sectionKey)) return;
+      const areaKey = normalizeHeader(employee.area);
+      let sectionKey = "";
+      if (sheetKey === "attendancecrosstraining") {
+        if (areaKey) sectionKey = "crosstraineepm";
+      } else if (sheetSections?.has(areaKey)) {
+        sectionKey = areaKey;
+      }
+      if (!sectionKey) return;
       const sectionCounts = employeeCounts.get(sectionKey);
       const employeeKey = getMfrEmployeeKey(employee);
       if (!sectionCounts || !employeeKey) return;
       sectionCounts.requiredEmployees.add(employeeKey);
-      const hasShift = normalizeMfrShift(employee.shift) ||
-        [...(employee.byDate?.values() || [])].some((attendance) =>
+      const shifts = [
+        normalizeMfrShift(employee.shift),
+        [...(employee.byDate?.values() || [])].map((attendance) =>
           normalizeMfrShift(attendance.shift)
-        );
+        ),
+      ].flat().filter(Boolean);
+      const hasShift = sectionKey === "crosstraineepm"
+        ? shifts.includes("PM")
+        : shifts.length > 0;
       if (hasShift) {
         sectionCounts.activeEmployees.add(employeeKey);
       }
@@ -4787,6 +4797,16 @@ async function loadManningSpecialAttendanceCounts(loadToken) {
     throw new Error(
       "No employees matched the special section names in AREA ASSIGNMENT/SECTION on the linked Attendance tabs.",
     );
+  }
+  const sectionsWithoutEmployees = [
+    ["compliancereliever", "COMPLIANCE - RELIEVER"],
+    ["relievergenworker", "RELIEVER - GEN WORKER"],
+    ["crosstraineepm", "CROSS TRAINEE - PM"],
+  ].filter(([key]) => sectionCounts.get(key)?.required === 0)
+    .map(([, label]) => label);
+  if (sectionsWithoutEmployees.length) {
+    state.manningSpecialCountsError =
+      `No employees with AREA ASSIGNMENT/SECTION were found for ${sectionsWithoutEmployees.join(", ")}.`;
   }
   state.manningSpecialCountsBySection = sectionCounts;
   state.manningSpecialCountsLoaded = true;
@@ -5545,7 +5565,7 @@ async function openManningSectionSummaryPage() {
       const notices = [
         sharedLoadNotice,
         state.manningSpecialCountsError
-          ? `Special section counts are unavailable. ${state.manningSpecialCountsError}`
+          ? `${state.manningSpecialCountsLoaded ? "Special section data warning." : "Special section counts are unavailable."} ${state.manningSpecialCountsError}`
           : "",
         cacheError
           ? sharedLoaded
