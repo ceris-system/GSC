@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v373",
-  "./styles.css?v=pwa-v373",
+  "./app.js?v=pwa-v374",
+  "./styles.css?v=pwa-v374",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1086,8 +1086,6 @@ const state = {
   mfrAttendanceSheets: [],
   mfrTardinessByDate: new Map(),
   mfrTardinessSourceCount: 0,
-  mfrPlantillaPostingCount: 0,
-  mfrPlantillaSourceCount: 0,
   mfrRequiredTotal: 0,
   mfrRequiredLoaded: false,
   mfrRequirementNotice: "",
@@ -13637,6 +13635,11 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
     const shiftIndex = mappedColumns.find((column) =>
       column.label === "SHIFT"
     ).index;
+    const sStatIndex = findMemberReportColumnIndex(state.headers, [
+      "S.STAT",
+      "S STAT",
+      "SSTAT",
+    ]);
     const dateGroups = getMfrAttendanceDateGroups();
     const subheaderRowNumber = getAttendanceDateSubheaderRowNumber();
     const normalizedSheetName = normalizeHeader(sheetName);
@@ -13697,6 +13700,8 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
           ? String(row[positionIndex] ?? "").trim()
           : "",
         shift: shiftIndex >= 0 ? String(row[shiftIndex] ?? "").trim() : "",
+        sStatChecked: sStatIndex >= 0 &&
+          String(row[sStatIndex] ?? "").trim().toUpperCase() === "CHECK",
         byDate,
       });
     }
@@ -13706,6 +13711,7 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
       sourceName: source.spreadsheetName || source.category,
       sheetName,
       kind,
+      sStatAvailable: sStatIndex >= 0,
       rows,
       dates: [...new Set(dateGroups.map((group) => group.isoDate))],
     };
@@ -13852,58 +13858,10 @@ function parseMfrTardinessSheet(sheetName, payload) {
   return dailyTotals;
 }
 
-function parseMfrPlantillaPostingEmployees(sheetName, payload) {
-  const values = Array.isArray(payload?.values) ? payload.values : [];
-  const headerRowNumber = detectHeaderRow(values);
-  if (!headerRowNumber) {
-    throw new Error(`Could not find a header row in "${sheetName}".`);
-  }
-  const headers = values[headerRowNumber - 1] || [];
-  const fullNameIndexes = headers.flatMap((header, index) =>
-    ["fullname", "employeename", "name"].includes(normalizeHeader(header))
-      ? [index]
-      : []
-  );
-  const postingIndexes = headers.flatMap((header, index) =>
-    [
-      "posting",
-      "postingnonposting",
-      "postingstatus",
-    ].includes(normalizeHeader(header))
-      ? [index]
-      : []
-  );
-  if (fullNameIndexes.length !== 1 || postingIndexes.length !== 1) {
-    throw new Error(
-      `"${sheetName}" must have one FULL NAME and one POSTING/NON-POSTING column.`,
-    );
-  }
-
-  const employees = new Set();
-  for (let rowIndex = headerRowNumber; rowIndex < values.length; rowIndex += 1) {
-    const row = values[rowIndex] || [];
-    const fullName = String(row[fullNameIndexes[0]] ?? "")
-      .trim()
-      .replace(/\s+/g, " ")
-      .toUpperCase();
-    const posting = normalizeHeader(row[postingIndexes[0]]);
-    if (fullName && posting === "posting") {
-      employees.add(`NAME:${fullName}`);
-    }
-  }
-  return employees;
-}
-
 function parseMfrPlantillaData(request, payload) {
   const sectionCounts = new Map();
   addManningSectionCounts(request, payload, sectionCounts);
-  return {
-    postingEmployees: parseMfrPlantillaPostingEmployees(
-      request.sheetName,
-      payload,
-    ),
-    sectionCounts,
-  };
+  return { sectionCounts };
 }
 
 async function loadMfrManningSummaryEdits() {
@@ -13951,8 +13909,6 @@ async function loadMfrAttendanceData() {
   state.mfrAttendanceSheets = [];
   state.mfrTardinessByDate = new Map();
   state.mfrTardinessSourceCount = 0;
-  state.mfrPlantillaPostingCount = 0;
-  state.mfrPlantillaSourceCount = 0;
   state.mfrRequiredTotal = 0;
   state.mfrRequiredLoaded = false;
   state.mfrRequirementNotice = "";
@@ -13971,7 +13927,6 @@ async function loadMfrAttendanceData() {
 
   const loadedSheets = [];
   const tardinessByDate = new Map();
-  const plantillaPostingEmployees = new Set();
   const plantillaSectionCounts = new Map();
   let loadedTardinessSheets = 0;
   let loadedPlantillaSheets = 0;
@@ -14108,9 +14063,6 @@ async function loadMfrAttendanceData() {
         return;
       }
       if (result.kind === "plantilla") {
-        result.data.postingEmployees.forEach((employeeKey) =>
-          plantillaPostingEmployees.add(employeeKey)
-        );
         result.data.sectionCounts.forEach((item, key) => {
           const existing = plantillaSectionCounts.get(key);
           plantillaSectionCounts.set(key, {
@@ -14137,8 +14089,6 @@ async function loadMfrAttendanceData() {
     state.mfrAttendanceSheets = loadedSheets;
     state.mfrTardinessByDate = tardinessByDate;
     state.mfrTardinessSourceCount = loadedTardinessSheets;
-    state.mfrPlantillaPostingCount = plantillaPostingEmployees.size;
-    state.mfrPlantillaSourceCount = loadedPlantillaSheets;
     if (
       plantillaRequests.length > 0 &&
       loadedPlantillaSheets === plantillaRequests.length
@@ -14173,7 +14123,10 @@ async function loadMfrAttendanceData() {
         : "No Tardiness Monitoring tabs are assigned; tardiness metrics are unavailable.",
       plantillaRequests.length
         ? `${loadedPlantillaSheets} Plantilla tab(s) loaded.`
-        : "No Plantilla tabs are assigned; regular-post metrics are unavailable.",
+        : "No Plantilla tabs are assigned; required metrics are unavailable.",
+      loadedSheets.some((sheet) => !sheet.sStatAvailable)
+        ? "Attendance tabs without an S.STAT column are excluded from regular-post, reliever, and cross-trainee totals."
+        : "",
       state.mfrRequirementNotice,
     ].filter(Boolean);
     if (loadErrors.length) {
@@ -14446,8 +14399,12 @@ function getMfrAttendanceDayTotals(date) {
       const attendance = employee.byDate.get(date);
       const employeeKey = getMfrEmployeeCodeKey(employee);
       if (!employeeKey) return;
-      if (sheet.kind === "reliever") relieverEmployees.add(employeeKey);
-      if (sheet.kind === "cross") crossTraineeEmployees.add(employeeKey);
+      if (sheet.kind === "reliever" && employee.sStatChecked) {
+        relieverEmployees.add(employeeKey);
+      }
+      if (sheet.kind === "cross" && employee.sStatChecked) {
+        crossTraineeEmployees.add(employeeKey);
+      }
       if (attendance?.status === "√") presentEmployees.add(employeeKey);
       if (attendance?.status === "AB") absentEmployees.add(employeeKey);
     });
@@ -14456,8 +14413,7 @@ function getMfrAttendanceDayTotals(date) {
   const dateOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
   const useAttendanceShiftRequirement = dateOfWeek === 0 || dateOfWeek === 6 ||
     Boolean(getPhilippineHoliday(date));
-  const attendanceShiftHeadcount = state.mfrRequiredLoaded &&
-      useAttendanceShiftRequirement
+  const attendanceShiftHeadcount = useAttendanceShiftRequirement
     ? getMfrAttendanceShiftHeadcount(date)
     : 0;
   const required = !state.mfrRequiredLoaded
@@ -14465,16 +14421,17 @@ function getMfrAttendanceDayTotals(date) {
     : useAttendanceShiftRequirement
     ? attendanceShiftHeadcount
     : state.mfrRequiredTotal;
-  const regularPost = !required
-    ? 0
-    : useAttendanceShiftRequirement
-    ? attendanceShiftHeadcount
-    : state.mfrPlantillaPostingCount;
+  const regularPost = useAttendanceShiftRequirement
+    ? getMfrAttendanceShiftHeadcount(date, true)
+    : getMfrAttendanceRegularPostHeadcount(date);
   return {
     required,
     regularPost,
+    regularPostAvailable: hasMfrAttendanceSStatSource("roster", date),
     reliever: relieverEmployees.size,
+    relieverAvailable: hasMfrAttendanceSStatSource("reliever", date),
     crossTrainee: crossTraineeEmployees.size,
+    crossTraineeAvailable: hasMfrAttendanceSStatSource("cross", date),
     absent: absentEmployees.size,
     present: presentEmployees.size,
     manpowerLate: tardinessTotals?.manpowerLate || 0,
@@ -14482,11 +14439,41 @@ function getMfrAttendanceDayTotals(date) {
   };
 }
 
-function getMfrAttendanceShiftHeadcount(date) {
+function getMfrAttendanceRegularPostHeadcount(date) {
   const employees = new Set();
   state.mfrAttendanceSheets.forEach((sheet) => {
-    if (sheet.kind !== "roster") return;
+    if (
+      sheet.kind !== "roster" ||
+      !sheet.sStatAvailable ||
+      !sheet.dates.includes(date)
+    ) return;
     sheet.rows.forEach((employee) => {
+      if (!employee.sStatChecked) return;
+      const employeeKey = getMfrEmployeeKey(employee);
+      if (employeeKey) employees.add(employeeKey);
+    });
+  });
+  return employees.size;
+}
+
+function hasMfrAttendanceSStatSource(kind, date = "") {
+  return state.mfrAttendanceSheets.some((sheet) =>
+    sheet.kind === kind && sheet.sStatAvailable &&
+    sheet.dates.length > 0 &&
+    (!date || sheet.dates.includes(date))
+  );
+}
+
+function getMfrAttendanceShiftHeadcount(date, checkedOnly = false) {
+  const employees = new Set();
+  state.mfrAttendanceSheets.forEach((sheet) => {
+    if (
+      sheet.kind !== "roster" ||
+      (checkedOnly &&
+        (!sheet.sStatAvailable || !sheet.dates.includes(date)))
+    ) return;
+    sheet.rows.forEach((employee) => {
+      if (checkedOnly && !employee.sStatChecked) return;
       const attendance = employee.byDate.get(date);
       const shift = normalizeMfrShift(attendance?.shift || employee.shift);
       if (!shift) return;
@@ -14565,6 +14552,9 @@ function renderMfrWeeklyReport() {
     return;
   }
 
+  const hasRegularPostSource = hasMfrAttendanceSStatSource("roster");
+  const hasRelieverSource = hasMfrAttendanceSStatSource("reliever");
+  const hasCrossTraineeSource = hasMfrAttendanceSStatSource("cross");
   const dailyTotals = dates.map((date) => getMfrAttendanceDayTotals(date));
   const weekTotal = dailyTotals.reduce((total, day) => {
     total.required += day.required;
@@ -14597,7 +14587,7 @@ function renderMfrWeeklyReport() {
         ? day.required
         : "—",
       total: state.mfrRequiredLoaded ? weekTotal.required : "—",
-      average: state.mfrRequiredLoaded && state.mfrPlantillaSourceCount
+      average: state.mfrRequiredLoaded && hasRegularPostSource
         ? percentage(weekTotal.regularPost, weekTotal.required)
         : "—",
       averageRowSpan: 2,
@@ -14607,35 +14597,39 @@ function renderMfrWeeklyReport() {
       label: "TOTAL REG. POST",
       target: "",
       omitAverageCell: true,
-      dailyValue: (day) =>
-        state.mfrPlantillaSourceCount && day.required
-          ? day.regularPost
-          : "—",
-      total: state.mfrPlantillaSourceCount ? weekTotal.regularPost : "—",
+      dailyValue: (day) => day.regularPostAvailable ? day.regularPost : "—",
+      total: hasRegularPostSource ? weekTotal.regularPost : "—",
     },
     {
       key: "reliever",
       label: "TOTAL RELIEVER",
       target: "",
-      total: weekTotal.reliever,
-      average: percentage(weekTotal.reliever, weekTotal.regularPost),
+      dailyValue: (day) => day.relieverAvailable ? day.reliever : "—",
+      total: hasRelieverSource ? weekTotal.reliever : "—",
+      average: hasRelieverSource && hasRegularPostSource
+        ? percentage(weekTotal.reliever, weekTotal.regularPost)
+        : "—",
     },
     {
       key: "crossTrainee",
       label: "TOTAL CROSSTRAINEE",
       target: "",
-      total: weekTotal.crossTrainee,
-      average: percentage(weekTotal.crossTrainee, weekTotal.required),
+      dailyValue: (day) =>
+        day.crossTraineeAvailable ? day.crossTrainee : "—",
+      total: hasCrossTraineeSource ? weekTotal.crossTrainee : "—",
+      average: hasCrossTraineeSource
+        ? percentage(weekTotal.crossTrainee, weekTotal.required)
+        : "—",
     },
     {
       key: "attendanceAverage",
       label: "ATTENDANCE AVERAGE",
       summaryLabel: "TOTAL AVERAGE W/ RELIEVER",
       target: "95%",
-      dailyValue: (day) => state.mfrPlantillaSourceCount
+      dailyValue: (day) => hasRegularPostSource && hasRelieverSource
         ? percentage(day.regularPost + day.reliever, day.required)
         : "—",
-      total: state.mfrPlantillaSourceCount
+      total: hasRegularPostSource && hasRelieverSource
         ? percentage(
           weekTotal.regularPost + weekTotal.reliever,
           weekTotal.required,
@@ -14828,6 +14822,9 @@ function renderMfrMonthlyReport() {
     return;
   }
 
+  const hasRegularPostSource = hasMfrAttendanceSStatSource("roster");
+  const hasRelieverSource = hasMfrAttendanceSStatSource("reliever");
+  const hasCrossTraineeSource = hasMfrAttendanceSStatSource("cross");
   const { weekdays, total } = getMfrMonthWeekdayTotals(month);
   const percentage = (numerator, denominator) =>
     denominator ? `${(numerator / denominator * 100).toFixed(2)}%` : "—";
@@ -14840,7 +14837,7 @@ function renderMfrMonthlyReport() {
         ? day.required
         : "—",
       total: state.mfrRequiredLoaded ? total.required : "—",
-      average: state.mfrRequiredLoaded && state.mfrPlantillaSourceCount
+      average: state.mfrRequiredLoaded && hasRegularPostSource
         ? percentage(total.regularPost, total.required)
         : "—",
       averageRowSpan: 2,
@@ -14850,34 +14847,38 @@ function renderMfrMonthlyReport() {
       label: "TOTAL REG. POST",
       target: "",
       omitAverageCell: true,
-      dailyValue: (day) =>
-        state.mfrPlantillaSourceCount && day.required
-          ? day.regularPost
-          : "—",
-      total: state.mfrPlantillaSourceCount ? total.regularPost : "—",
+      dailyValue: (day) => day.regularPostAvailable ? day.regularPost : "—",
+      total: hasRegularPostSource ? total.regularPost : "—",
     },
     {
       key: "reliever",
       label: "TOTAL RELIEVER",
       target: "",
-      total: total.reliever,
-      average: percentage(total.reliever, total.regularPost),
+      dailyValue: (day) => day.relieverAvailable ? day.reliever : "—",
+      total: hasRelieverSource ? total.reliever : "—",
+      average: hasRelieverSource && hasRegularPostSource
+        ? percentage(total.reliever, total.regularPost)
+        : "—",
     },
     {
       key: "crossTrainee",
       label: "TOTAL CROSSTRAINEE",
       target: "",
-      total: total.crossTrainee,
-      average: percentage(total.crossTrainee, total.required),
+      dailyValue: (day) =>
+        day.crossTraineeAvailable ? day.crossTrainee : "—",
+      total: hasCrossTraineeSource ? total.crossTrainee : "—",
+      average: hasCrossTraineeSource
+        ? percentage(total.crossTrainee, total.required)
+        : "—",
     },
     {
       key: "attendanceAverage",
       label: "ATTENDANCE AVERAGE",
       target: "95%",
-      dailyValue: (day) => state.mfrPlantillaSourceCount
+      dailyValue: (day) => hasRegularPostSource && hasRelieverSource
         ? percentage(day.regularPost + day.reliever, day.required)
         : "—",
-      total: state.mfrPlantillaSourceCount
+      total: hasRegularPostSource && hasRelieverSource
         ? percentage(
           total.regularPost + total.reliever,
           total.required,
