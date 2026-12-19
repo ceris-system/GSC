@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v372",
-  "./styles.css?v=pwa-v372",
+  "./app.js?v=pwa-v373",
+  "./styles.css?v=pwa-v373",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1039,7 +1039,8 @@ const BUILT_IN_DASHBOARD_TITLES = {
   "dashboard 2": "TARDINESS MONITORING",
   "dashboard 3": "ABSENT MONITORING",
   "leave monitoring": "LEAVE MONITORING",
-  "dashboard 5": "Employee Disciplinary and Attendance Incident Reports"
+  "dashboard 5": "Employee Disciplinary and Attendance Incident Reports",
+  qualify: "QUALIFY"
 };
 
 const state = {
@@ -1319,6 +1320,7 @@ const els = {
   cancelChangePasswordButton: document.querySelector("#cancelChangePasswordButton"),
   submitChangePasswordButton: document.querySelector("#submitChangePasswordButton"),
   idrSummaryButton: document.querySelector("#idrSummaryButton"),
+  idrQualifyButton: document.querySelector("#idrQualifyButton"),
   idrSummaryDialog: document.querySelector("#idrSummaryDialog"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
   idrSummaryHead: document.querySelector("#idrSummaryHead"),
@@ -1966,6 +1968,9 @@ els.idrSummaryAgingFilter.addEventListener("change", () =>
   renderIdrSummary(filteredRows())
 );
 els.tableAddButton.addEventListener("click", () => openRowDialog());
+els.idrQualifyButton.addEventListener("click", () =>
+  selectDashboardView("qualify")
+);
 els.idrSummaryButton.addEventListener("click", () => {
   if (!isIdrSheet()) return;
   renderIdrDashboardSummaries();
@@ -2457,11 +2462,13 @@ function selectDashboardView(dashboard) {
   }
   const title = dashboardTitle(dashboard);
   if (!title) return;
+  const isComingSoonDashboard = dashboardKey(dashboard) === "qualify";
   const isMfrNavigation = dashboardKey(dashboard) === "mfr";
   const isMfrPlaceholder = dashboardKey(dashboard) === "mfr dashboard";
   if (
     state.profile &&
     state.profile.role !== "master_admin" &&
+    !isComingSoonDashboard &&
     !state.sources.some((source) =>
       dashboardKey(source.category) === dashboardKey(dashboard)
     )
@@ -2659,6 +2666,7 @@ function updateCrudControls() {
     : "+ Add row";
   els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
   els.idrSummaryButton.classList.toggle("hidden", !canAddIdr);
+  els.idrQualifyButton.classList.toggle("hidden", !canAddIdr);
   const canTardinessActions =
     dashboardKey(state.activeDashboard) === "dashboard 2";
   const canMonitoringArchiveActions = canTardinessActions ||
