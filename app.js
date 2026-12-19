@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v371",
-  "./styles.css?v=pwa-v371",
+  "./app.js?v=pwa-v372",
+  "./styles.css?v=pwa-v372",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1522,6 +1522,10 @@ const els = {
   momSummaryHeadcount: document.querySelector("#momSummaryHeadcount"),
   summaryReportButton: document.querySelector("#summaryReportButton"),
   summaryReportDialog: document.querySelector("#summaryReportDialog"),
+  summaryReportDialogTitle: document.querySelector("#summaryReportDialogTitle"),
+  summaryReportPrintButton: document.querySelector("#summaryReportPrintButton"),
+  summaryReportPanel: document.querySelector("#summaryReportPanel"),
+  summaryReportLegendTitle: document.querySelector("#summaryReportLegendTitle"),
   closeSummaryReportButton: document.querySelector("#closeSummaryReportButton"),
   summaryReportHead: document.querySelector("#summaryReportHead"),
   summaryReportBody: document.querySelector("#summaryReportBody"),
@@ -1661,9 +1665,14 @@ els.dropdownOptionsForm.addEventListener("submit", saveDropdownOption);
 els.closeDropdownOptionsButton.addEventListener("click", closeDropdownOptionsDialog);
 els.doneDropdownOptionsButton.addEventListener("click", closeDropdownOptionsDialog);
 els.summaryReportButton.addEventListener("click", () => {
-  renderSummaryReport(filteredRows());
+  if (dashboardKey(state.activeDashboard) === "dashboard 1") {
+    renderMomWeeklySummary(getMomDashboardRows(filteredRows()));
+  } else {
+    renderSummaryReport(filteredRows());
+  }
   els.summaryReportDialog.showModal();
 });
+els.summaryReportPrintButton.addEventListener("click", printMomWeeklySummary);
 els.leaveSummaryButton.addEventListener("click", () => {
   if (!isLeaveMonitoringSheet()) return;
   renderLeaveMonitoringSummary();
@@ -4243,8 +4252,18 @@ function clearTableData() {
   els.summaryReportNotice.textContent = "";
   els.summaryReportNotice.classList.add("hidden");
   const isSummaryReport = isReportsMainFileReportSheet();
-  els.tableSearchWrap.classList.toggle("hidden", isSummaryReport);
-  els.summaryReportButton.classList.toggle("hidden", !isSummaryReport);
+  const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
+  els.tableSearchWrap.classList.toggle(
+    "hidden",
+    isSummaryReport || isMomDashboard,
+  );
+  els.summaryReportButton.classList.toggle(
+    "hidden",
+    !isSummaryReport && !isMomDashboard,
+  );
+  els.summaryReportButton.textContent = isMomDashboard
+    ? "WEEKLY SUMMARY REPORT"
+    : "SUMMARY REPORT";
   els.tableCard.classList.toggle("reports-summary-table-card", isSummaryReport);
   els.activeMemberTotalHC.textContent = "0";
   els.inactiveMemberTotalHC.textContent = "0";
@@ -6758,6 +6777,17 @@ async function saveTardinessEntry(event) {
 }
 
 function updateMomSummary(rows) {
+  const metrics = getMomSummaryMetrics(rows);
+  els.momSummaryTotal.textContent = String(metrics.total);
+  els.momSummaryPending.textContent = String(metrics.counts.pending);
+  els.momSummaryPendingPercent.textContent = `${metrics.pendingPercent}%`;
+  els.momSummaryOngoing.textContent = String(metrics.counts.ongoing);
+  els.momSummaryOngoingPercent.textContent = `${metrics.ongoingPercent}%`;
+  els.momSummaryDone.textContent = String(metrics.counts.done);
+  els.momSummaryAccomplishment.textContent = `${metrics.accomplishment}%`;
+}
+
+function getMomSummaryMetrics(rows) {
   const indexes = getMomEditableColumnIndexes();
   const concerns = indexes
     ? rows.filter((row) => String(row[indexes[1]] ?? "").trim())
@@ -6775,13 +6805,15 @@ function updateMomSummary(rows) {
   const pendingPercent = total ? Math.round(counts.pending / total * 100) : 0;
   const ongoingPercent = total ? Math.round(counts.ongoing / total * 100) : 0;
   const accomplishment = total ? Math.round(counts.done / total * 100) : 0;
-  els.momSummaryTotal.textContent = String(total);
-  els.momSummaryPending.textContent = String(counts.pending);
-  els.momSummaryPendingPercent.textContent = `${pendingPercent}%`;
-  els.momSummaryOngoing.textContent = String(counts.ongoing);
-  els.momSummaryOngoingPercent.textContent = `${ongoingPercent}%`;
-  els.momSummaryDone.textContent = String(counts.done);
-  els.momSummaryAccomplishment.textContent = `${accomplishment}%`;
+  return {
+    indexes,
+    concerns,
+    counts,
+    total,
+    pendingPercent,
+    ongoingPercent,
+    accomplishment,
+  };
 }
 
 function updateSilYearOptions() {
@@ -7196,6 +7228,15 @@ function getMomRowGroups() {
   return groups;
 }
 
+function getMomDashboardRows(rows) {
+  return rows.filter((row) => {
+    const rowIndex = getStateRowIndex(row);
+    return rowIndex >= 0 &&
+      (!state.momCurrentMeetingStartRowNumber ||
+        state.rowNumbers[rowIndex] < state.momCurrentMeetingStartRowNumber);
+  });
+}
+
 function renderTable() {
   const isMemberReport = isReportsMasterlistMemberSheet();
   const isMasterlistSummary =
@@ -7210,7 +7251,13 @@ function renderTable() {
   els.idrDashboardSummaries.classList.toggle("hidden", !isIdr);
   if (isIdr) renderIdrDashboardSummaries();
   els.tableSearchWrap.classList.toggle("hidden", isSummaryReport || isMom);
-  els.summaryReportButton.classList.toggle("hidden", !isSummaryReport);
+  els.summaryReportButton.classList.toggle(
+    "hidden",
+    !isSummaryReport && !isMom,
+  );
+  els.summaryReportButton.textContent = isMom
+    ? "WEEKLY SUMMARY REPORT"
+    : "SUMMARY REPORT";
   els.tableCard.classList.toggle("reports-summary-table-card", isSummaryReport);
   els.tableCard.classList.toggle(
     "plantilla-cross-training-table",
@@ -7233,14 +7280,7 @@ function renderTable() {
   }
 
   const filtered = filteredRows();
-  const rows = isMom
-    ? filtered.filter((row) => {
-      const rowIndex = getStateRowIndex(row);
-      return rowIndex >= 0 &&
-        (!state.momCurrentMeetingStartRowNumber ||
-          state.rowNumbers[rowIndex] < state.momCurrentMeetingStartRowNumber);
-    })
-    : filtered;
+  const rows = isMom ? getMomDashboardRows(filtered) : filtered;
   const currentMeetingRows = isMom && state.momCurrentMeetingStartRowNumber
     ? state.rows.filter((row, index) =>
       state.rowNumbers[index] > state.momCurrentMeetingStartRowNumber
@@ -8577,7 +8617,128 @@ function renderIdrSummaryAggregateTable(table, bodyElement, groups, emptyMessage
   bodyElement.replaceChildren(body);
 }
 
+function renderMomWeeklySummary(rows) {
+  const selectedOption = els.momWeekFilter.selectedOptions[0];
+  const hasSelectedWeek = Boolean(els.momWeekFilter.value);
+  const weekLabel = hasSelectedWeek
+    ? selectedOption?.textContent.trim() || "SELECTED WEEK"
+    : "ALL WEEKS";
+  const metrics = getMomSummaryMetrics(rows);
+  const headcount = countDashboardHeadcount(rows);
+  els.summaryReportDialog.classList.add("mom-weekly-summary-dialog");
+  els.summaryReportPanel.setAttribute(
+    "aria-label",
+    `M.O.M. weekly summary for ${weekLabel}`,
+  );
+  els.summaryReportDialogTitle.textContent =
+    `M.O.M. WEEKLY SUMMARY - ${weekLabel.toUpperCase()}`;
+  els.summaryReportLegendTitle.textContent = "WEEKLY TOTALS";
+  els.summaryReportPrintButton.classList.remove("hidden");
+  els.summaryReportHead.replaceChildren();
+  els.summaryReportBody.replaceChildren();
+  els.summaryReportLegend.replaceChildren();
+  els.summaryReportLegend.classList.add("mom-weekly-summary-metrics");
+  els.summaryReportNotice.textContent = "";
+  els.summaryReportNotice.classList.add("hidden");
+
+  const reportMetrics = [
+    ["Total concerns", metrics.total],
+    [
+      "Pending",
+      `${metrics.counts.pending} (${metrics.pendingPercent}%)`,
+    ],
+    [
+      "Ongoing",
+      `${metrics.counts.ongoing} (${metrics.ongoingPercent}%)`,
+    ],
+    ["Done", metrics.counts.done],
+    ["Accomplishment", `${metrics.accomplishment}%`],
+    ["Total HC", headcount === null ? "—" : headcount],
+  ];
+  reportMetrics.forEach(([label, value]) => {
+    const item = document.createElement("div");
+    item.className = "summary-report-legend-item mom-weekly-summary-metric";
+    const metricLabel = document.createElement("span");
+    metricLabel.textContent = label;
+    const metricValue = document.createElement("strong");
+    metricValue.textContent = String(value);
+    item.append(metricLabel, metricValue);
+    els.summaryReportLegend.appendChild(item);
+  });
+
+  MOM_EDITABLE_HEADERS.forEach((header) => {
+    const cell = document.createElement("th");
+    cell.textContent = header;
+    els.summaryReportHead.appendChild(cell);
+  });
+
+  if (!metrics.indexes) {
+    els.summaryReportNotice.textContent =
+      "Required M.O.M. columns are missing; the weekly details cannot be displayed.";
+    els.summaryReportNotice.classList.remove("hidden");
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = MOM_EDITABLE_HEADERS.length;
+    cell.textContent = "Required M.O.M. columns were not found.";
+    row.appendChild(cell);
+    els.summaryReportBody.appendChild(row);
+    return;
+  }
+
+  if (!metrics.concerns.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = MOM_EDITABLE_HEADERS.length;
+    cell.textContent = "No concerns for this week.";
+    row.appendChild(cell);
+    els.summaryReportBody.appendChild(row);
+    return;
+  }
+
+  const rowGroups = getMomRowGroups();
+  metrics.concerns.forEach((concernRow) => {
+    const row = document.createElement("tr");
+    const rowIndex = getStateRowIndex(concernRow);
+    const dateValue = String(concernRow[metrics.indexes[0]] ?? "").trim() ||
+      rowGroups.get(rowIndex)?.value ||
+      weekLabel;
+    const values = metrics.indexes.map((columnIndex) =>
+      String(concernRow[columnIndex] ?? "").trim() || "—"
+    );
+    values[0] = hasSelectedWeek ? weekLabel : dateValue;
+    values.forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.appendChild(cell);
+    });
+    els.summaryReportBody.appendChild(row);
+  });
+}
+
+function printMomWeeklySummary() {
+  if (
+    !els.summaryReportDialog.open ||
+    !els.summaryReportDialog.classList.contains("mom-weekly-summary-dialog")
+  ) return;
+  const originalTitle = document.title;
+  document.body.classList.add("mom-weekly-report-printing");
+  document.title = els.summaryReportDialogTitle.textContent ||
+    "M.O.M. Weekly Summary";
+  try {
+    window.print();
+  } finally {
+    document.body.classList.remove("mom-weekly-report-printing");
+    document.title = originalTitle;
+  }
+}
+
 function renderSummaryReport(rows) {
+  els.summaryReportDialog.classList.remove("mom-weekly-summary-dialog");
+  els.summaryReportPanel.setAttribute("aria-label", "Attendance summary report");
+  els.summaryReportDialogTitle.textContent = "SUMMARY REPORT";
+  els.summaryReportLegendTitle.textContent = "Legend";
+  els.summaryReportPrintButton.classList.add("hidden");
+  els.summaryReportLegend.classList.remove("mom-weekly-summary-metrics");
   els.summaryReportHead.replaceChildren();
   els.summaryReportBody.replaceChildren();
   els.summaryReportLegend.replaceChildren();

@@ -3292,3 +3292,171 @@ dialog.reset-credential-dialog .dialog-actions { margin-top: 12px; }
   th, td { padding: 5px 6px; font: 9pt Arial, sans-serif; white-space: normal; overflow: visible; text-overflow: clip; }
   tbody tr { break-inside: avoid; }
 }
+
+.summary-report-dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#summaryReportDialog.mom-weekly-summary-dialog {
+  inset: 50% auto auto 50%;
+  width: min(1200px, calc(100vw - 32px));
+  height: min(850px, calc(100dvh - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+  box-shadow: 0 18px 56px rgba(18, 30, 55, .24);
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-dialog-header h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-panel {
+  gap: 12px;
+  overflow: hidden;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-legend {
+  order: 0;
+  flex: 0 0 auto;
+  margin: 0;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table-scroll {
+  order: 1;
+  min-height: 0;
+}
+.mom-weekly-summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.mom-weekly-summary-metric {
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 9px 10px;
+}
+.mom-weekly-summary-metric span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+.mom-weekly-summary-metric strong {
+  font-size: 16px;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table {
+  width: 100%;
+  min-width: 980px;
+  table-layout: fixed;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table th,
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table td {
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table th:first-child,
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table td:first-child {
+  width: 16%;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table th:nth-child(2),
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table td:nth-child(2),
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table th:nth-child(3),
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table td:nth-child(3) {
+  width: 21%;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table th:nth-child(4),
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table td:nth-child(4) {
+  width: 14%;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table th:nth-child(5),
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table td:nth-child(5) {
+  width: 14%;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table th:nth-child(6),
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table td:nth-child(6) {
+  width: 14%;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .summary-report-table td {
+  white-space: pre-wrap;
+}
+
+@media (max-width: 700px) {
+  #summaryReportDialog.mom-weekly-summary-dialog {
+    width: calc(100vw - 20px);
+    height: calc(100dvh - 20px);
+    max-width: calc(100vw - 20px);
+    max-height: calc(100dvh - 20px);
+  }
+  #summaryReportDialog.mom-weekly-summary-dialog .summary-report-dialog-header {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  #summaryReportDialog.mom-weekly-summary-dialog .summary-report-dialog-header h2 {
+    font-size: 13px;
+  }
+  .summary-report-dialog-actions { gap: 5px; }
+  .summary-report-dialog-actions .secondary-button { padding-inline: 8px; }
+  .mom-weekly-summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media print {
+  body.mom-weekly-report-printing * { visibility: hidden !important; }
+  body.mom-weekly-report-printing #summaryReportDialog,
+  body.mom-weekly-report-printing #summaryReportDialog * {
+    visibility: visible !important;
+  }
+  body.mom-weekly-report-printing #summaryReportDialog {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    transform: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+  body.mom-weekly-report-printing #summaryReportDialog::backdrop {
+    display: none !important;
+  }
+  body.mom-weekly-report-printing .summary-report-dialog-actions { display: none !important; }
+  body.mom-weekly-report-printing #summaryReportDialog .summary-report-dialog-header {
+    min-height: 0;
+    border: 0;
+    background: #fff;
+    padding: 0 0 10px;
+  }
+  body.mom-weekly-report-printing #summaryReportDialog .summary-report-panel {
+    display: flex !important;
+    overflow: visible !important;
+    padding: 0;
+  }
+  body.mom-weekly-report-printing #summaryReportDialog .summary-report-table-scroll {
+    overflow: visible !important;
+  }
+  body.mom-weekly-report-printing #summaryReportDialog .summary-report-table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+  }
+  body.mom-weekly-report-printing #summaryReportDialog .summary-report-table th,
+  body.mom-weekly-report-printing #summaryReportDialog .summary-report-table td {
+    font: 8pt Arial, sans-serif;
+    padding: 5px;
+  }
+  body.mom-weekly-report-printing #summaryReportDialog .summary-report-legend-item {
+    break-inside: avoid;
+  }
+}
