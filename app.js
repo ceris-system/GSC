@@ -1126,7 +1126,7 @@ const state = {
   savingMomRows: false,
   savingMomCells: 0,
   editingEmpCode: null,
-  editingRowNumber: null,
+  editingRowSnapshot: null,
   masterlistEditMode: null,
   leaveEmployeeLookupRequest: 0,
   openingRow: false,
@@ -1141,9 +1141,13 @@ const state = {
   isAttendanceSummaryLoading: false,
   attendanceSummaryRangeInitialized: false,
   tardinessEditRowIndex: null,
+  tardinessEditRowSnapshot: null,
+  tardinessEditEmpCode: null,
   savingTardinessRow: false,
   idrDetailsRowIndex: null,
   idrEditRowIndex: null,
+  idrEditRowSnapshot: null,
+  idrEditEmpLoc: null,
   savingIdrRow: false,
   savingTardinessEntry: false,
   tardinessEmployeeLookupTimer: null,
@@ -1584,7 +1588,10 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) checkForAppAssetUpdates();
 });
 window.setInterval(checkForAppAssetUpdates, 30 * 60 * 1000);
-els.rowDialog.addEventListener("close", applyPendingAppUpdate);
+els.rowDialog.addEventListener("close", () => {
+  state.editingRowSnapshot = null;
+  applyPendingAppUpdate();
+});
 els.mikaUploadDialog.addEventListener("close", () => {
   state.mikaUploadReadToken += 1;
   state.readingMikaUpload = false;
@@ -1633,10 +1640,14 @@ els.tardinessEntryDialog.addEventListener("cancel", (event) => {
 });
 els.detailsDrawer.addEventListener("close", () => {
   state.tardinessEditRowIndex = null;
+  state.tardinessEditRowSnapshot = null;
+  state.tardinessEditEmpCode = null;
   state.absentDetailsRowIndex = null;
   state.absentEditRowIndex = null;
   state.idrDetailsRowIndex = null;
   state.idrEditRowIndex = null;
+  state.idrEditRowSnapshot = null;
+  state.idrEditEmpLoc = null;
   if (
     !state.savingTardinessRow &&
     !state.savingIdrRow &&
@@ -11267,8 +11278,8 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   clearTimeout(state.rowEmployeeLookupTimer);
   state.rowEmployeeLookupRequest += 1;
   state.editingEmpCode = isEditing ? empCode : null;
-  state.editingRowNumber = isLeaveMonitoring && isEditing
-    ? state.rowNumbers[rowIndex]
+  state.editingRowSnapshot = isEditing
+    ? row.map((value) => String(value ?? ""))
     : null;
   state.masterlistEditMode = isMasterlistInactiveEdit
     ? "inactive"
@@ -12957,8 +12968,8 @@ async function saveRow(event) {
       : "append";
     const result = await api(action, {
       sheetName: state.sheetName,
-      rowNumber: isLeaveMonitoring && isEditing
-        ? state.editingRowNumber
+      recordSnapshot: isLeaveMonitoring && isEditing
+        ? state.editingRowSnapshot
         : undefined,
       empCode: isEditing
         ? state.editingEmpCode
@@ -13062,6 +13073,9 @@ async function deleteRow(rowIndex) {
   if (state.savingRow || state.deletingRow) return;
   const empCodeIndex = state.headers.findIndex((header) => normalizeHeader(header) === "empcode");
   const empCode = String(state.rows[rowIndex]?.[empCodeIndex] ?? "").trim();
+  const recordSnapshot = isLeaveMonitoring && state.rows[rowIndex]
+    ? state.rows[rowIndex].map((value) => String(value ?? ""))
+    : undefined;
   if (empCodeIndex < 0 || !empCode) {
     toast("This employee has no EMPCODE. Refresh the table and try again.");
     return;
@@ -13090,7 +13104,7 @@ async function deleteRow(rowIndex) {
       {
         sheetName: state.sheetName,
         empCode,
-        rowNumber: isLeaveMonitoring ? state.rowNumbers[rowIndex] : undefined,
+        recordSnapshot,
       },
     );
     if (isLeaveMonitoring && state.profile?.role === "master_admin") {
@@ -16681,6 +16695,8 @@ function openIdrStatusRemarksEditDrawer() {
   }
 
   state.idrEditRowIndex = rowIndex;
+  state.idrEditRowSnapshot = row.map((value) => String(value ?? ""));
+  state.idrEditEmpLoc = emploc;
   document.querySelector("#detailsSectionTitle").textContent =
     "Edit incident status and remarks";
   fields.forEach(({ field, index, item }) => {
@@ -16722,15 +16738,13 @@ function openIdrStatusRemarksEditDrawer() {
 async function saveIdrStatusRemarks() {
   if (state.savingIdrRow) return;
   const rowIndex = state.idrEditRowIndex;
-  const row = Number.isInteger(rowIndex) ? state.rows[rowIndex] : null;
-  const rowNumber = Number.isInteger(rowIndex)
-    ? state.rowNumbers[rowIndex]
-    : null;
-  const emplocIndex = getIdrFieldColumnIndex("emploc");
-  const emploc = row && emplocIndex >= 0
-    ? String(row[emplocIndex] ?? "").trim()
-    : "";
-  if (!row || !Number.isInteger(rowNumber) || !emploc) {
+  const recordSnapshot = state.idrEditRowSnapshot;
+  const emploc = state.idrEditEmpLoc;
+  if (
+    !Number.isInteger(rowIndex) ||
+    !Array.isArray(recordSnapshot) ||
+    !emploc
+  ) {
     toast("The selected IDR record is no longer available. Refresh and try again.");
     return;
   }
@@ -16760,8 +16774,8 @@ async function saveIdrStatusRemarks() {
   try {
     const result = await api("idrRowUpdate", {
       sheetName,
-      rowNumber,
       emploc,
+      recordSnapshot,
       changes,
     });
     if (result?.unchanged) {
@@ -16920,6 +16934,8 @@ function openTardinessEditDrawer(rowIndex) {
     ? String(row[fullNameIndex] ?? "").trim()
     : "";
   state.tardinessEditRowIndex = rowIndex;
+  state.tardinessEditRowSnapshot = row.map((value) => String(value ?? ""));
+  state.tardinessEditEmpCode = employeeCode;
   els.cancelDetailsEditButton.classList.remove("hidden");
   els.saveDetailsEditButton.classList.remove("hidden");
   els.detailsTitle.textContent = fullName || `${monitoringLabel} record`;
@@ -17001,19 +17017,13 @@ async function saveTardinessRow() {
   if (state.savingTardinessRow) return;
   const monitoringLabel = getMonitoringLabel();
   const rowIndex = state.tardinessEditRowIndex;
-  const row = Number.isInteger(rowIndex) ? state.rows[rowIndex] : null;
-  const employeeCodeIndex = getTardinessColumnIndex([
-    "EMPCODE",
-    "EMPLOYEE CODE",
-    "EMP CODE",
-  ]);
-  const employeeCode = row && employeeCodeIndex >= 0
-    ? String(row[employeeCodeIndex] ?? "").trim()
-    : "";
-  const rowNumber = Number.isInteger(rowIndex)
-    ? state.rowNumbers[rowIndex]
-    : null;
-  if (!row || !employeeCode || !Number.isInteger(rowNumber)) {
+  const employeeCode = state.tardinessEditEmpCode;
+  const recordSnapshot = state.tardinessEditRowSnapshot;
+  if (
+    !Number.isInteger(rowIndex) ||
+    !employeeCode ||
+    !Array.isArray(recordSnapshot)
+  ) {
     toast(`The selected ${monitoringLabel.toLowerCase()} row is no longer available. Refresh and try again.`);
     return;
   }
@@ -17035,8 +17045,8 @@ async function saveTardinessRow() {
   try {
     const result = await api("tardinessRowUpdate", {
       sheetName,
-      rowNumber,
       empCode: employeeCode,
+      recordSnapshot,
       changes,
     });
     if (result?.unchanged) {

@@ -3551,6 +3551,78 @@ async function getEmployeeTable(
   return { values, headerRowIndex, headers, empCodeColumnIndex };
 }
 
+function normalizeRecordRow(row: unknown[]): string[] {
+  const normalized = row.map((value) => String(value ?? ""));
+  while (normalized.length && !normalized[normalized.length - 1]) {
+    normalized.pop();
+  }
+  return normalized;
+}
+
+function parseRecordSnapshot(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 100) {
+    throw new HttpError(400, "Refresh the table and select the record again.");
+  }
+  let totalLength = 0;
+  const snapshot = value.map((cell) => {
+    if (
+      cell !== null &&
+      typeof cell !== "string" &&
+      typeof cell !== "number" &&
+      typeof cell !== "boolean"
+    ) {
+      throw new HttpError(400, "The selected record identity is invalid.");
+    }
+    const text = String(cell ?? "");
+    totalLength += text.length;
+    if (text.length > 20_000 || totalLength > 50_000) {
+      throw new HttpError(400, "The selected record identity is too large.");
+    }
+    return text;
+  });
+  return normalizeRecordRow(snapshot);
+}
+
+function findUniqueRecordRowIndex(
+  values: unknown[][],
+  headerRowIndex: number,
+  identityColumnIndex: number,
+  identityValue: string,
+  recordSnapshot: string[],
+  recordLabel: string,
+): number {
+  const expectedIdentity = identityValue.trim().toUpperCase();
+  const expectedRow = normalizeRecordRow(recordSnapshot);
+  const matches: number[] = [];
+  for (let rowIndex = headerRowIndex + 1; rowIndex < values.length; rowIndex++) {
+    const row = Array.isArray(values[rowIndex]) ? values[rowIndex] : [];
+    if (
+      String(row[identityColumnIndex] ?? "").trim().toUpperCase() !==
+        expectedIdentity
+    ) continue;
+    const candidate = normalizeRecordRow(row);
+    if (
+      candidate.length === expectedRow.length &&
+      candidate.every((value, index) => value === expectedRow[index])
+    ) {
+      matches.push(rowIndex);
+    }
+  }
+  if (matches.length === 0) {
+    throw new HttpError(
+      409,
+      `This ${recordLabel} has changed. Refresh the table and select it again.`,
+    );
+  }
+  if (matches.length > 1) {
+    throw new HttpError(
+      409,
+      `This ${recordLabel} matches multiple identical records. Ask an administrator to correct the duplicates before editing.`,
+    );
+  }
+  return matches[0];
+}
+
 function getMasterlistHeaderIndexes(headers: string[]): Map<string, number> {
   const indexes = new Map<string, number>();
   headers.forEach((header, index) => {
@@ -5845,7 +5917,7 @@ Deno.serve(async (request: Request) => {
       const table = await getEmployeeTable(
         spreadsheetId,
         sheetName,
-        "A1:O10000",
+        "A1:Z10000",
       );
       const columnIndexes = getLeaveMonitoringColumnIndexes(table);
       const columnIndex = (field: string): number => {
@@ -5861,29 +5933,19 @@ Deno.serve(async (request: Request) => {
         throw new HttpError(500, "Could not read the LEAVE MONITORING tab dimensions.");
       }
 
+      let resolvedRowIndex: number | null = null;
       if (action === "leaveRowDelete" || action === "leaveRowUpdate") {
-        if (
-          !Number.isInteger(body.rowNumber) ||
-          (body.rowNumber as number) <= table.headerRowIndex + 1
-        ) {
-          throw new HttpError(400, "Choose a valid leave entry row.");
-        }
-        const rowNumber = body.rowNumber as number;
-        const rowIndex = rowNumber - 1;
-        const currentRow = table.values[rowIndex];
-        if (!currentRow) {
-          throw new HttpError(404, "That leave entry row was not found.");
-        }
         const expectedEmpCode = requireEmployeeCode(body.empCode);
-        const actualEmpCode = String(
-          currentRow[columnIndex("empcode")] ?? "",
-        ).trim().toUpperCase();
-        if (actualEmpCode !== expectedEmpCode) {
-          throw new HttpError(
-            409,
-            "That leave entry has changed. Refresh the table and try again.",
-          );
-        }
+        resolvedRowIndex = findUniqueRecordRowIndex(
+          table.values,
+          table.headerRowIndex,
+          columnIndex("empcode"),
+          expectedEmpCode,
+          parseRecordSnapshot(body.recordSnapshot),
+          "leave entry",
+        );
+        const rowIndex = resolvedRowIndex;
+        const rowNumber = rowIndex + 1;
 
         if (action === "leaveRowDelete") {
           if (rowIndex >= gridRowCount) {
@@ -6033,9 +6095,12 @@ Deno.serve(async (request: Request) => {
       if (isAppend && !isMasterAdmin) {
         changesByField.set("status", "PENDING");
       }
-      let rowIndex = isAppend
+      const rowIndex = isAppend
         ? nextAvailableRowIndex(table)
-        : (body.rowNumber as number) - 1;
+        : resolvedRowIndex;
+      if (rowIndex === null) {
+        throw new HttpError(500, "Could not resolve the selected leave entry.");
+      }
       const currentRow = isAppend ? [] : table.values[rowIndex] || [];
       const getValue = (field: string): string => {
         if (changesByField.has(field)) return changesByField.get(field)!;
@@ -7840,13 +7905,6 @@ Deno.serve(async (request: Request) => {
     }
 
     if (action === "tardinessRowUpdate") {
-      const rowNumber = body.rowNumber;
-      if (
-        typeof rowNumber !== "number" || !Number.isInteger(rowNumber) ||
-        rowNumber < 1
-      ) {
-        throw new HttpError(400, "Choose a valid monitoring data row.");
-      }
       const dashboardDropdownOptions = await getDashboardDropdownOptions(
         normalizeHeader(assignment.category),
         spreadsheetId,
@@ -7857,39 +7915,25 @@ Deno.serve(async (request: Request) => {
         dashboardDropdownOptions.options,
         dashboardDropdownOptions.hiddenOptions,
       );
-      const rowCount = sheet.gridProperties?.rowCount;
-      if (typeof rowCount !== "number" || rowCount < 1) {
-        throw new HttpError(500, "Could not determine the monitoring sheet row count.");
-      }
-      if (rowNumber > rowCount) {
-        throw new HttpError(400, "Choose a valid monitoring data row.");
-      }
       const valuesResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
-          sheetRange(sheetName, "A1:ZZ10000")
+          sheetRange(sheetName, "A1:Z10000")
         }`,
       );
       const values = Array.isArray(valuesResult.values)
         ? valuesResult.values as unknown[][]
         : [];
       const tardinessTable = findTardinessHeader(values);
-      if (
-        rowNumber <= tardinessTable.headerRowNumber ||
-        rowNumber > values.length
-      ) {
-        throw new HttpError(400, "Choose a valid monitoring data row.");
-      }
       const empCode = requireEmployeeCode(body.empCode);
-      const targetRow = values[rowNumber - 1] || [];
-      const currentEmpCode = String(
-        targetRow[tardinessTable.columnIndexes.empcode] ?? "",
-      ).trim().toUpperCase();
-      if (currentEmpCode !== empCode) {
-        throw new HttpError(
-          409,
-          "This monitoring row no longer matches the selected EMPCODE. Refresh the table and try again.",
-        );
-      }
+      const rowIndex = findUniqueRecordRowIndex(
+        values,
+        tardinessTable.headerRowNumber - 1,
+        tardinessTable.columnIndexes.empcode,
+        empCode,
+        parseRecordSnapshot(body.recordSnapshot),
+        "monitoring row",
+      );
+      const targetRow = values[rowIndex] || [];
       const changesByField = new Map(
         changes.map(({ field, value }) => [field, value]),
       );
@@ -7911,8 +7955,8 @@ Deno.serve(async (request: Request) => {
         updateCells: {
           range: {
             sheetId: sheet.sheetId,
-            startRowIndex: rowNumber - 1,
-            endRowIndex: rowNumber,
+            startRowIndex: rowIndex,
+            endRowIndex: rowIndex + 1,
             startColumnIndex: tardinessTable.columnIndexes[field],
             endColumnIndex: tardinessTable.columnIndexes[field] + 1,
           },
@@ -7931,7 +7975,7 @@ Deno.serve(async (request: Request) => {
           body: JSON.stringify({ requests }),
         },
       );
-      return jsonResponse({ updated: true, rowNumber, lateRange });
+      return jsonResponse({ updated: true, rowNumber: rowIndex + 1, lateRange });
     }
 
     if (action === "idrRowUpdate") {
@@ -7940,13 +7984,6 @@ Deno.serve(async (request: Request) => {
           403,
           "IDR records can only be updated in the IDR sheet.",
         );
-      }
-      const rowNumber = body.rowNumber;
-      if (
-        typeof rowNumber !== "number" || !Number.isInteger(rowNumber) ||
-        rowNumber < 1
-      ) {
-        throw new HttpError(400, "Choose a valid IDR data row.");
       }
       const emploc = typeof body.emploc === "string"
         ? body.emploc.trim().toUpperCase()
@@ -7962,29 +7999,21 @@ Deno.serve(async (request: Request) => {
       });
       const valuesResult = await googleApi(
         `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
-          sheetRange(sheetName, "A1:ZZ10000")
+          sheetRange(sheetName, "A1:Z10000")
         }`,
       );
       const values = Array.isArray(valuesResult.values)
         ? valuesResult.values as unknown[][]
         : [];
       const idrTable = findIdrHeader(values);
-      if (
-        rowNumber <= idrTable.headerRowNumber ||
-        rowNumber > values.length
-      ) {
-        throw new HttpError(400, "Choose a valid IDR data row.");
-      }
-      const targetRow = values[rowNumber - 1] || [];
-      const currentEmploc = String(
-        targetRow[idrTable.columnIndexes.emploc] ?? "",
-      ).trim().toUpperCase();
-      if (currentEmploc !== emploc) {
-        throw new HttpError(
-          409,
-          "This IDR row no longer matches the selected EMPLOC. Refresh and try again.",
-        );
-      }
+      const rowIndex = findUniqueRecordRowIndex(
+        values,
+        idrTable.headerRowNumber - 1,
+        idrTable.columnIndexes.emploc,
+        emploc,
+        parseRecordSnapshot(body.recordSnapshot),
+        "IDR record",
+      );
       if (!changes.length) return jsonResponse({ unchanged: true });
 
       const requests = changes.map(({ field, value }) => {
@@ -7993,8 +8022,8 @@ Deno.serve(async (request: Request) => {
           updateCells: {
             range: {
               sheetId: sheet.sheetId,
-              startRowIndex: rowNumber - 1,
-              endRowIndex: rowNumber,
+              startRowIndex: rowIndex,
+              endRowIndex: rowIndex + 1,
               startColumnIndex: columnIndex,
               endColumnIndex: columnIndex + 1,
             },
@@ -8014,7 +8043,7 @@ Deno.serve(async (request: Request) => {
           body: JSON.stringify({ requests }),
         },
       );
-      return jsonResponse({ updated: true, rowNumber });
+      return jsonResponse({ updated: true, rowNumber: rowIndex + 1 });
     }
 
     if (action === "idrRowAppend") {
