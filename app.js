@@ -3598,6 +3598,11 @@ function queueDirectDashboardEdit(action, payload, options) {
   return result;
 }
 
+function isDashboardEditQuotaError(error) {
+  const message = error?.message || String(error);
+  return /(quota|rate.?limit|too many requests|\b429\b)/i.test(message);
+}
+
 async function api(action, payload = {}, options = {}) {
   if (!queuedDashboardEditActions.has(action)) {
     return await invokeApi(action, payload);
@@ -3605,8 +3610,14 @@ async function api(action, payload = {}, options = {}) {
   const category = payload.category ?? state.activeCategory;
   const spreadsheetId = payload.spreadsheetId ?? state.spreadsheetId;
   const directPayload = { ...payload, category, spreadsheetId };
-  if (dashboardEditQueueUnavailable) {
-    return await queueDirectDashboardEdit(action, directPayload, options);
+
+  try {
+    return await invokeApi(action, directPayload);
+  } catch (error) {
+    if (!isDashboardEditQuotaError(error)) throw error;
+    if (dashboardEditQueueUnavailable) {
+      return await queueDirectDashboardEdit(action, directPayload, options);
+    }
   }
 
   let queueItem;
