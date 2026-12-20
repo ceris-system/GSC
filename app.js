@@ -1127,6 +1127,7 @@ const state = {
   savingMomCells: 0,
   editingEmpCode: null,
   editingRowSnapshot: null,
+  editingRowNumber: null,
   masterlistEditMode: null,
   leaveEmployeeLookupRequest: 0,
   openingRow: false,
@@ -1590,6 +1591,7 @@ document.addEventListener("visibilitychange", () => {
 window.setInterval(checkForAppAssetUpdates, 30 * 60 * 1000);
 els.rowDialog.addEventListener("close", () => {
   state.editingRowSnapshot = null;
+  state.editingRowNumber = null;
   applyPendingAppUpdate();
 });
 els.mikaUploadDialog.addEventListener("close", () => {
@@ -11303,6 +11305,7 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   state.editingRowSnapshot = isEditing
     ? row.map((value) => String(value ?? ""))
     : null;
+  state.editingRowNumber = isEditing ? state.rowNumbers[rowIndex] : null;
   state.masterlistEditMode = isMasterlistInactiveEdit
     ? "inactive"
     : isMasterlistEdit
@@ -12999,6 +13002,9 @@ async function saveRow(event) {
       recordSnapshot: isLeaveMonitoring && isEditing
         ? state.editingRowSnapshot
         : undefined,
+      rowNumber: isLeaveMonitoring && isEditing
+        ? state.editingRowNumber
+        : undefined,
       empCode: isEditing
         ? state.editingEmpCode
         : empCodeControl?.value.trim(),
@@ -13153,6 +13159,7 @@ async function deleteRow(rowIndex) {
         sheetName: state.sheetName,
         empCode,
         recordSnapshot,
+        rowNumber: isLeaveMonitoring ? state.rowNumbers[rowIndex] : undefined,
       },
     );
     if (isLeaveMonitoring && state.profile?.role === "master_admin") {
