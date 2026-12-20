@@ -3509,9 +3509,13 @@ let dashboardEditQueueUnavailable = false;
 let directDashboardEditQueue = Promise.resolve();
 let directDashboardEditLastStartedAt = 0;
 
-function waitForQueuedDashboardEdit(queueId) {
+function waitForQueuedDashboardEdit(queueId, options = {}) {
   return new Promise((resolve, reject) => {
-    queuedDashboardEditWaiters.set(queueId, { resolve, reject });
+    queuedDashboardEditWaiters.set(queueId, {
+      resolve,
+      reject,
+      onStatus: options.onStatus,
+    });
     void monitorQueuedDashboardEdits();
   });
 }
@@ -3531,6 +3535,7 @@ async function monitorQueuedDashboardEdits() {
         await waitForQueueDelay(5000);
         continue;
       }
+      if (typeof waiter.onStatus === "function") waiter.onStatus(status);
       if (status.status === "done") {
         queuedDashboardEditWaiters.delete(queueId);
         waiter.resolve(status.result);
@@ -3625,7 +3630,7 @@ async function api(action, payload = {}, options = {}) {
   if (typeof options.onQueued === "function") {
     options.onQueued(queueItem);
   }
-  return await waitForQueuedDashboardEdit(queueItem.queueId);
+  return await waitForQueuedDashboardEdit(queueItem.queueId, options);
 }
 
 async function loadSpreadsheet(id, dataLoadId = ++state.dataLoadId) {
@@ -12991,7 +12996,18 @@ async function saveRow(event) {
       onQueued: () => {
         els.saveRowButton.textContent = "Queued...";
         els.rowMessage.textContent =
-          "Queued - waiting for spreadsheet confirmation.";
+          "Queued - not saved yet. Waiting for spreadsheet confirmation.";
+        els.rowMessage.classList.remove("hidden");
+      },
+      onStatus: (status) => {
+        if (
+          typeof status.error === "string" &&
+          /(quota|rate.?limit|too many requests)/i.test(status.error)
+        ) {
+          els.rowMessage.textContent =
+            "Google Sheets is rate-limited. This edit is still queued and is not saved until confirmed.";
+          els.rowMessage.classList.remove("hidden", "error");
+        }
       },
     });
     if (isEditing && result?.unchanged) {

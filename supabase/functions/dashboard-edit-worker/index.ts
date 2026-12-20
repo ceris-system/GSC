@@ -17,11 +17,17 @@ type QueueItem = {
 };
 
 const maxAttempts = 12;
+const maxQuotaAttempts = 2;
 
 function isRetryable(status: number, message: string): boolean {
   return status === 429 ||
     /(quota|rate.?limit|too many requests|temporarily unavailable|internal error|backend error|could not reach|deadline exceeded)/i
       .test(message);
+}
+
+function isQuotaLimitError(status: number, message: string): boolean {
+  return status === 429 ||
+    /(quota|rate.?limit|too many requests)/i.test(message);
 }
 
 function retryDelaySeconds(attempts: number): number {
@@ -128,12 +134,18 @@ async function processQueueItem(item: QueueItem): Promise<void> {
   const message = typeof body.error === "string"
     ? body.error
     : `The spreadsheet service failed (${response.status}).`;
-  if (item.attempts < maxAttempts && isRetryable(response.status, message)) {
+  const quotaLimitError = isQuotaLimitError(response.status, message);
+  const allowedAttempts = quotaLimitError ? maxQuotaAttempts : maxAttempts;
+  if (
+    item.attempts < allowedAttempts &&
+    isRetryable(response.status, message)
+  ) {
     await updateQueueItem(item.id, {
       status: "queued",
       locked_until: null,
       next_attempt_at: new Date(
-        Date.now() + retryDelaySeconds(item.attempts) * 1000,
+        Date.now() +
+          (quotaLimitError ? 60 : retryDelaySeconds(item.attempts)) * 1000,
       ).toISOString(),
       last_error: message,
     });
