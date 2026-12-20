@@ -8766,11 +8766,25 @@ Deno.serve(async (request: Request) => {
           normalizeHeader(item.properties?.title) === "masterlisttemplate"
         )?.properties?.title
         : undefined;
+      const currentSheetIsMasterlistTemplate = Boolean(
+        masterlistTemplateName &&
+          normalizeHeader(sheetName) === normalizeHeader(masterlistTemplateName),
+      );
+      const masterlistStatusPromise = masterlistTemplateName &&
+          !currentSheetIsMasterlistTemplate
+        ? googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+            sheetRange(masterlistTemplateName, "AQ6:AQ")
+          }`,
+        ).then((statusResult) =>
+          countMasterlistStatusValues(statusResult.values)
+        )
+        : Promise.resolve(null);
       const needsRawValues = isSilMasterlist || isReportsSilMasterlist;
       const rawQuery = new URLSearchParams({
         valueRenderOption: "UNFORMATTED_VALUE",
       });
-      const [result, rawResult] = await Promise.all([
+      const [result, rawResult, masterlistStatusResult] = await Promise.all([
         googleApi(
           `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
         ),
@@ -8781,6 +8795,7 @@ Deno.serve(async (request: Request) => {
             }/values/${range}?${rawQuery}`,
           )
           : Promise.resolve(null),
+        masterlistStatusPromise,
       ]);
       const values = Array.isArray(result.values)
         ? result.values as unknown[][]
@@ -8788,11 +8803,9 @@ Deno.serve(async (request: Request) => {
       const rawValues = rawResult && Array.isArray(rawResult.values)
         ? rawResult.values
         : undefined;
-      const masterlistStatusCounts = masterlistTemplateName
-        ? countMasterlistStatusValues(
-          values.slice(5).map((row) => [row?.[42]]),
-        )
-        : null;
+      const masterlistStatusCounts = currentSheetIsMasterlistTemplate
+        ? countMasterlistStatusValues(values.slice(5), 42)
+        : masterlistStatusResult;
       return jsonResponse({
         ...result,
         ...(rawValues ? { rawValues } : {}),
