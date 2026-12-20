@@ -9659,11 +9659,17 @@ async function parseMikaUploadFile(file) {
 function formatTardinessUploadTime(value, rawValue) {
   let text = String(value ?? "").trim();
   let match = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i.exec(text);
+  const numericTimeText = String(rawValue ?? value ?? "").trim();
+  const numericTime = typeof rawValue === "number"
+    ? rawValue
+    : numericTimeText
+    ? Number(numericTimeText)
+    : NaN;
   if (
-    !match && typeof rawValue === "number" &&
-    rawValue >= 0 && rawValue < 1
+    !match && Number.isFinite(numericTime) &&
+    numericTime >= 0 && numericTime < 1
   ) {
-    const totalMinutes = Math.round(rawValue * 24 * 60) % (24 * 60);
+    const totalMinutes = Math.round(numericTime * 24 * 60) % (24 * 60);
     text = `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${
       String(totalMinutes % 60).padStart(2, "0")
     }`;
@@ -12748,6 +12754,12 @@ function parseDashboardDate(value, rawValue) {
   }
 
   const text = String(value ?? rawValue ?? "").trim();
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    const serial = Number(text);
+    if (Number.isFinite(serial) && serial >= 0 && serial < 100_000) {
+      return new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000);
+    }
+  }
   let match = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:$|[T\s].*)/.exec(text);
   if (match) return createUtcDate(Number(match[1]), Number(match[2]), Number(match[3]));
 
@@ -12975,6 +12987,12 @@ async function saveRow(event) {
         ? state.editingEmpCode
         : empCodeControl?.value.trim(),
       changes
+    }, {
+      onQueued: () => {
+        els.saveRowButton.textContent = "Queued...";
+        els.rowMessage.textContent =
+          "Queued - waiting for spreadsheet confirmation.";
+      },
     });
     if (isEditing && result?.unchanged) {
       if (result.transferRequirements?.length) {
@@ -12988,6 +13006,9 @@ async function saveRow(event) {
       toast("No changes to save.");
       return;
     }
+    els.saveRowButton.textContent = "Saved...";
+    els.rowMessage.textContent =
+      "The spreadsheet confirmed the save. Refreshing this dashboard...";
     const refreshed = await loadSheetData();
     if (isLeaveMonitoring && state.profile?.role === "master_admin") {
       void refreshLeaveApprovalNotifications();
@@ -16777,6 +16798,10 @@ async function saveIdrStatusRemarks() {
       emploc,
       recordSnapshot,
       changes,
+    }, {
+      onQueued: () => {
+        els.saveDetailsEditButton.textContent = "Queued...";
+      },
     });
     if (result?.unchanged) {
       els.detailsDrawer.close();
@@ -16792,6 +16817,7 @@ async function saveIdrStatusRemarks() {
       toast("IDR status and remarks saved.");
       return;
     }
+    els.saveDetailsEditButton.textContent = "Saved...";
     const refreshed = await loadSheetData(dataLoadId);
     els.detailsDrawer.close();
     toast(refreshed
@@ -17048,6 +17074,10 @@ async function saveTardinessRow() {
       empCode: employeeCode,
       recordSnapshot,
       changes,
+    }, {
+      onQueued: () => {
+        els.saveDetailsEditButton.textContent = "Queued...";
+      },
     });
     if (result?.unchanged) {
       els.detailsDrawer.close();
@@ -17063,6 +17093,7 @@ async function saveTardinessRow() {
       toast(`${monitoringLabel} row saved.`);
       return;
     }
+    els.saveDetailsEditButton.textContent = "Saved...";
     const refreshed = await loadSheetData(dataLoadId);
     els.detailsDrawer.close();
     toast(refreshed

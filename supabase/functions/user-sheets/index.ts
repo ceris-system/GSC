@@ -3498,13 +3498,18 @@ async function updateAttendanceSheetCopies(
   return sourceResult;
 }
 
-function countMasterlistStatusValues(values: unknown): {
+function countMasterlistStatusValues(
+  values: unknown,
+  columnIndex = 0,
+): {
   active: number;
   inactive: number;
 } {
   const rows = Array.isArray(values) ? values : [];
   return rows.reduce((counts, row) => {
-    const status = String(Array.isArray(row) ? row[0] ?? "" : row ?? "")
+    const status = String(
+      Array.isArray(row) ? row[columnIndex] ?? "" : row ?? "",
+    )
       .trim()
       .toUpperCase();
     if (status === "ACTIVE") counts.active += 1;
@@ -5131,13 +5136,9 @@ Deno.serve(async (request: Request) => {
       });
       const makeBatchQuery = (
         rangesToRead: string[],
-        valueRenderOption?: string,
       ) => {
         const query = new URLSearchParams({ majorDimension: "ROWS" });
         rangesToRead.forEach((range) => query.append("ranges", range));
-        if (valueRenderOption) {
-          query.set("valueRenderOption", valueRenderOption);
-        }
         return query.toString();
       };
       const headerResult = await googleApi(
@@ -5179,30 +5180,19 @@ Deno.serve(async (request: Request) => {
           spreadsheetColumnName(endColumnIndex)
         }${rowCount}`;
       });
-      const [formattedResult, rawResult] = await Promise.all([
-        googleApi(
-          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchGet?${
-            makeBatchQuery(ranges)
-          }`,
-        ),
-        googleApi(
-          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchGet?${
-            makeBatchQuery(ranges, "UNFORMATTED_VALUE")
-          }`,
-        ),
-      ]);
+      const formattedResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchGet?${
+          makeBatchQuery(ranges)
+        }`,
+      );
       const formattedRanges = Array.isArray(formattedResult.valueRanges)
         ? formattedResult.valueRanges as Array<{ values?: unknown[][] }>
-        : [];
-      const rawRanges = Array.isArray(rawResult.valueRanges)
-        ? rawResult.valueRanges as Array<{ values?: unknown[][] }>
         : [];
       return jsonResponse({
         sheets: Object.fromEntries(sheetNames.map((sheetName, index) => [
           sheetName,
           {
             values: formattedRanges[index]?.values || [],
-            rawValues: rawRanges[index]?.values || [],
           },
         ])),
       });
@@ -8754,45 +8744,20 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(assignment.category) === "dashboard5" &&
         normalizeHeader(sheetName) === "idr"
       ) {
-        const headerRange = sheetRange(sheetName, "A1:Z8");
-        const dataRange = sheetRange(sheetName, "A10:Z10000");
-        const rawQuery = new URLSearchParams({
-          valueRenderOption: "UNFORMATTED_VALUE",
-        });
-        const [headerResult, dataResult, rawHeaderResult, rawDataResult] =
-          await Promise.all([
-            googleApi(
-              `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${headerRange}`,
-            ),
-            googleApi(
-              `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${dataRange}`,
-            ),
-            googleApi(
-              `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${headerRange}?${rawQuery}`,
-            ),
-            googleApi(
-              `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${dataRange}?${rawQuery}`,
-            ),
-          ]);
-        const firstEightRows = (values: unknown): unknown[][] => {
-          const rows = Array.isArray(values) ? values as unknown[][] : [];
-          const prefix = rows.slice(0, 8);
-          while (prefix.length < 8) prefix.push([]);
-          return prefix;
-        };
-        const remainingRows = (values: unknown): unknown[][] =>
-          Array.isArray(values) ? values as unknown[][] : [];
+        const idrRange = sheetRange(
+          sheetName,
+          `A1:Z${sheetRowCount || 10000}`,
+        );
+        const idrResult = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${idrRange}`,
+        );
+        const idrRows = Array.isArray(idrResult.values)
+          ? idrResult.values as unknown[][]
+          : [];
+        const headerRows = idrRows.slice(0, 8);
+        while (headerRows.length < 8) headerRows.push([]);
         return jsonResponse({
-          values: [
-            ...firstEightRows(headerResult.values),
-            [],
-            ...remainingRows(dataResult.values),
-          ],
-          rawValues: [
-            ...firstEightRows(rawHeaderResult.values),
-            [],
-            ...remainingRows(rawDataResult.values),
-          ],
+          values: [...headerRows, [], ...idrRows.slice(9)],
         });
       }
       const range = sheetRange(sheetName, rangeSuffix);
@@ -8801,31 +8766,37 @@ Deno.serve(async (request: Request) => {
           normalizeHeader(item.properties?.title) === "masterlisttemplate"
         )?.properties?.title
         : undefined;
-      const masterlistStatusPromise = masterlistTemplateName
-        ? googleApi(
-          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
-            sheetRange(masterlistTemplateName, "AQ6:AQ")
-          }`,
-        ).then((result) => countMasterlistStatusValues(result.values))
-        : Promise.resolve(null);
+      const needsRawValues = isSilMasterlist || isReportsSilMasterlist;
       const rawQuery = new URLSearchParams({
         valueRenderOption: "UNFORMATTED_VALUE",
       });
-      const [result, rawResult, masterlistStatusResult] = await Promise.all([
+      const [result, rawResult] = await Promise.all([
         googleApi(
           `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
         ),
-        googleApi(
-          `spreadsheets/${
-            encodeURIComponent(spreadsheetId)
-          }/values/${range}?${rawQuery}`,
-        ),
-        masterlistStatusPromise,
+        needsRawValues
+          ? googleApi(
+            `spreadsheets/${
+              encodeURIComponent(spreadsheetId)
+            }/values/${range}?${rawQuery}`,
+          )
+          : Promise.resolve(null),
       ]);
+      const values = Array.isArray(result.values)
+        ? result.values as unknown[][]
+        : [];
+      const rawValues = rawResult && Array.isArray(rawResult.values)
+        ? rawResult.values
+        : undefined;
+      const masterlistStatusCounts = masterlistTemplateName
+        ? countMasterlistStatusValues(
+          values.slice(5).map((row) => [row?.[42]]),
+        )
+        : null;
       return jsonResponse({
         ...result,
-        rawValues: Array.isArray(rawResult.values) ? rawResult.values : [],
-        masterlistStatusCounts: masterlistStatusResult,
+        ...(rawValues ? { rawValues } : {}),
+        masterlistStatusCounts,
       });
     }
 
