@@ -13710,6 +13710,13 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
       "SSTAT",
     ]);
     const dateGroups = getMfrAttendanceDateGroups();
+    const aStatDates = dateGroups
+      .filter((group) =>
+        group.columns.some((column) =>
+          normalizeHeader(column.field) === "astat"
+        )
+      )
+      .map((group) => group.isoDate);
     const subheaderRowNumber = getAttendanceDateSubheaderRowNumber();
     const normalizedSheetName = normalizeHeader(sheetName);
     const kind = normalizedSheetName.includes("crosstraining")
@@ -13781,6 +13788,7 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
       sheetName,
       kind,
       sStatAvailable: sStatIndex >= 0,
+      aStatDates: [...new Set(aStatDates)],
       rows,
       dates: [...new Set(dateGroups.map((group) => group.isoDate))],
     };
@@ -14193,8 +14201,15 @@ async function loadMfrAttendanceData() {
       plantillaRequests.length
         ? `${loadedPlantillaSheets} Plantilla tab(s) loaded.`
         : "No Plantilla tabs are assigned; required metrics are unavailable.",
-      loadedSheets.some((sheet) => !sheet.sStatAvailable)
-        ? "Attendance tabs without an S.STAT column are excluded from regular-post, reliever, and cross-trainee totals."
+      loadedSheets.some((sheet) =>
+        sheet.kind === "roster" && !sheet.aStatDates.length
+      )
+        ? "Attendance roster tabs without an A.STAT column are excluded from regular-post totals."
+        : "",
+      loadedSheets.some((sheet) =>
+        sheet.kind !== "roster" && !sheet.sStatAvailable
+      )
+        ? "Reliever and cross-trainee tabs without an S.STAT column are excluded from their totals."
         : "",
       state.mfrRequirementNotice,
     ].filter(Boolean);
@@ -14490,17 +14505,15 @@ function getMfrAttendanceDayTotals(date) {
     : useAttendanceShiftRequirement
     ? attendanceShiftHeadcount
     : state.mfrRequiredTotal;
-  const regularPost = useAttendanceShiftRequirement
-    ? getMfrAttendanceShiftHeadcount(date, true)
-    : getMfrAttendanceRegularPostHeadcount(date);
+  const regularPost = getMfrAttendanceRegularPostHeadcount(date);
   return {
     required,
     regularPost,
-    regularPostAvailable: hasMfrAttendanceSStatSource("roster", date),
+    regularPostAvailable: hasMfrAttendanceSource("roster", date),
     reliever: relieverEmployees.size,
-    relieverAvailable: hasMfrAttendanceSStatSource("reliever", date),
+    relieverAvailable: hasMfrAttendanceSource("reliever", date),
     crossTrainee: crossTraineeEmployees.size,
-    crossTraineeAvailable: hasMfrAttendanceSStatSource("cross", date),
+    crossTraineeAvailable: hasMfrAttendanceSource("cross", date),
     absent: absentEmployees.size,
     present: presentEmployees.size,
     manpowerLate: tardinessTotals?.manpowerLate || 0,
@@ -14513,11 +14526,10 @@ function getMfrAttendanceRegularPostHeadcount(date) {
   state.mfrAttendanceSheets.forEach((sheet) => {
     if (
       sheet.kind !== "roster" ||
-      !sheet.sStatAvailable ||
-      !sheet.dates.includes(date)
+      !sheet.aStatDates.includes(date)
     ) return;
     sheet.rows.forEach((employee) => {
-      if (!employee.sStatChecked) return;
+      if (employee.byDate.get(date)?.status !== "√") return;
       const employeeKey = getMfrEmployeeKey(employee);
       if (employeeKey) employees.add(employeeKey);
     });
@@ -14525,24 +14537,22 @@ function getMfrAttendanceRegularPostHeadcount(date) {
   return employees.size;
 }
 
-function hasMfrAttendanceSStatSource(kind, date = "") {
-  return state.mfrAttendanceSheets.some((sheet) =>
-    sheet.kind === kind && sheet.sStatAvailable &&
-    sheet.dates.length > 0 &&
-    (!date || sheet.dates.includes(date))
-  );
+function hasMfrAttendanceSource(kind, date = "") {
+  return state.mfrAttendanceSheets.some((sheet) => {
+    if (sheet.kind !== kind) return false;
+    const sourceDates = kind === "roster" ? sheet.aStatDates : sheet.dates;
+    const sourceAvailable = kind === "roster"
+      ? sourceDates.length > 0
+      : sheet.sStatAvailable && sourceDates.length > 0;
+    return sourceAvailable && (!date || sourceDates.includes(date));
+  });
 }
 
-function getMfrAttendanceShiftHeadcount(date, checkedOnly = false) {
+function getMfrAttendanceShiftHeadcount(date) {
   const employees = new Set();
   state.mfrAttendanceSheets.forEach((sheet) => {
-    if (
-      sheet.kind !== "roster" ||
-      (checkedOnly &&
-        (!sheet.sStatAvailable || !sheet.dates.includes(date)))
-    ) return;
+    if (sheet.kind !== "roster") return;
     sheet.rows.forEach((employee) => {
-      if (checkedOnly && !employee.sStatChecked) return;
       const attendance = employee.byDate.get(date);
       const shift = normalizeMfrShift(attendance?.shift || employee.shift);
       if (!shift) return;
@@ -14621,9 +14631,9 @@ function renderMfrWeeklyReport() {
     return;
   }
 
-  const hasRegularPostSource = hasMfrAttendanceSStatSource("roster");
-  const hasRelieverSource = hasMfrAttendanceSStatSource("reliever");
-  const hasCrossTraineeSource = hasMfrAttendanceSStatSource("cross");
+  const hasRegularPostSource = hasMfrAttendanceSource("roster");
+  const hasRelieverSource = hasMfrAttendanceSource("reliever");
+  const hasCrossTraineeSource = hasMfrAttendanceSource("cross");
   const dailyTotals = dates.map((date) => getMfrAttendanceDayTotals(date));
   const weekTotal = dailyTotals.reduce((total, day) => {
     total.required += day.required;
@@ -14891,9 +14901,9 @@ function renderMfrMonthlyReport() {
     return;
   }
 
-  const hasRegularPostSource = hasMfrAttendanceSStatSource("roster");
-  const hasRelieverSource = hasMfrAttendanceSStatSource("reliever");
-  const hasCrossTraineeSource = hasMfrAttendanceSStatSource("cross");
+  const hasRegularPostSource = hasMfrAttendanceSource("roster");
+  const hasRelieverSource = hasMfrAttendanceSource("reliever");
+  const hasCrossTraineeSource = hasMfrAttendanceSource("cross");
   const { weekdays, total } = getMfrMonthWeekdayTotals(month);
   const percentage = (numerator, denominator) =>
     denominator ? `${(numerator / denominator * 100).toFixed(2)}%` : "—";
