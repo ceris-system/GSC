@@ -1157,6 +1157,16 @@ body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .table-t
   min-height: 36px;
   flex-wrap: nowrap;
 }
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout #tableAddButton,
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout #idrQualifyButton,
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout #idrQualifyManualButton,
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout #idrSummaryButton {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: max-content !important;
+  max-width: none !important;
+  padding-inline: 8px !important;
+}
 body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .table-toolbar-actions button {
   flex: 1 1 0 !important;
   width: 0 !important;
