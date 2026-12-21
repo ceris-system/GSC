@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v434",
-  "./styles.css?v=pwa-v434",
+  "./app.js?v=pwa-v435",
+  "./styles.css?v=pwa-v435",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -7398,6 +7398,7 @@ function renderTable() {
   const isSummaryReport = isReportsMainFileReportSheet();
   const isMom = dashboardKey(state.activeDashboard) === "dashboard 1";
   const isIdr = isIdrSheet();
+  document.body.classList.toggle("idr-dashboard-toolbar-active", isIdr);
   els.idrYearFilterWrap.classList.toggle("hidden", !isIdr);
   els.idrDashboardSummaries.classList.toggle("hidden", !isIdr);
   if (isIdr) renderIdrDashboardSummaries();
