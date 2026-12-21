@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v410",
-  "./styles.css?v=pwa-v410",
+  "./app.js?v=pwa-v411",
+  "./styles.css?v=pwa-v411",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -13669,10 +13669,11 @@ async function loadQualifyRecords() {
           today.getMonth(),
           today.getDate(),
         );
-        leftDays = String(
-          Math.round((availmentDate.getTime() - todayUtc) / 86400000),
+        const leftDayCount = Math.round(
+          (availmentDate.getTime() - todayUtc) / 86400000,
         );
-        eligibility = todayUtc > availmentDate.getTime()
+        leftDays = leftDayCount < 0 ? "EXPIRED" : String(leftDayCount);
+        eligibility = todayUtc >= availmentDate.getTime()
           ? "ELIGIBLE"
           : "NOT ELIGIBLE";
       }
