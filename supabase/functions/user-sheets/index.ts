@@ -5562,12 +5562,12 @@ Deno.serve(async (request: Request) => {
       });
       await googleApi(
         `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${
-          sheetRange(manualSheetName, "A:I")
+          sheetRange(manualSheetName, "A3:I")
         }:append?${appendQuery}`,
         {
           method: "POST",
           body: JSON.stringify({
-            range: `${sheetRange(manualSheetName, "A:I")}`,
+            range: `${sheetRange(manualSheetName, "A3:I")}`,
             majorDimension: "ROWS",
             values: rowValues,
           }),
