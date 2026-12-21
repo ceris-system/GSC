@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v424",
-  "./styles.css?v=pwa-v424",
+  "./app.js?v=pwa-v426",
+  "./styles.css?v=pwa-v426",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1337,7 +1337,6 @@ const els = {
   qualifySummaryEligible: document.querySelector("#qualifySummaryEligible"),
   qualifySummaryNotEligible: document.querySelector("#qualifySummaryNotEligible"),
   qualifySummaryExpired: document.querySelector("#qualifySummaryExpired"),
-  qualifySummaryStatusBody: document.querySelector("#qualifySummaryStatusBody"),
   qualifySummaryActiveStatus: document.querySelector("#qualifySummaryActiveStatus"),
   qualifySummaryViolationBody: document.querySelector("#qualifySummaryViolationBody"),
   qualifySummaryOffenseBody: document.querySelector("#qualifySummaryOffenseBody"),
@@ -13567,12 +13566,9 @@ function renderQualifySummary() {
     );
   }
 
-  const statusCounts = new Map();
   const violationCounts = new Map();
   const offenseCounts = new Map();
   records.forEach((record) => {
-    const status = record.mikaStatus || "NO STATUS";
-    statusCounts.set(status, (statusCounts.get(status) || 0) + 1);
     const violation = record.violation || "NO VIOLATION";
     if (!violationCounts.has(violation)) {
       violationCounts.set(violation, {
@@ -13605,29 +13601,6 @@ function renderQualifySummary() {
     if (record.eligibility === "NOT ELIGIBLE") offenseCount.notEligible += 1;
   });
 
-  const statusFragment = document.createDocumentFragment();
-  [...statusCounts.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .forEach(([status, count]) => {
-      const row = document.createElement("tr");
-      [status, String(count)].forEach((value) => {
-        const cell = document.createElement("td");
-        cell.textContent = value;
-        row.appendChild(cell);
-      });
-      statusFragment.appendChild(row);
-    });
-  els.qualifySummaryStatusBody.replaceChildren(statusFragment);
-  if (!statusCounts.size) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 2;
-    cell.className = "qualify-empty";
-    cell.textContent = "No records.";
-    row.appendChild(cell);
-    els.qualifySummaryStatusBody.replaceChildren(row);
-  }
-
   const violationFragment = document.createDocumentFragment();
   [...violationCounts.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
@@ -13645,8 +13618,10 @@ function renderQualifySummary() {
       });
       violationFragment.appendChild(row);
     });
-  els.qualifySummaryViolationBody.replaceChildren(violationFragment);
-  if (!violationCounts.size) {
+  if (els.qualifySummaryViolationBody) {
+    els.qualifySummaryViolationBody.replaceChildren(violationFragment);
+  }
+  if (!violationCounts.size && els.qualifySummaryViolationBody) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = 4;
@@ -13677,8 +13652,10 @@ function renderQualifySummary() {
       });
       offenseFragment.appendChild(row);
     });
-  els.qualifySummaryOffenseBody.replaceChildren(offenseFragment);
-  if (!offenseCounts.size) {
+  if (els.qualifySummaryOffenseBody) {
+    els.qualifySummaryOffenseBody.replaceChildren(offenseFragment);
+  }
+  if (!offenseCounts.size && els.qualifySummaryOffenseBody) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = 4;
