@@ -13,13 +13,13 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v374",
-  "./styles.css?v=pwa-v374",
+  "./app.js?v=pwa-v384",
+  "./styles.css?v=pwa-v384",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
   "./admin.html",
-  "./admin.js?v=admin-v14",
+  "./admin.js?v=admin-v22",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
@@ -13293,20 +13293,66 @@ async function deleteSelectedLeaveRows() {
 
   state.deletingRow = true;
   updateCrudControls();
+  let deletedCount = 0;
   try {
-    const result = await api("leaveRowsDelete", {
-      sheetName: state.sheetName,
-      entries: entries.map(({ empCode, recordSnapshot }) => ({
-        empCode,
-        recordSnapshot,
-      })),
-    });
+    let result;
+    try {
+      result = await api("leaveRowsDelete", {
+        sheetName: state.sheetName,
+        entries: entries.map(({ empCode, recordSnapshot }) => ({
+          empCode,
+          recordSnapshot,
+        })),
+      });
+      deletedCount = Number(result?.deletedCount) || entries.length;
+    } catch (error) {
+      if (error.message !== "Unsupported spreadsheet action.") throw error;
+      const notificationWarnings = [];
+      const orderedEntries = [...entries].sort((a, b) =>
+        b.rowNumber - a.rowNumber
+      );
+      try {
+        for (const entry of orderedEntries) {
+          const deleteResult = await api("leaveRowDelete", {
+            sheetName: state.sheetName,
+            empCode: entry.empCode,
+            recordSnapshot: entry.recordSnapshot,
+            rowNumber: entry.rowNumber,
+          });
+          deletedCount += 1;
+          if (deleteResult?.notificationWarning) {
+            notificationWarnings.push(deleteResult.notificationWarning);
+          }
+        }
+      } catch (fallbackError) {
+        if (!deletedCount) throw fallbackError;
+        state.selectedLeaveRows.clear();
+        if (state.profile?.role === "master_admin") {
+          void refreshLeaveApprovalNotifications();
+        }
+        await loadSheetData();
+        toast(
+          `${deletedCount} leave ${
+            deletedCount === 1 ? "entry was" : "entries were"
+          } deleted before another delete failed: ${
+            fallbackError.message || "Unknown error."
+          }`,
+        );
+        return;
+      }
+      result = {
+        deletedCount,
+        ...(notificationWarnings.length
+          ? { notificationWarning: notificationWarnings.join(" ") }
+          : {}),
+      };
+    }
     state.selectedLeaveRows.clear();
     if (state.profile?.role === "master_admin") {
       void refreshLeaveApprovalNotifications();
     }
     const refreshed = await loadSheetData();
-    const deletedCount = Number(result?.deletedCount) || entries.length;
+    deletedCount = Number(result?.deletedCount) || deletedCount;
     const message = refreshed
       ? `${deletedCount} leave ${
         deletedCount === 1 ? "entry" : "entries"
