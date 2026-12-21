@@ -1022,7 +1022,7 @@ body.idr-dashboard-toolbar-active .stat-card strong {
 .summary-toolbar-right { display: contents; }
 .table-toolbar.summary-toolbar-layout {
   display: grid;
-  grid-template-columns: minmax(0, 2.5fr) minmax(300px, .85fr);
+  grid-template-columns: minmax(0, 2.5fr) minmax(420px, 1fr);
   gap: 12px;
   height: auto;
   min-height: 68px;
@@ -1126,13 +1126,15 @@ body.idr-dashboard-toolbar-active .stat-card strong {
   white-space: nowrap;
 }
 body.idr-dashboard-toolbar-active .table-toolbar-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  width: 100%;
+  flex-wrap: nowrap;
+  justify-content: stretch;
   gap: 5px;
 }
 body.idr-dashboard-toolbar-active .table-toolbar-actions button {
-  max-width: 150px;
-  height: 32px;
+  max-width: none;
+  flex: 1 1 auto;
+  height: 38px;
   padding-inline: 6px;
   font-size: 8px;
   white-space: nowrap;
