@@ -1057,6 +1057,7 @@ const state = {
   leaveApprovalNotificationsLoading: false,
   leaveApprovalPendingCount: 0,
   leaveApprovalNotificationTimer: 0,
+  selectedLeaveRows: new Map(),
   changingPassword: false,
   manningSectionSummaryOpen: false,
   manningSummaryEdits: {},
@@ -1387,6 +1388,7 @@ const els = {
   attendanceSummaryMfr: document.querySelector("#attendanceSummaryMfr"),
   attendanceSummaryChartLegend: document.querySelector("#attendanceSummaryChartLegend"),
   tableAddButton: document.querySelector("#tableAddButton"),
+  bulkDeleteLeaveButton: document.querySelector("#bulkDeleteLeaveButton"),
   mikaUploadButton: document.querySelector("#mikaUploadButton"),
   momCurrentMeetingSection: document.querySelector("#momCurrentMeetingSection"),
   momCurrentMeetingHead: document.querySelector("#momCurrentMeetingHead"),
@@ -1979,6 +1981,7 @@ els.idrSummaryAgingFilter.addEventListener("change", () =>
   renderIdrSummary(filteredRows())
 );
 els.tableAddButton.addEventListener("click", () => openRowDialog());
+els.bulkDeleteLeaveButton.addEventListener("click", deleteSelectedLeaveRows);
 els.idrQualifyButton.addEventListener("click", () =>
   selectDashboardView("qualify")
 );
@@ -2676,6 +2679,16 @@ function updateCrudControls() {
     ? "ADD NEW ENTRY"
     : "+ Add row";
   els.tableAddButton.disabled = !canAddRow || !state.headers.length || state.openingRow;
+  const selectedLeaveCount = state.selectedLeaveRows.size;
+  els.bulkDeleteLeaveButton.classList.toggle(
+    "hidden",
+    !isLeaveMonitoring || !canEdit || selectedLeaveCount === 0,
+  );
+  els.bulkDeleteLeaveButton.textContent =
+    `DELETE SELECTED (${selectedLeaveCount})`;
+  els.bulkDeleteLeaveButton.disabled =
+    !isLeaveMonitoring || !canEdit || !selectedLeaveCount ||
+    state.deletingRow || state.savingRow || state.isRefreshing;
   els.idrSummaryButton.classList.toggle("hidden", !canAddIdr);
   els.idrQualifyButton.classList.toggle("hidden", !canAddIdr);
   const canTardinessActions =
@@ -3816,6 +3829,7 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
       api("dropdownOptions", { sheetName: state.sheetName }),
     ]);
     if (dataLoadId !== state.dataLoadId) return false;
+    state.selectedLeaveRows.clear();
     state.dashboardDropdownOptions = dropdownData.options || {};
     state.dashboardHiddenDropdownOptions = dropdownData.hiddenOptions || {};
     syncDashboardDropdownControls();
@@ -4255,6 +4269,7 @@ function showEmptyState(title, message) {
 }
 
 function clearTableData() {
+  state.selectedLeaveRows.clear();
   els.emptyState.classList.add("hidden");
   els.dashboardLoadNotice.textContent = "";
   els.dashboardLoadNotice.classList.add("hidden");
@@ -7361,6 +7376,7 @@ function renderTable() {
   updateCrudControls();
   const canEdit = !state.tardinessArchiveMode && canEditManningRows();
   const isLeaveMonitoring = isLeaveMonitoringSheet();
+  const canSelectLeaveRows = isLeaveMonitoring && canEdit;
   const showDetails = isEmployeeSummarySheet() || isTardinessSummaryDashboard() ||
     isIdrSheet() || isLeaveMonitoring;
   const showActions = canEdit || showDetails;
@@ -7464,6 +7480,31 @@ function renderTable() {
     }
     els.tableHead.append(headRow, subheaderRow);
   } else {
+    if (canSelectLeaveRows) {
+      const selectHead = document.createElement("th");
+      selectHead.className = "leave-select-cell";
+      const selectAll = document.createElement("input");
+      selectAll.type = "checkbox";
+      selectAll.className = "leave-select-checkbox leave-select-all";
+      selectAll.setAttribute("aria-label", "Select all visible leave entries");
+      selectHead.appendChild(selectAll);
+      headRow.appendChild(selectHead);
+      selectAll.addEventListener("change", () => {
+        els.tableBody.querySelectorAll(".leave-row-select").forEach((checkbox) => {
+          if (checkbox.disabled) return;
+          checkbox.checked = selectAll.checked;
+          const rowIndex = Number(checkbox.dataset.stateRowIndex);
+          const entry = getLeaveDeleteEntry(rowIndex);
+          if (selectAll.checked) {
+            state.selectedLeaveRows.set(entry.rowNumber, entry);
+          } else {
+            state.selectedLeaveRows.delete(entry.rowNumber);
+          }
+        });
+        updateCrudControls();
+        syncSelectAll();
+      });
+    }
     visibleColumns.forEach(({ index, label }) => {
       const th = document.createElement("th");
       th.textContent = formatDashboardDateLabel(label, rawHeaderRow[index]);
@@ -7492,10 +7533,52 @@ function renderTable() {
     els.tableHead.appendChild(headRow);
   }
 
+  function syncSelectAll() {
+    const selectAll = els.tableHead.querySelector(".leave-select-all");
+    if (!selectAll) return;
+    const rowCheckboxes = Array.from(
+      els.tableBody.querySelectorAll(".leave-row-select:not(:disabled)"),
+    );
+    const selectedCount = rowCheckboxes.filter((checkbox) =>
+      checkbox.checked
+    ).length;
+    selectAll.checked = rowCheckboxes.length > 0 &&
+      selectedCount === rowCheckboxes.length;
+    selectAll.indeterminate = selectedCount > 0 &&
+      selectedCount < rowCheckboxes.length;
+    selectAll.disabled = rowCheckboxes.length === 0;
+  }
+
   rows.forEach((row) => {
     const realIndex = getStateRowIndex(row);
     const rawRow = state.rawRows[state.rowNumbers[realIndex] - 1] || [];
     const tr = document.createElement("tr");
+    if (canSelectLeaveRows) {
+      const selectCell = document.createElement("td");
+      selectCell.className = "leave-select-cell";
+      const selectCheckbox = document.createElement("input");
+      const entry = getLeaveDeleteEntry(realIndex);
+      selectCheckbox.type = "checkbox";
+      selectCheckbox.className = "leave-select-checkbox leave-row-select";
+      selectCheckbox.dataset.stateRowIndex = String(realIndex);
+      selectCheckbox.checked = state.selectedLeaveRows.has(entry.rowNumber);
+      selectCheckbox.disabled = !entry.empCode;
+      selectCheckbox.setAttribute(
+        "aria-label",
+        `Select leave entry for EMPCODE ${entry.empCode || "unknown"}`,
+      );
+      selectCheckbox.addEventListener("change", () => {
+        if (selectCheckbox.checked) {
+          state.selectedLeaveRows.set(entry.rowNumber, entry);
+        } else {
+          state.selectedLeaveRows.delete(entry.rowNumber);
+        }
+        updateCrudControls();
+        syncSelectAll();
+      });
+      selectCell.appendChild(selectCheckbox);
+      tr.appendChild(selectCell);
+    }
     visibleColumns.forEach(({ index, calculation, label }) => {
       const momGroup = isMom && index === momDateIndex
         ? momRowGroups.get(realIndex)
@@ -7762,7 +7845,20 @@ function renderTable() {
     tableBodyFragment.appendChild(tr);
   });
   els.tableBody.replaceChildren(tableBodyFragment);
+  syncSelectAll();
   renderMomCurrentMeeting(currentMeetingRows);
+}
+
+function getLeaveDeleteEntry(rowIndex) {
+  const empCodeIndex = state.headers.findIndex((header) =>
+    normalizeHeader(header) === "empcode"
+  );
+  const row = state.rows[rowIndex] || [];
+  return {
+    empCode: String(row[empCodeIndex] ?? "").trim(),
+    recordSnapshot: row.map((value) => String(value ?? "")),
+    rowNumber: state.rowNumbers[rowIndex],
+  };
 }
 
 function createMomCellEditor(columnIndex, value) {
@@ -13178,6 +13274,52 @@ async function deleteRow(rowIndex) {
     toast(error.message || "Could not delete this row.");
   } finally {
     state.deletingRow = false;
+    applyPendingAppUpdate();
+  }
+}
+
+async function deleteSelectedLeaveRows() {
+  if (!isLeaveMonitoringSheet() || !canEditManningRows()) return;
+  if (state.savingRow || state.deletingRow || !state.selectedLeaveRows.size) {
+    return;
+  }
+  const entries = Array.from(state.selectedLeaveRows.values());
+  const confirmed = await confirmModal(
+    `Permanently delete ${entries.length} selected leave ${
+      entries.length === 1 ? "entry" : "entries"
+    }?`,
+  );
+  if (!confirmed) return;
+
+  state.deletingRow = true;
+  updateCrudControls();
+  try {
+    const result = await api("leaveRowsDelete", {
+      sheetName: state.sheetName,
+      entries: entries.map(({ empCode, recordSnapshot }) => ({
+        empCode,
+        recordSnapshot,
+      })),
+    });
+    state.selectedLeaveRows.clear();
+    if (state.profile?.role === "master_admin") {
+      void refreshLeaveApprovalNotifications();
+    }
+    const refreshed = await loadSheetData();
+    const deletedCount = Number(result?.deletedCount) || entries.length;
+    const message = refreshed
+      ? `${deletedCount} leave ${
+        deletedCount === 1 ? "entry" : "entries"
+      } deleted.`
+      : `${deletedCount} leave ${
+        deletedCount === 1 ? "entry" : "entries"
+      } deleted, but the table could not be refreshed.`;
+    toast(`${message}${result?.notificationWarning ? ` ${result.notificationWarning}` : ""}`);
+  } catch (error) {
+    toast(error.message || "Could not delete the selected leave entries.");
+  } finally {
+    state.deletingRow = false;
+    updateCrudControls();
     applyPendingAppUpdate();
   }
 }

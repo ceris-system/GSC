@@ -5902,6 +5902,7 @@ Deno.serve(async (request: Request) => {
         "leaveRowAppend",
         "leaveRowUpdate",
         "leaveRowDelete",
+        "leaveRowsDelete",
       ].includes(action)
     ) {
       const table = await getEmployeeTable(
@@ -5921,6 +5922,144 @@ Deno.serve(async (request: Request) => {
       const gridRowCount = sheet.gridProperties?.rowCount;
       if (typeof gridRowCount !== "number") {
         throw new HttpError(500, "Could not read the LEAVE MONITORING tab dimensions.");
+      }
+
+      if (action === "leaveRowsDelete") {
+        if (!Array.isArray(body.entries) || body.entries.length === 0) {
+          throw new HttpError(400, "Select at least one leave entry to delete.");
+        }
+        if (body.entries.length > 500) {
+          throw new HttpError(
+            400,
+            "Delete no more than 500 leave entries at a time.",
+          );
+        }
+        const empCodeColumnIndex = columnIndex("empcode");
+        const entries = body.entries.map((entry) => {
+          if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+            throw new HttpError(400, "A selected leave entry is invalid.");
+          }
+          const selected = entry as Record<string, unknown>;
+          const empCode = requireEmployeeCode(selected.empCode);
+          const rowIndex = findUniqueRecordRowIndex(
+            table.values,
+            table.headerRowIndex,
+            empCodeColumnIndex,
+            empCode,
+            parseRecordSnapshot(selected.recordSnapshot),
+            "leave entry",
+          );
+          if (
+            rowIndex <= table.headerRowIndex || rowIndex >= table.values.length ||
+            rowIndex >= gridRowCount
+          ) {
+            throw new HttpError(404, "A selected leave entry row is outside the tab.");
+          }
+          return { empCode, rowIndex };
+        });
+        const rowIndexes = entries.map(({ rowIndex }) => rowIndex);
+        if (new Set(rowIndexes).size !== rowIndexes.length) {
+          throw new HttpError(400, "A leave entry was selected more than once.");
+        }
+
+        const selectedRows = new Set(rowIndexes);
+        const sortedRowIndexes = [...rowIndexes].sort((a, b) => b - a);
+        const deleteRequests: Record<string, unknown>[] = sortedRowIndexes.map(
+          (rowIndex) => ({
+            deleteDimension: {
+              range: {
+                sheetId,
+                dimension: "ROWS",
+                startIndex: rowIndex,
+                endIndex: rowIndex + 1,
+              },
+            },
+          }),
+        );
+        const remainingRows = table.values
+          .slice(table.headerRowIndex + 1)
+          .filter((_, offset) => !selectedRows.has(table.headerRowIndex + 1 + offset));
+        let serialNumber = 1;
+        const serialRows = remainingRows.map((row) => {
+          if (!row.some(hasCellData)) return { values: [{}] };
+          return {
+            values: [{
+              userEnteredValue: { numberValue: serialNumber++ },
+            }],
+          };
+        });
+        if (serialRows.length) {
+          deleteRequests.push({
+            updateCells: {
+              range: {
+                sheetId,
+                startRowIndex: table.headerRowIndex + 1,
+                endRowIndex: table.headerRowIndex + 1 + serialRows.length,
+                startColumnIndex: columnIndex("no"),
+                endColumnIndex: columnIndex("no") + 1,
+              },
+              rows: serialRows,
+              fields: "userEnteredValue",
+            },
+          });
+        }
+        await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+          {
+            method: "POST",
+            body: JSON.stringify({ requests: deleteRequests }),
+          },
+        );
+
+        const deletedRowNumbers = rowIndexes.map((rowIndex) => rowIndex + 1)
+          .sort((a, b) => a - b);
+        let notificationWarning = "";
+        try {
+          const { error: deleteNotificationError } = await adminClient
+            .from("leave_approval_notifications")
+            .delete()
+            .eq("source_spreadsheet_id", spreadsheetId)
+            .eq("source_sheet_name", sheetName)
+            .in("sheet_row_number", deletedRowNumbers);
+          if (deleteNotificationError) throw deleteNotificationError;
+
+          const firstDeletedRowNumber = deletedRowNumbers[0];
+          const { data: shiftedNotifications, error: shiftedQueryError } =
+            await adminClient
+              .from("leave_approval_notifications")
+              .select("id, sheet_row_number")
+              .eq("source_spreadsheet_id", spreadsheetId)
+              .eq("source_sheet_name", sheetName)
+              .gt("sheet_row_number", firstDeletedRowNumber)
+              .order("sheet_row_number", { ascending: true })
+              .order("id", { ascending: true });
+          if (shiftedQueryError) throw shiftedQueryError;
+
+          for (const notification of shiftedNotifications || []) {
+            const shiftCount = deletedRowNumbers.filter((rowNumber) =>
+              rowNumber < notification.sheet_row_number
+            ).length;
+            if (!shiftCount) continue;
+            const { error: shiftError } = await adminClient
+              .from("leave_approval_notifications")
+              .update({
+                sheet_row_number: notification.sheet_row_number - shiftCount,
+              })
+              .eq("id", notification.id);
+            if (shiftError) throw shiftError;
+          }
+        } catch (error) {
+          console.error(
+            "Leave entries deleted, but pending notifications could not be synchronized:",
+            error,
+          );
+          notificationWarning =
+            "The leave entries were deleted, but pending notifications could not be updated.";
+        }
+        return jsonResponse({
+          deletedCount: rowIndexes.length,
+          ...(notificationWarning ? { notificationWarning } : {}),
+        });
       }
 
       let resolvedRowIndex: number | null = null;
