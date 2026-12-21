@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v406",
-  "./styles.css?v=pwa-v406",
+  "./app.js?v=pwa-v407",
+  "./styles.css?v=pwa-v407",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -13532,27 +13532,15 @@ async function loadQualifyRecords() {
         normalizeHeader(header),
       )
     );
-    const empCodeIndex = idrColumn(
-      ["EMPCODE", "EMPLOC", "EMPLOYEE CODE", "EMP CODE"],
-      1,
-    );
-    const fullNameIndex = idrColumn(
-      ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"],
-      2,
-    );
-    const violationIndex = idrColumn(
-      ["ARTICLE VIOLATION", "VIOLATION", "INFRACTIONS"],
-      10,
-    );
-    const incidentDateIndex = idrColumn(
-      ["OFFENSE/INCIDENT DATE", "OFFENSE DATE", "INCIDENT DATE", "DATE OF INCIDENT"],
-      5,
-    );
-    const mikaEmpIndex = mikaEmpCodeColumn >= 0 ? mikaEmpCodeColumn : 0;
-    const mikaStatusIndex = mikaStatusColumn >= 0 ? mikaStatusColumn : 4;
+    const empCodeIndex = 1;
+    const fullNameIndex = 2;
+    const violationIndex = 10;
+    const incidentDateIndex = 5;
+    const mikaEmpIndex = 0;
+    const mikaStatusIndex = 4;
 
     const mikaStatusByCode = new Map();
-    mikaValues.slice(mikaHeaderRow ? mikaHeaderRow : 0).forEach((row) => {
+    mikaValues.forEach((row) => {
       const empCode = String(row[mikaEmpIndex] ?? "").trim().toUpperCase();
       if (!empCode || mikaStatusByCode.has(empCode)) return;
       mikaStatusByCode.set(
@@ -13563,9 +13551,9 @@ async function loadQualifyRecords() {
 
     const offenseCounts = new Map();
     const records = [];
-    idrValues.slice(idrHeaderRow ? idrHeaderRow : 0).forEach((row, offset) => {
+    idrValues.forEach((row, offset) => {
       const rawRow = idrRawValues[
-        (idrHeaderRow ? idrHeaderRow : 0) + offset
+        offset
       ] || row;
       const empCode = String(row[empCodeIndex] ?? "").trim().toUpperCase();
       const fullName = String(row[fullNameIndex] ?? "").trim();
