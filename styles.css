@@ -3752,6 +3752,39 @@ dialog.admin-confirm-dialog .dialog-actions { margin-top: 18px; }
   .sil-report-heading, .sil-report-total, .sil-report-actions { grid-column: 1 / -1; }
 }
 
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout {
+  grid-template-columns: minmax(0, 1fr) 520px;
+  min-height: 68px;
+  gap: 12px;
+}
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .summary-toolbar-left {
+  min-width: 0;
+}
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .summary-toolbar-right {
+  width: 520px;
+  max-width: 520px;
+}
+body.idr-dashboard-toolbar-active .table-toolbar-actions {
+  width: 520px;
+  max-width: 520px;
+}
+body.idr-dashboard-toolbar-active .table-toolbar-actions button {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  max-width: none;
+  height: 36px;
+  padding-inline: 6px;
+  font-size: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.idr-dashboard-toolbar-active .search-wrap {
+  width: 100%;
+  max-width: none;
+}
+
 @media print {
   @page { size: landscape; margin: 10mm; }
   body { display: block; min-height: 0; background: #fff; }
