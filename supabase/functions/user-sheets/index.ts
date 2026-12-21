@@ -4586,6 +4586,7 @@ Deno.serve(async (request: Request) => {
         "masterlistInactiveRowUpdate",
         "mikaDataReplace",
         "qualifyRecords",
+        "qualifyManualData",
       ]
         .includes(action)
     ) {
@@ -5320,6 +5321,252 @@ Deno.serve(async (request: Request) => {
         "Row editing is only available on an assigned ATTENDANCE RELIEVER tab.",
       );
     }
+    if (action === "qualifyManualData") {
+      const mode = String(body.mode || "read").trim().toLowerCase();
+      const metadata = await getDashboardSpreadsheet(qualifySpreadsheetId);
+      const idrSheet = (metadata.sheets || []).find((item) =>
+        normalizeHeader(item.properties?.title) === "idr"
+      );
+      const mikaSheet = (metadata.sheets || []).find((item) =>
+        ["mika", "mikasheet"].includes(
+          normalizeHeader(item.properties?.title),
+        )
+      );
+      if (!idrSheet?.properties?.title) {
+        throw new HttpError(404, 'The "IDR" tab could not be found.');
+      }
+      if (!mikaSheet?.properties?.title) {
+        throw new HttpError(404, 'The "MIKA" tab could not be found.');
+      }
+
+      let manualSheet = (metadata.sheets || []).find((item) =>
+        normalizeHeader(item.properties?.title) === "idrmanual"
+      );
+      if (!manualSheet && mode !== "lookup") {
+        await googleApi(
+          `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}:batchUpdate`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              requests: [{
+                addSheet: {
+                  properties: {
+                    title: "IDR MANUAL",
+                    gridProperties: {
+                      rowCount: 1000,
+                      columnCount: 9,
+                    },
+                  },
+                },
+              }],
+            }),
+          },
+        );
+        const refreshedMetadata = await getDashboardSpreadsheet(
+          qualifySpreadsheetId,
+        );
+        manualSheet = (refreshedMetadata.sheets || []).find((item) =>
+          normalizeHeader(item.properties?.title) === "idrmanual"
+        );
+        if (manualSheet?.properties?.title) {
+          await googleApi(
+            `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${
+              sheetRange("IDR MANUAL", "A1:I1")
+            }?valueInputOption=USER_ENTERED`,
+            {
+              method: "PUT",
+              body: JSON.stringify({
+                values: [[
+                  "EMPCODE",
+                  "FULLNAME",
+                  "MIKA STATUS",
+                  "VIOLATION",
+                  "DATE OF INCIDENT",
+                  "NO OF OFFENSE",
+                  "LEFT DAYS",
+                  "AVAILMENT DATE",
+                  "ELIGIBILITY",
+                ]],
+              }),
+            },
+          );
+        }
+      }
+      if (!manualSheet?.properties?.title && mode !== "lookup") {
+        throw new HttpError(500, 'Could not create the "IDR MANUAL" tab.');
+      }
+
+      const mikaValues = await googleApi(
+        `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${
+          sheetRange(mikaSheet.properties.title, "A1:F10000")
+        }`,
+      );
+      const mikaRows = Array.isArray(mikaValues.values)
+        ? mikaValues.values as unknown[][]
+        : [];
+      if (mode === "lookup") {
+        const empCode = requireEmployeeCode(body.empCode);
+        const match = mikaRows.find((row) =>
+          String(row[0] ?? "").trim().toUpperCase() === empCode
+        );
+        return jsonResponse({
+          found: Boolean(match),
+          fullname: match ? String(match[1] ?? "").trim() : "",
+          mikaStatus: match
+            ? String(match[4] ?? "").trim().toUpperCase()
+            : "",
+        });
+      }
+
+      const manualValues = await googleApi(
+        `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${
+          sheetRange(manualSheet!.properties!.title, "A1:I10000")
+        }`,
+      );
+      const manualRows = Array.isArray(manualValues.values)
+        ? manualValues.values as unknown[][]
+        : [];
+      if (mode === "read") {
+        return jsonResponse({
+          values: manualRows,
+        });
+      }
+      if (mode === "delete") {
+        const rowNumber = Number(body.rowNumber);
+        if (!Number.isInteger(rowNumber) || rowNumber < 2) {
+          throw new HttpError(400, "Choose a valid manual entry.");
+        }
+        const sheetProperties = manualSheet!.properties!;
+        const sheetId = sheetProperties.sheetId;
+        if (typeof sheetId !== "number") {
+          throw new HttpError(500, "Could not determine the IDR MANUAL tab.");
+        }
+        await googleApi(
+          `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}:batchUpdate`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              requests: [{
+                deleteDimension: {
+                  range: {
+                    sheetId,
+                    dimension: "ROWS",
+                    startIndex: rowNumber - 1,
+                    endIndex: rowNumber,
+                  },
+                },
+              }],
+            }),
+          },
+        );
+        return jsonResponse({ deleted: true });
+      }
+      if (mode !== "append") {
+        throw new HttpError(400, "Unsupported manual qualification mode.");
+      }
+
+      const empCode = requireEmployeeCode(body.empCode);
+      const violation = String(body.violation || "").trim();
+      const incidentDateValue = String(body.incidentDate || "").trim();
+      if (!violation) throw new HttpError(400, "Choose a violation.");
+      if (!incidentDateValue) {
+        throw new HttpError(400, "Choose an incident date.");
+      }
+      const incidentSerial = masterlistDateSerial(incidentDateValue);
+      if (!incidentSerial) {
+        throw new HttpError(400, "Enter a valid incident date.");
+      }
+      const mikaMatch = mikaRows.find((row) =>
+        String(row[0] ?? "").trim().toUpperCase() === empCode
+      );
+      const fullname = mikaMatch ? String(mikaMatch[1] ?? "").trim() : "";
+      const mikaStatus = mikaMatch ? String(mikaMatch[4] ?? "").trim() : "";
+
+      const idrValues = await googleApi(
+        `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${
+          sheetRange(idrSheet.properties.title, "A1:R10000")
+        }`,
+      );
+      const idrRows = Array.isArray(idrValues.values)
+        ? idrValues.values as unknown[][]
+        : [];
+      let offenseNumber = 0;
+      idrRows.slice(9).forEach((row) => {
+        if (
+          String(row[1] ?? "").trim().toUpperCase() === empCode &&
+          String(row[10] ?? "").trim().toUpperCase() === violation.toUpperCase() &&
+          /PENDIN|ON GOING/i.test(String(row[17] ?? "").trim())
+        ) {
+          offenseNumber += 1;
+        }
+      });
+      manualRows.slice(1).forEach((row) => {
+        if (
+          String(row[0] ?? "").trim().toUpperCase() === empCode &&
+          String(row[3] ?? "").trim().toUpperCase() === violation.toUpperCase()
+        ) {
+          offenseNumber += 1;
+        }
+      });
+      offenseNumber += 1;
+
+      const periodDays = offenseNumber === 1
+        ? 60
+        : offenseNumber === 2
+        ? 120
+        : 180;
+      const availmentSerial = incidentSerial + periodDays;
+      const todaySerial = masterlistDateSerial(
+        new Date().toISOString().slice(0, 10),
+      );
+      const leftDays = availmentSerial - todaySerial < 0
+        ? "EXPIRED"
+        : String(availmentSerial - todaySerial);
+      const eligibility = todaySerial >= availmentSerial
+        ? "ELIGIBLE"
+        : "NOT ELIGIBLE";
+
+      const manualSheetName = manualSheet!.properties!.title!;
+      const rowIndex = Math.max(
+        1,
+        manualRows.length,
+      );
+      const rowValues = [
+        { userEnteredValue: { stringValue: empCode } },
+        { userEnteredValue: { stringValue: fullname } },
+        { userEnteredValue: { stringValue: mikaStatus } },
+        { userEnteredValue: { stringValue: violation } },
+        { userEnteredValue: { numberValue: incidentSerial } },
+        { userEnteredValue: { numberValue: offenseNumber } },
+        { userEnteredValue: { stringValue: leftDays } },
+        { userEnteredValue: { numberValue: availmentSerial } },
+        { userEnteredValue: { stringValue: eligibility } },
+      ];
+      await googleApi(
+        `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            requests: [{
+              updateCells: {
+                start: {
+                  sheetId: manualSheet!.properties!.sheetId,
+                  rowIndex,
+                  columnIndex: 0,
+                },
+                rows: [{ values: rowValues }],
+                fields: "userEnteredValue",
+              },
+            }],
+          }),
+        },
+      );
+      return jsonResponse({
+        saved: true,
+        rowNumber: rowIndex + 1,
+      });
+    }
+
     if (action === "qualifyRecords") {
       if (
         normalizeHeader(sheetName) !== "idr" &&

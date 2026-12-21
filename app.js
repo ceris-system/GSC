@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v428",
-  "./styles.css?v=pwa-v428",
+  "./app.js?v=pwa-v429",
+  "./styles.css?v=pwa-v429",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1137,6 +1137,7 @@ const state = {
   savingMikaUpload: false,
   mikaUploadRows: null,
   qualifyRecords: [],
+  qualifyManualRecords: [],
   mikaUploadReadToken: 0,
   deletingRow: false,
   isRefreshing: false,
@@ -1335,6 +1336,22 @@ const els = {
   closeQualifyManualButton: document.querySelector("#closeQualifyManualButton"),
   qualifyManualSearchInput: document.querySelector("#qualifyManualSearchInput"),
   qualifyManualTableBody: document.querySelector("#qualifyManualTableBody"),
+  qualifyManualNewButton: document.querySelector("#qualifyManualNewButton"),
+  qualifyManualEntryDialog: document.querySelector("#qualifyManualEntryDialog"),
+  qualifyManualEntryForm: document.querySelector("#qualifyManualEntryForm"),
+  closeQualifyManualEntryButton: document.querySelector("#closeQualifyManualEntryButton"),
+  cancelQualifyManualEntryButton: document.querySelector("#cancelQualifyManualEntryButton"),
+  saveQualifyManualEntryButton: document.querySelector("#saveQualifyManualEntryButton"),
+  qualifyManualEntryMessage: document.querySelector("#qualifyManualEntryMessage"),
+  qualifyManualEmpCode: document.querySelector("#qualifyManualEmpCode"),
+  qualifyManualFullName: document.querySelector("#qualifyManualFullName"),
+  qualifyManualMikaStatus: document.querySelector("#qualifyManualMikaStatus"),
+  qualifyManualViolation: document.querySelector("#qualifyManualViolation"),
+  qualifyManualIncidentDate: document.querySelector("#qualifyManualIncidentDate"),
+  qualifyManualOffenseNumber: document.querySelector("#qualifyManualOffenseNumber"),
+  qualifyManualLeftDays: document.querySelector("#qualifyManualLeftDays"),
+  qualifyManualAvailmentDate: document.querySelector("#qualifyManualAvailmentDate"),
+  qualifyManualEligibility: document.querySelector("#qualifyManualEligibility"),
   qualifySummaryButton: document.querySelector("#qualifySummaryButton"),
   qualifySummaryDialog: document.querySelector("#qualifySummaryDialog"),
   closeQualifySummaryButton: document.querySelector("#closeQualifySummaryButton"),
@@ -2021,11 +2038,25 @@ els.idrQualifyButton.addEventListener("click", () => {
 els.idrQualifyManualButton.addEventListener("click", () => {
   els.qualifyManualSearchInput.value = "";
   els.qualifyManualDialog.showModal();
+  void loadQualifyManualRecords();
 });
 els.closeQualifyManualButton.addEventListener("click", () =>
   els.qualifyManualDialog.close()
 );
 els.qualifyManualDialog.addEventListener("close", applyPendingAppUpdate);
+els.qualifyManualSearchInput.addEventListener("input", () =>
+  renderQualifyManualRecords()
+);
+els.qualifyManualNewButton.addEventListener("click", openQualifyManualEntry);
+els.closeQualifyManualEntryButton.addEventListener("click", closeQualifyManualEntry);
+els.cancelQualifyManualEntryButton.addEventListener("click", closeQualifyManualEntry);
+els.qualifyManualEntryForm.addEventListener("submit", saveQualifyManualEntry);
+els.qualifyManualEmpCode.addEventListener("input", () => {
+  els.qualifyManualEmpCode.value = els.qualifyManualEmpCode.value.toUpperCase();
+  void lookupQualifyManualEmployee();
+});
+els.qualifyManualViolation.addEventListener("change", updateQualifyManualCalculations);
+els.qualifyManualIncidentDate.addEventListener("change", updateQualifyManualCalculations);
 els.idrSummaryButton.addEventListener("click", () => {
   if (!isIdrSheet()) return;
   renderIdrDashboardSummaries();
@@ -13679,6 +13710,231 @@ function renderQualifySummary() {
     cell.textContent = "No records.";
     row.appendChild(cell);
     els.qualifySummaryOffenseBody.replaceChildren(row);
+  }
+}
+
+async function openQualifyManualEntry() {
+  els.qualifyManualEntryForm.reset();
+  els.qualifyManualFullName.value = "";
+  els.qualifyManualMikaStatus.value = "";
+  els.qualifyManualOffenseNumber.value = "";
+  els.qualifyManualLeftDays.value = "";
+  els.qualifyManualAvailmentDate.value = "";
+  els.qualifyManualEligibility.value = "";
+  els.qualifyManualEntryMessage.textContent = "";
+  els.qualifyManualEntryMessage.className = "form-message";
+  els.saveQualifyManualEntryButton.disabled = false;
+  els.qualifyManualEntryDialog.showModal();
+  els.qualifyManualEmpCode.focus();
+}
+
+function closeQualifyManualEntry() {
+  if (els.qualifyManualEntryDialog.open) {
+    els.qualifyManualEntryDialog.close();
+  }
+}
+
+async function lookupQualifyManualEmployee() {
+  const empCode = els.qualifyManualEmpCode.value.trim().toUpperCase();
+  els.qualifyManualFullName.value = "";
+  els.qualifyManualMikaStatus.value = "";
+  if (!empCode) return;
+  try {
+    const result = await api("qualifyManualData", {
+      mode: "lookup",
+      empCode,
+    });
+    if (els.qualifyManualEmpCode.value.trim().toUpperCase() !== empCode) return;
+    els.qualifyManualFullName.value = result.fullname || "";
+    els.qualifyManualMikaStatus.value = result.mikaStatus || "";
+  } catch (error) {
+    els.qualifyManualEntryMessage.textContent =
+      error.message || "Could not look up this EMPCODE.";
+  }
+  updateQualifyManualCalculations();
+}
+
+function updateQualifyManualCalculations() {
+  const empCode = els.qualifyManualEmpCode.value.trim().toUpperCase();
+  const violation = els.qualifyManualViolation.value.trim();
+  const dateValue = els.qualifyManualIncidentDate.value;
+  if (!empCode || !violation || !dateValue) {
+    els.qualifyManualOffenseNumber.value = "";
+    els.qualifyManualLeftDays.value = "";
+    els.qualifyManualAvailmentDate.value = "";
+    els.qualifyManualEligibility.value = "";
+    return;
+  }
+  let count = 0;
+  state.qualifyRecords.forEach((record) => {
+    if (
+      record.empCode === empCode &&
+      record.violation.trim().toUpperCase() === violation.trim().toUpperCase()
+    ) {
+      count += 1;
+    }
+  });
+  state.qualifyManualRecords.slice(1).forEach((row) => {
+    if (
+      String(row[0] ?? "").trim().toUpperCase() === empCode &&
+      String(row[3] ?? "").trim().toUpperCase() === violation.toUpperCase()
+    ) {
+      count += 1;
+    }
+  });
+  count += 1;
+  const incident = parseDashboardDate(dateValue, dateValue);
+  if (!incident) return;
+  const periodDays = count === 1 ? 60 : count === 2 ? 120 : 180;
+  const availment = new Date(
+    Date.UTC(
+      incident.getUTCFullYear(),
+      incident.getUTCMonth(),
+      incident.getUTCDate() + periodDays,
+    ),
+  );
+  const today = new Date();
+  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const leftDays = Math.round((availment.getTime() - todayUtc) / 86400000);
+  els.qualifyManualOffenseNumber.value = String(count);
+  els.qualifyManualLeftDays.value = leftDays < 0 ? "EXPIRED" : String(leftDays);
+  els.qualifyManualAvailmentDate.value = formatDashboardDate(availment);
+  els.qualifyManualEligibility.value =
+    todayUtc >= availment.getTime() ? "ELIGIBLE" : "NOT ELIGIBLE";
+}
+
+async function saveQualifyManualEntry(event) {
+  event.preventDefault();
+  const empCode = els.qualifyManualEmpCode.value.trim().toUpperCase();
+  const violation = els.qualifyManualViolation.value.trim();
+  const incidentDate = els.qualifyManualIncidentDate.value;
+  if (!empCode || !violation || !incidentDate) {
+    els.qualifyManualEntryMessage.textContent =
+      "Complete EMPCODE, VIOLATION, and DATE OF INCIDENT.";
+    els.qualifyManualEntryMessage.classList.add("error");
+    return;
+  }
+  els.saveQualifyManualEntryButton.disabled = true;
+  els.saveQualifyManualEntryButton.textContent = "Saving...";
+  try {
+    await api("qualifyManualData", {
+      mode: "append",
+      empCode,
+      violation,
+      incidentDate,
+    });
+    closeQualifyManualEntry();
+    await loadQualifyManualRecords();
+  } catch (error) {
+    els.qualifyManualEntryMessage.textContent =
+      error.message || "Could not save the manual entry.";
+    els.qualifyManualEntryMessage.classList.add("error");
+  } finally {
+    els.saveQualifyManualEntryButton.disabled = false;
+    els.saveQualifyManualEntryButton.textContent = "Add entry";
+  }
+}
+
+async function loadQualifyManualRecords() {
+  els.qualifyManualTableBody.replaceChildren();
+  const loadingRow = document.createElement("tr");
+  const loadingCell = document.createElement("td");
+  loadingCell.colSpan = 10;
+  loadingCell.className = "qualify-empty";
+  loadingCell.textContent = "Loading manual qualification records...";
+  loadingRow.appendChild(loadingCell);
+  els.qualifyManualTableBody.appendChild(loadingRow);
+  try {
+    const result = await api("qualifyManualData", { mode: "read" });
+    const rows = Array.isArray(result.values) ? result.values : [];
+    state.qualifyManualRecords = rows;
+    renderQualifyManualRecords(rows);
+  } catch (error) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 10;
+    cell.className = "qualify-empty qualify-error";
+    cell.textContent = error.message || "Could not load manual qualification records.";
+    row.appendChild(cell);
+    els.qualifyManualTableBody.replaceChildren(row);
+  }
+}
+
+function renderQualifyManualRecords(rows = state.qualifyManualRecords) {
+  const searchTerm = els.qualifyManualSearchInput.value.trim().toLowerCase();
+  const dataRows = rows.slice(1);
+  const filtered = dataRows.filter((row, index) => {
+    const values = [
+      row[0], row[1], row[2], row[3],
+      row[4], row[5], row[6], row[7], row[8],
+    ];
+    if (!searchTerm) return true;
+    return values.some((value) =>
+      String(value ?? "").toLowerCase().includes(searchTerm)
+    );
+  });
+  els.qualifyManualTableBody.replaceChildren();
+  if (!filtered.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 10;
+    cell.className = "qualify-empty";
+    cell.textContent = searchTerm
+      ? "No matching manual qualification records."
+      : "No manual qualification records.";
+    row.appendChild(cell);
+    els.qualifyManualTableBody.appendChild(row);
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  filtered.forEach((row, filteredIndex) => {
+    const originalIndex = dataRows.indexOf(row);
+    const tableRow = document.createElement("tr");
+    for (let index = 0; index < 9; index += 1) {
+      const cell = document.createElement("td");
+      let value = String(row[index] ?? "");
+      if (index === 4 && value) {
+        const date = parseDashboardDate(value, value);
+        if (date) value = formatDashboardDate(date);
+      }
+      if (index === 7 && value) {
+        const date = parseDashboardDate(value, value);
+        if (date) value = formatDashboardDate(date);
+      }
+      cell.textContent = value;
+      if (value === "ELIGIBLE") cell.className = "qualify-eligible";
+      if (value === "NOT ELIGIBLE") cell.className = "qualify-not-eligible";
+      tableRow.appendChild(cell);
+    }
+    const actionCell = document.createElement("td");
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "row-action delete";
+    deleteButton.title = "Delete manual entry";
+    deleteButton.textContent = "DELETE";
+    deleteButton.addEventListener("click", () =>
+      deleteQualifyManualEntry(originalIndex + 2)
+    );
+    actionCell.appendChild(deleteButton);
+    tableRow.appendChild(actionCell);
+    fragment.appendChild(tableRow);
+  });
+  els.qualifyManualTableBody.replaceChildren(fragment);
+}
+
+async function deleteQualifyManualEntry(rowNumber) {
+  const confirmed = await confirmModal(
+    "Delete this manual qualification entry?",
+  );
+  if (!confirmed) return;
+  try {
+    await api("qualifyManualData", {
+      mode: "delete",
+      rowNumber,
+    });
+    await loadQualifyManualRecords();
+  } catch (error) {
+    toast(error.message || "Could not delete the manual entry.");
   }
 }
 

@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v428" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v429" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -615,6 +615,93 @@
           </section>
         </section>
       </dialog>
+      <dialog id="qualifyManualEntryDialog" class="qualify-manual-entry-dialog" aria-labelledby="qualifyManualEntryTitle">
+        <header class="qualify-dialog-header">
+          <div>
+            <p class="eyebrow">IDR QUALIFICATION - MANUAL</p>
+            <h2 id="qualifyManualEntryTitle">Add manual entry</h2>
+          </div>
+          <button id="closeQualifyManualEntryButton" class="close-button" type="button" aria-label="Close">×</button>
+        </header>
+        <form id="qualifyManualEntryForm" class="qualify-manual-entry-form">
+          <div class="qualify-manual-entry-fields">
+            <label>
+              EMPCODE
+              <input id="qualifyManualEmpCode" type="text" maxlength="30" autocomplete="off" required />
+            </label>
+            <label>
+              FULLNAME
+              <input id="qualifyManualFullName" type="text" readonly />
+            </label>
+            <label>
+              MIKA STATUS
+              <input id="qualifyManualMikaStatus" type="text" readonly />
+            </label>
+            <label>
+              VIOLATION
+              <select id="qualifyManualViolation" required>
+                <option value="" selected disabled>Select violation</option>
+                <option>UNAUTHORIZED ABSENT</option>
+                <option>TARDINESS</option>
+                <option>ABSENT WITHOUT OFFICIAL LEAVE (AWOL) / UNEXCUSED ABSENCE</option>
+                <option>NEGLIGENCE IN THE USE OF COMPANY EQUIPMENT</option>
+                <option>NEGLIGENCE IN THE PERFORMANCE OF DUTY</option>
+                <option>NOT FOLLOWING SAFETY MEASURES AND GOOD MANUFACTURING PRACTICES (GMP) AND SANITATION STANDARD OPERATING PROCEDURES (SSOP)</option>
+                <option>LOITERING</option>
+                <option>WAS FOUND IN POSSESSION OF A PROHIBITED ITEM</option>
+                <option>UNAUTHORIZED USED OF COMPANY EQUIPMENT</option>
+                <option>NEGLIGENCE IN THE PERFORMANCE OF ONE'S ASSIGNED DUTY.</option>
+                <option>CONCEALING OR FAILING TO REPORT A KNOWN VIOLATION OF COMPANY POLICY.</option>
+                <option>LOCKER ROOM VIOLATION</option>
+                <option>NEGLIGENCE ON SAFETY PRECAUTIONS</option>
+                <option>NEGLECT OF DUTY</option>
+                <option>ABSENT WITHOUT OFFICIAL LEAVE (AWOL)</option>
+                <option>SLEEPING DURING WORK HOURS</option>
+                <option>NOT WEARING PERSONAL PROTECTIVE EQUIPMENT (PPE)</option>
+                <option>DISRESPECT OF APPOINTED AUTHORITY</option>
+                <option>PROHIBITED LOOSE ITEMS AND GMP/SAFETY COMPLIANCE.</option>
+                <option>OFFENSES AGAINST PERSONS</option>
+                <option>ALCOHOLISM</option>
+                <option>NEGLIGENCE OR NEGLECT IN THE PERFORMANCE OF ONE'S ASSIGNED DUTIES</option>
+                <option>FOOD ITEMS</option>
+                <option>NEGLECT IN THE CARE AND HANDLING OF COMPANY PROPERTY AND ASSETS RESULTING IN ACTUAL LOSS OR DAMAGE</option>
+                <option>FOOD ITEMS ARE PROHIBITED INSIDE WAREHOUSES</option>
+                <option>EMPLOYEES ARE STRICTLY PROHIBITED FROM USING SOCIAL MEDIA AND PERSONAL ELECTRONIC COMMUNICATIONS (INCLUDING SMS MESSAGES AND CELLULAR PHONE CALLS) DURING WORK HOURS UNLESS EXPRESSLY ALLOWED IN WRITING BY THEIR DEPARTMENT HEAD.</option>
+                <option>PERFORMING ACTIVITIES WHICH ARE PERSONAL IN NATURE, DURING COMPANY TIME.</option>
+                <option>AWOL</option>
+                <option>PROHIBITS UNAPPROVED FOOD, DRINKS, OR BEVERAGE CONTAINERS WITHIN NON-DESIGNATED</option>
+                <option>IMPROPER PREPARATION OF PACKAGING MATERIALS</option>
+                <option>OVER BREAK TIME</option>
+              </select>
+            </label>
+            <label>
+              DATE OF INCIDENT
+              <input id="qualifyManualIncidentDate" type="date" required />
+            </label>
+            <label>
+              NO OF OFFENSE
+              <input id="qualifyManualOffenseNumber" type="text" readonly />
+            </label>
+            <label>
+              LEFT DAYS
+              <input id="qualifyManualLeftDays" type="text" readonly />
+            </label>
+            <label>
+              AVAILMENT DATE
+              <input id="qualifyManualAvailmentDate" type="text" readonly />
+            </label>
+            <label>
+              ELIGIBILITY
+              <input id="qualifyManualEligibility" type="text" readonly />
+            </label>
+          </div>
+          <p id="qualifyManualEntryMessage" class="form-message" role="status" aria-live="polite"></p>
+          <div class="dialog-actions">
+            <button id="cancelQualifyManualEntryButton" class="secondary-button" type="button">Cancel</button>
+            <button id="saveQualifyManualEntryButton" class="primary-button" type="submit">Add entry</button>
+          </div>
+        </form>
+      </dialog>
       <section id="manningSectionSummaryPage" class="manning-section-summary-page hidden" aria-labelledby="manningSectionSummaryTitle">
         <header class="summary-report-dialog-header">
           <h2 id="manningSectionSummaryTitle">MANNING SECTION SUMMARY</h2>
@@ -904,6 +991,7 @@
           </div>
           <div class="qualify-dialog-actions">
             <input id="qualifyManualSearchInput" class="qualify-search-input" type="search" placeholder="Search manual qualification records..." autocomplete="off" />
+            <button id="qualifyManualNewButton" class="primary-button compact" type="button">NEW ENTRY</button>
             <button id="closeQualifyManualButton" class="secondary-button compact" type="button">Close</button>
           </div>
         </header>
@@ -921,11 +1009,12 @@
                   <th scope="col">LEFT DAYS</th>
                   <th scope="col">AVAILMENT DATE</th>
                   <th scope="col">ELIGIBILITY</th>
+                  <th scope="col">ACTIONS</th>
                 </tr>
               </thead>
               <tbody id="qualifyManualTableBody">
                 <tr>
-                  <td class="qualify-empty" colspan="9">No manual qualification records.</td>
+                  <td class="qualify-empty" colspan="10">No manual qualification records.</td>
                 </tr>
               </tbody>
             </table>
@@ -1671,6 +1760,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v428"></script>
+    <script src="app.js?v=pwa-v429"></script>
   </body>
 </html>
