@@ -1143,19 +1143,19 @@ body.idr-dashboard-toolbar-active .table-toolbar-actions button {
   text-overflow: ellipsis;
 }
 body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout {
-  grid-template-columns: minmax(0, 1fr) 520px !important;
-  min-height: 68px !important;
-  gap: 12px !important;
+  grid-template-columns: minmax(0, 1fr) 520px;
+  min-height: 68px;
+  gap: 12px;
 }
 body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .summary-toolbar-right {
-  width: 520px !important;
-  max-width: 520px !important;
+  width: 520px;
+  max-width: 520px;
 }
 body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .table-toolbar-actions {
-  width: 520px !important;
-  max-width: 520px !important;
-  min-height: 36px !important;
-  flex-wrap: nowrap !important;
+  width: 520px;
+  max-width: 520px;
+  min-height: 36px;
+  flex-wrap: nowrap;
 }
 body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .table-toolbar-actions button {
   flex: 1 1 0 !important;

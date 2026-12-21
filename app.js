@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v443",
-  "./styles.css?v=pwa-v443",
+  "./app.js?v=pwa-v444",
+  "./styles.css?v=pwa-v444",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
