@@ -1,8 +1,59 @@
+import { adminClient } from "./auth.ts";
 import { HttpError } from "./http.ts";
 
 const sheetsApiRoot = "https://sheets.googleapis.com/v4";
 const driveApiRoot = "https://www.googleapis.com/drive/v3";
+const readQuotaRetryMs = 60_000;
 let cachedToken: { accessToken: string; expiresAt: number } | null = null;
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function acquireSheetsReadPermit(): Promise<void> {
+  while (true) {
+    const { data, error } = await adminClient.rpc(
+      "acquire_google_sheets_read_permit",
+    );
+    if (error) {
+      throw new HttpError(
+        503,
+        "Google Sheets reads are temporarily unavailable because the request limiter could not be reached.",
+      );
+    }
+
+    const waitSeconds = Number(data);
+    if (!Number.isFinite(waitSeconds) || waitSeconds < 0) {
+      throw new HttpError(503, "The Google Sheets read limiter returned an invalid delay.");
+    }
+    if (waitSeconds === 0) return;
+
+    await wait(
+      Math.ceil(waitSeconds * 1000) + Math.floor(Math.random() * 100),
+    );
+  }
+}
+
+function isGoogleReadQuotaError(status: number, message: string): boolean {
+  return status === 429 ||
+    /(quota|rate.?limit|too many requests|userRateLimitExceeded|rateLimitExceeded)/i
+      .test(message);
+}
+
+function getQuotaRetryDelay(response: Response): number {
+  const retryAfter = response.headers.get("Retry-After");
+  if (!retryAfter) return readQuotaRetryMs;
+
+  const seconds = Number(retryAfter);
+  if (Number.isFinite(seconds)) {
+    return Math.max(1000, Math.min(readQuotaRetryMs, seconds * 1000));
+  }
+
+  const retryAt = Date.parse(retryAfter);
+  return Number.isFinite(retryAt)
+    ? Math.max(1000, Math.min(readQuotaRetryMs, retryAt - Date.now()))
+    : readQuotaRetryMs;
+}
 
 function base64Url(bytes: Uint8Array): string {
   let binary = "";
@@ -104,40 +155,58 @@ async function getAccessToken(): Promise<string> {
 
 export async function googleApi(path: string, init: RequestInit = {}) {
   const accessToken = await getAccessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${sheetsApiRoot}/${path}`, {
-      ...init,
-      headers: {
-        ...(init.headers || {}),
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-    });
-  } catch {
-    throw new HttpError(502, "Could not reach Google Sheets.");
-  }
-  const text = await response.text();
-  let result: Record<string, unknown> = {};
-  if (text) {
+  const method = (init.method || "GET").toUpperCase();
+  const isRead = method === "GET";
+
+  if (isRead) await acquireSheetsReadPermit();
+
+  for (let attempt = 0; attempt < (isRead ? 2 : 1); attempt += 1) {
+    let response: Response;
     try {
-      result = JSON.parse(text);
+      response = await fetch(`${sheetsApiRoot}/${path}`, {
+        ...init,
+        headers: {
+          ...(init.headers || {}),
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+      });
     } catch {
-      throw new HttpError(
-        502,
-        "Google Sheets returned an unreadable response.",
-      );
+      throw new HttpError(502, "Could not reach Google Sheets.");
     }
-  }
-  if (!response.ok) {
+
+    const text = await response.text();
+    let result: Record<string, unknown> = {};
+    if (text) {
+      try {
+        result = JSON.parse(text);
+      } catch {
+        throw new HttpError(
+          502,
+          "Google Sheets returned an unreadable response.",
+        );
+      }
+    }
+    if (response.ok) return result;
+
     const googleError = result.error as { message?: string } | undefined;
-    throw new HttpError(
-      502,
-      googleError?.message ||
-        `Google Sheets request failed (${response.status}).`,
-    );
+    const message = googleError?.message ||
+      `Google Sheets request failed (${response.status}).`;
+    if (
+      isRead && attempt === 0 &&
+      isGoogleReadQuotaError(response.status, message)
+    ) {
+      await wait(getQuotaRetryDelay(response));
+      await acquireSheetsReadPermit();
+      continue;
+    }
+    throw new HttpError(502, message);
   }
-  return result;
+
+  throw new HttpError(
+    502,
+    "Google Sheets read failed after its quota retry.",
+  );
 }
 
 export async function googleDriveApi(

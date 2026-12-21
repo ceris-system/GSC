@@ -14060,8 +14060,8 @@ async function loadMfrAttendanceData() {
               }),
             new Promise((resolve, reject) => {
               timeoutId = setTimeout(
-                () => reject(new Error("The sheet request timed out after 45 seconds.")),
-                45_000,
+                () => reject(new Error("The sheet request timed out after 90 seconds.")),
+                90_000,
               );
             }),
           ]);
