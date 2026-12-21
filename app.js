@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v388",
-  "./styles.css?v=pwa-v388",
+  "./app.js?v=pwa-v389",
+  "./styles.css?v=pwa-v389",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1530,7 +1530,6 @@ const els = {
   summaryReportButton: document.querySelector("#summaryReportButton"),
   summaryReportDialog: document.querySelector("#summaryReportDialog"),
   summaryReportDialogTitle: document.querySelector("#summaryReportDialogTitle"),
-  summaryReportPrintButton: document.querySelector("#summaryReportPrintButton"),
   summaryReportPanel: document.querySelector("#summaryReportPanel"),
   summaryReportLegendTitle: document.querySelector("#summaryReportLegendTitle"),
   momWeeklySummaryChartPanel: document.querySelector("#momWeeklySummaryChartPanel"),
@@ -1699,7 +1698,6 @@ els.momWeeklySummaryWeekFilter.addEventListener("change", () =>
 els.momWeeklySummaryStatusFilter.addEventListener("change", () =>
   renderMomWeeklySummary(getMomDashboardRows(state.rows), false)
 );
-els.summaryReportPrintButton.addEventListener("click", printMomWeeklySummary);
 els.leaveSummaryButton.addEventListener("click", () => {
   if (!isLeaveMonitoringSheet()) return;
   renderLeaveMonitoringSummary();
@@ -8816,7 +8814,6 @@ function renderMomWeeklySummary(rows, resetFilters = false) {
   els.summaryReportDialogTitle.textContent =
     `M.O.M. WEEKLY SUMMARY - ${weekLabel.toUpperCase()}`;
   els.summaryReportLegendTitle.textContent = "WEEKLY TOTALS";
-  els.summaryReportPrintButton.classList.remove("hidden");
   els.momWeeklySummaryChartPanel.classList.remove("hidden");
   els.summaryReportHead.replaceChildren();
   els.summaryReportBody.replaceChildren();
@@ -8921,23 +8918,6 @@ function renderMomWeeklySummary(rows, resetFilters = false) {
   });
 }
 
-function printMomWeeklySummary() {
-  if (
-    !els.summaryReportDialog.open ||
-    !els.summaryReportDialog.classList.contains("mom-weekly-summary-dialog")
-  ) return;
-  const originalTitle = document.title;
-  document.body.classList.add("mom-weekly-report-printing");
-  document.title = els.summaryReportDialogTitle.textContent ||
-    "M.O.M. Weekly Summary";
-  try {
-    window.print();
-  } finally {
-    document.body.classList.remove("mom-weekly-report-printing");
-    document.title = originalTitle;
-  }
-}
-
 function renderSummaryReport(rows) {
   els.summaryReportDialog.classList.remove("mom-weekly-summary-dialog");
   els.momWeeklySummaryChartPanel.classList.add("hidden");
@@ -8945,7 +8925,6 @@ function renderSummaryReport(rows) {
   els.summaryReportPanel.setAttribute("aria-label", "Attendance summary report");
   els.summaryReportDialogTitle.textContent = "SUMMARY REPORT";
   els.summaryReportLegendTitle.textContent = "Legend";
-  els.summaryReportPrintButton.classList.add("hidden");
   els.summaryReportLegend.classList.remove("mom-weekly-summary-metrics");
   els.summaryReportHead.replaceChildren();
   els.summaryReportBody.replaceChildren();
