@@ -1256,6 +1256,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   min-width: 0;
   min-height: 42px;
   overflow: hidden;
+  margin-right: 12px;
   padding: 0 12px;
   color: #c62828;
   font-size: 16px;
