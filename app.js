@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v420",
-  "./styles.css?v=pwa-v420",
+  "./app.js?v=pwa-v421",
+  "./styles.css?v=pwa-v421",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1338,6 +1338,7 @@ const els = {
   qualifySummaryNotEligible: document.querySelector("#qualifySummaryNotEligible"),
   qualifySummaryExpired: document.querySelector("#qualifySummaryExpired"),
   qualifySummaryStatusBody: document.querySelector("#qualifySummaryStatusBody"),
+  qualifySummaryActiveStatus: document.querySelector("#qualifySummaryActiveStatus"),
   qualifySummaryViolationBody: document.querySelector("#qualifySummaryViolationBody"),
   qualifySummaryOffenseBody: document.querySelector("#qualifySummaryOffenseBody"),
   qualifySummaryChart: document.querySelector("#qualifySummaryChart"),
@@ -13522,6 +13523,11 @@ function renderQualifySummary() {
   els.qualifySummaryEligible.textContent = String(eligibleCount);
   els.qualifySummaryNotEligible.textContent = String(notEligibleCount);
   els.qualifySummaryExpired.textContent = String(expiredCount);
+  els.qualifySummaryActiveStatus.textContent = String(
+    records.filter(({ mikaStatus }) =>
+      String(mikaStatus ?? "").trim().toUpperCase() === "ACTIVE"
+    ).length,
+  );
   const chartColors = new Map([
     ["ELIGIBLE", "#15803d"],
     ["NOT ELIGIBLE", "#b42318"],

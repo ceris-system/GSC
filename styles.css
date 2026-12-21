@@ -1727,18 +1727,18 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 }
 .qualify-summary-mika-status {
   min-width: 0;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 12px;
+  padding: 16px;
+  align-content: center;
 }
 .qualify-summary-mika-status h3 {
   margin: 0;
-  color: var(--muted);
-  font-size: 9px;
-  letter-spacing: .04em;
-  text-transform: uppercase;
+  color: var(--ink);
+  font-size: 13px;
 }
-.qualify-summary-mika-status .qualify-summary-table-scroll {
-  max-height: 92px;
+.qualify-summary-mika-status strong {
+  color: var(--ink);
+  font-size: 20px;
 }
 .qualify-summary-card {
   display: grid;
