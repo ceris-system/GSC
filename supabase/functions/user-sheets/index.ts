@@ -5382,7 +5382,7 @@ Deno.serve(async (request: Request) => {
         if (manualSheet?.properties?.title) {
           await googleApi(
             `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${
-              sheetRange("IDR MANUAL", "A1:I1")
+              sheetRange("IDR MANUAL", "A2:I2")
             }?valueInputOption=USER_ENTERED`,
             {
               method: "PUT",
@@ -5415,9 +5415,10 @@ Deno.serve(async (request: Request) => {
       const mikaRows = Array.isArray(mikaValues.values)
         ? mikaValues.values as unknown[][]
         : [];
+      const mikaDataRows = mikaRows.slice(2);
       if (mode === "lookup") {
         const empCode = requireEmployeeCode(body.empCode);
-        const match = mikaRows.find((row) =>
+        const match = mikaDataRows.find((row) =>
           String(row[0] ?? "").trim().toUpperCase() === empCode
         );
         return jsonResponse({
@@ -5487,7 +5488,7 @@ Deno.serve(async (request: Request) => {
       if (!incidentSerial) {
         throw new HttpError(400, "Enter a valid incident date.");
       }
-      const mikaMatch = mikaRows.find((row) =>
+      const mikaMatch = mikaDataRows.find((row) =>
         String(row[0] ?? "").trim().toUpperCase() === empCode
       );
       const fullname = mikaMatch ? String(mikaMatch[1] ?? "").trim() : "";
@@ -5511,7 +5512,7 @@ Deno.serve(async (request: Request) => {
           offenseNumber += 1;
         }
       });
-      manualRows.slice(1).forEach((row) => {
+      manualRows.slice(2).forEach((row) => {
         if (
           String(row[0] ?? "").trim().toUpperCase() === empCode &&
           String(row[3] ?? "").trim().toUpperCase() === violation.toUpperCase()

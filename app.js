@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v432",
-  "./styles.css?v=pwa-v432",
+  "./app.js?v=pwa-v433",
+  "./styles.css?v=pwa-v433",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -13778,7 +13778,7 @@ function updateQualifyManualCalculations() {
       count += 1;
     }
   });
-  state.qualifyManualRecords.slice(1).forEach((row) => {
+  state.qualifyManualRecords.slice(2).forEach((row) => {
     if (
       String(row[0] ?? "").trim().toUpperCase() === empCode &&
       String(row[3] ?? "").trim().toUpperCase() === violation.toUpperCase()
@@ -13866,7 +13866,7 @@ async function loadQualifyManualRecords() {
 
 function renderQualifyManualRecords(rows = state.qualifyManualRecords) {
   const searchTerm = els.qualifyManualSearchInput.value.trim().toLowerCase();
-  const dataRows = rows.slice(1);
+  const dataRows = rows.slice(2);
   const filtered = dataRows.filter((row, index) => {
     const values = [
       row[0], row[1], row[2], row[3],
@@ -13917,7 +13917,7 @@ function renderQualifyManualRecords(rows = state.qualifyManualRecords) {
     deleteButton.title = "Delete manual entry";
     deleteButton.textContent = "DELETE";
     deleteButton.addEventListener("click", () =>
-      deleteQualifyManualEntry(originalIndex + 2)
+      deleteQualifyManualEntry(originalIndex + 3)
     );
     actionCell.appendChild(deleteButton);
     tableRow.appendChild(actionCell);
