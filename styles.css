@@ -1690,8 +1690,8 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 }
 .qualify-summary-dialog {
   inset: 50% auto auto 50%;
-  width: min(1380px, calc(100vw - 32px));
-  height: min(820px, calc(100dvh - 32px));
+  width: min(1725px, calc(100vw - 32px));
+  height: min(1025px, calc(100dvh - 32px));
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 32px);
   transform: translate(-50%, -50%);
