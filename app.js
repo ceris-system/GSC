@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v427",
-  "./styles.css?v=pwa-v427",
+  "./app.js?v=pwa-v428",
+  "./styles.css?v=pwa-v428",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1331,6 +1331,10 @@ const els = {
   closeQualifyButton: document.querySelector("#closeQualifyButton"),
   qualifyTableBody: document.querySelector("#qualifyTableBody"),
   qualifySearchInput: document.querySelector("#qualifySearchInput"),
+  qualifyManualDialog: document.querySelector("#qualifyManualDialog"),
+  closeQualifyManualButton: document.querySelector("#closeQualifyManualButton"),
+  qualifyManualSearchInput: document.querySelector("#qualifyManualSearchInput"),
+  qualifyManualTableBody: document.querySelector("#qualifyManualTableBody"),
   qualifySummaryButton: document.querySelector("#qualifySummaryButton"),
   qualifySummaryDialog: document.querySelector("#qualifySummaryDialog"),
   closeQualifySummaryButton: document.querySelector("#closeQualifySummaryButton"),
@@ -2015,8 +2019,13 @@ els.idrQualifyButton.addEventListener("click", () => {
   void loadQualifyRecords();
 });
 els.idrQualifyManualButton.addEventListener("click", () => {
-  toast("Manual BAN TO C.A & B.G. entry is not configured yet.");
+  els.qualifyManualSearchInput.value = "";
+  els.qualifyManualDialog.showModal();
 });
+els.closeQualifyManualButton.addEventListener("click", () =>
+  els.qualifyManualDialog.close()
+);
+els.qualifyManualDialog.addEventListener("close", applyPendingAppUpdate);
 els.idrSummaryButton.addEventListener("click", () => {
   if (!isIdrSheet()) return;
   renderIdrDashboardSummaries();
@@ -4429,6 +4438,7 @@ function reloadForAppUpdate() {
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.qualifyDialog.open ||
+    els.qualifyManualDialog.open ||
     els.qualifySummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
@@ -4471,6 +4481,7 @@ function applyPendingAppUpdate() {
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.qualifyDialog.open ||
+    els.qualifyManualDialog.open ||
     els.qualifySummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||

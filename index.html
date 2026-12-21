@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v427" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v428" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -896,6 +896,42 @@
           </div>
         </section>
       </dialog>
+      <dialog id="qualifyManualDialog" class="qualify-dialog" aria-labelledby="qualifyManualDialogTitle">
+        <header class="qualify-dialog-header">
+          <div>
+            <p class="eyebrow">IDR QUALIFICATION - MANUAL</p>
+            <h2 id="qualifyManualDialogTitle">BAN TO C.A &amp; B.G. (MANUAL)</h2>
+          </div>
+          <div class="qualify-dialog-actions">
+            <input id="qualifyManualSearchInput" class="qualify-search-input" type="search" placeholder="Search manual qualification records..." autocomplete="off" />
+            <button id="closeQualifyManualButton" class="secondary-button compact" type="button">Close</button>
+          </div>
+        </header>
+        <section class="qualify-dialog-body" aria-label="Manual qualification records">
+          <div class="qualify-table-scroll">
+            <table class="qualify-table">
+              <thead>
+                <tr>
+                  <th scope="col">EMPCODE</th>
+                  <th scope="col">FULLNAME</th>
+                  <th scope="col">MIKA STATUS</th>
+                  <th scope="col">VIOLATION</th>
+                  <th scope="col">DATE OF INCIDENT</th>
+                  <th scope="col">NO OF OFFENSE</th>
+                  <th scope="col">LEFT DAYS</th>
+                  <th scope="col">AVAILMENT DATE</th>
+                  <th scope="col">ELIGIBILITY</th>
+                </tr>
+              </thead>
+              <tbody id="qualifyManualTableBody">
+                <tr>
+                  <td class="qualify-empty" colspan="9">No manual qualification records.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </dialog>
       <dialog id="qualifySummaryDialog" class="qualify-summary-dialog" aria-labelledby="qualifySummaryDialogTitle">
         <header class="qualify-dialog-header">
           <div>
@@ -1635,6 +1671,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v427"></script>
+    <script src="app.js?v=pwa-v428"></script>
   </body>
 </html>
