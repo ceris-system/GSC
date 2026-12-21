@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v407",
-  "./styles.css?v=pwa-v407",
+  "./app.js?v=pwa-v408",
+  "./styles.css?v=pwa-v408",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -13551,7 +13551,8 @@ async function loadQualifyRecords() {
 
     const offenseCounts = new Map();
     const records = [];
-    idrValues.forEach((row, offset) => {
+    idrValues.slice(9).forEach((row, indexInSlicedRows) => {
+      const offset = indexInSlicedRows + 9;
       const rawRow = idrRawValues[
         offset
       ] || row;
