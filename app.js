@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v430",
-  "./styles.css?v=pwa-v430",
+  "./app.js?v=pwa-v431",
+  "./styles.css?v=pwa-v431",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1337,6 +1337,7 @@ const els = {
   qualifyManualSearchInput: document.querySelector("#qualifyManualSearchInput"),
   qualifyManualTableBody: document.querySelector("#qualifyManualTableBody"),
   qualifyManualNewButton: document.querySelector("#qualifyManualNewButton"),
+  qualifyManualRefreshButton: document.querySelector("#qualifyManualRefreshButton"),
   qualifyManualEntryDialog: document.querySelector("#qualifyManualEntryDialog"),
   qualifyManualEntryForm: document.querySelector("#qualifyManualEntryForm"),
   closeQualifyManualEntryButton: document.querySelector("#closeQualifyManualEntryButton"),
@@ -2048,6 +2049,9 @@ els.qualifyManualSearchInput.addEventListener("input", () =>
   renderQualifyManualRecords()
 );
 els.qualifyManualNewButton.addEventListener("click", openQualifyManualEntry);
+els.qualifyManualRefreshButton.addEventListener("click", () =>
+  loadQualifyManualRecords()
+);
 els.closeQualifyManualEntryButton.addEventListener("click", closeQualifyManualEntry);
 els.cancelQualifyManualEntryButton.addEventListener("click", closeQualifyManualEntry);
 els.qualifyManualEntryForm.addEventListener("submit", saveQualifyManualEntry);
