@@ -8,6 +8,10 @@ const copyCredentialMessage = document.querySelector("#copyCredentialMessage");
 const usersTableBody = document.querySelector("#usersTableBody");
 const usersMessage = document.querySelector("#usersMessage");
 const resetCredentialDialog = document.querySelector("#resetCredentialDialog");
+const adminConfirmDialog = document.querySelector("#adminConfirmDialog");
+const adminConfirmTitle = document.querySelector("#adminConfirmTitle");
+const adminConfirmMessage = document.querySelector("#adminConfirmMessage");
+const adminConfirmAcceptButton = document.querySelector("#adminConfirmAcceptButton");
 const temporaryCredentialTitle = document.querySelector("#temporaryCredentialTitle");
 const temporaryCredentialDescription = document.querySelector("#temporaryCredentialDescription");
 const resetCredentialUsername = document.querySelector("#resetCredentialUsername");
@@ -57,6 +61,24 @@ function showTemporaryCredential(title, description, username, password) {
   resetCredentialPassword.textContent = password;
   copyResetCredentialMessage.textContent = "";
   resetCredentialDialog.showModal();
+}
+
+function confirmAdminAction(
+  message,
+  { title = "Confirm action", confirmLabel = "Confirm", danger = true } = {},
+) {
+  if (adminConfirmDialog.open) return Promise.resolve(false);
+  adminConfirmTitle.textContent = title;
+  adminConfirmMessage.textContent = message;
+  adminConfirmAcceptButton.textContent = confirmLabel;
+  adminConfirmAcceptButton.classList.toggle("admin-confirm-danger", danger);
+  adminConfirmDialog.returnValue = "";
+  return new Promise((resolve) => {
+    adminConfirmDialog.addEventListener("close", () => {
+      resolve(adminConfirmDialog.returnValue === "confirm");
+    }, { once: true });
+    adminConfirmDialog.showModal();
+  });
 }
 
 function addCell(row, value) {
@@ -236,8 +258,9 @@ async function issueTemporaryPassword(userId, username, button) {
 
 async function deleteUserAccount(userId, username, button, isMasterAdmin) {
   const accountType = isMasterAdmin ? "master admin account" : "account";
-  const confirmed = window.confirm(
+  const confirmed = await confirmAdminAction(
     `Permanently delete ${username}'s ${accountType} and dashboard assignments? Their Google spreadsheets will not be deleted.`,
+    { title: "Delete account?", confirmLabel: "Delete account" },
   );
   if (!confirmed) return;
 
@@ -265,8 +288,9 @@ async function removeDashboardAssignment(
   const accessImpact = isLastDashboard
     ? " This will leave the account with no dashboard access."
     : "";
-  const confirmed = window.confirm(
+  const confirmed = await confirmAdminAction(
     `Remove "${spreadsheetName}" from ${dashboardCategoryLabel(category)} for ${username}? This will not delete the Google spreadsheet.${accessImpact}`,
+    { title: "Remove dashboard access?", confirmLabel: "Remove dashboard" },
   );
   if (!confirmed) return;
 
@@ -499,9 +523,14 @@ assignAllSilButton.addEventListener("click", async () => {
     );
     return;
   }
-  if (!window.confirm(
+  if (!(await confirmAdminAction(
     "Assign GREAT SOLOMON_MASTERLIST_2026 to all accounts without an existing SIL dashboard? Existing SIL assignments will be left unchanged.",
-  )) return;
+    {
+      title: "Assign SIL dashboard?",
+      confirmLabel: "Assign to eligible accounts",
+      danger: false,
+    },
+  ))) return;
 
   assignAllSilButton.disabled = true;
   assignAllSilButton.textContent = "Assigning to accounts...";

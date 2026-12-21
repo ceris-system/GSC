@@ -1,4 +1,4 @@
-const CACHE_NAME = "madam-dashboard-pwa-v44";
+const CACHE_NAME = "madam-dashboard-pwa-v45";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -12,7 +12,7 @@ const APP_SHELL = [
   "./login.html",
   "./login.js?v=login-v2",
   "./admin.html",
-  "./admin.js?v=admin-v14",
+  "./admin.js?v=admin-v22",
   "./privacy.html",
   "./login-background.svg",
   "./icons/madam-192.png",

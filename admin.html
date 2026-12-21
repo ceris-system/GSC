@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#17233c" />
     <title>User management | Mama Sita's Apps</title>
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v9" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v383" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="admin-page">
@@ -195,11 +195,27 @@
           </div>
         </form>
       </dialog>
+      <dialog id="adminConfirmDialog" class="admin-confirm-dialog" aria-labelledby="adminConfirmTitle" aria-describedby="adminConfirmMessage">
+        <form method="dialog">
+          <div class="dialog-header">
+            <div>
+              <p class="eyebrow">Please confirm</p>
+              <h2 id="adminConfirmTitle">Confirm action</h2>
+            </div>
+            <button class="close-button" type="submit" value="cancel" aria-label="Close">×</button>
+          </div>
+          <p id="adminConfirmMessage" class="dialog-message"></p>
+          <div class="dialog-actions">
+            <button id="adminConfirmCancelButton" class="secondary-button" type="submit" value="cancel" autofocus>Cancel</button>
+            <button id="adminConfirmAcceptButton" class="primary-button admin-confirm-danger" type="submit" value="confirm">Confirm</button>
+          </div>
+        </form>
+      </dialog>
       <footer class="app-footer"><a href="./privacy.html">Privacy policy</a></footer>
     </main>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./admin.js?v=admin-v21"></script>
+    <script src="./admin.js?v=admin-v22"></script>
   </body>
 </html>
