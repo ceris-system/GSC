@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v418" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v419" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -519,7 +519,7 @@
               <button id="leaveSummaryButton" class="secondary-button compact hidden" type="button" aria-haspopup="dialog">SUMMARY</button>
               <button id="bulkDeleteLeaveButton" class="secondary-button compact danger-button hidden" type="button" disabled>DELETE SELECTED</button>
               <button id="tableAddButton" class="primary-button compact" type="button" disabled>+ Add row</button>
-              <button id="idrQualifyButton" class="secondary-button compact hidden" type="button">BAN ON C.A &amp; B.G.</button>
+              <button id="idrQualifyButton" class="secondary-button compact hidden qualify-ban-button" type="button">BAN TO C.A &amp; B.G.</button>
               <button id="idrSummaryButton" class="secondary-button compact hidden" type="button">IDR SUMMARY</button>
             </div>
           </div>
@@ -862,7 +862,7 @@
         <header class="qualify-dialog-header">
           <div>
             <p class="eyebrow">IDR QUALIFICATION</p>
-            <h2 id="qualifyDialogTitle">BAN ON C.A &amp; B.G.</h2>
+            <h2 id="qualifyDialogTitle">BAN TO C.A &amp; B.G.</h2>
           </div>
           <div class="qualify-dialog-actions">
             <input id="qualifySearchInput" class="qualify-search-input" type="search" placeholder="Search qualification records..." autocomplete="off" />
@@ -899,7 +899,7 @@
         <header class="qualify-dialog-header">
           <div>
             <p class="eyebrow">IDR QUALIFICATION</p>
-            <h2 id="qualifySummaryDialogTitle">BAN ON C.A &amp; B.G. SUMMARY REPORT</h2>
+            <h2 id="qualifySummaryDialogTitle">BAN TO C.A &amp; B.G. SUMMARY REPORT</h2>
           </div>
           <button id="closeQualifySummaryButton" class="secondary-button compact" type="button">Close</button>
         </header>
@@ -1639,6 +1639,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v418"></script>
+    <script src="app.js?v=pwa-v419"></script>
   </body>
 </html>

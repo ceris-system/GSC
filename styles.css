@@ -1637,6 +1637,16 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .qualify-dialog-header .eyebrow {
   margin-bottom: 2px;
 }
+.qualify-ban-button {
+  color: #b42318;
+  border-color: #e8a8a8;
+  font-weight: 800;
+}
+.qualify-ban-button:hover {
+  color: #8f1d2c;
+  border-color: #d98b8b;
+  background: #fff5f5;
+}
 .qualify-dialog-body {
   min-height: 0;
   flex: 1;
