@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v422",
-  "./styles.css?v=pwa-v422",
+  "./app.js?v=pwa-v423",
+  "./styles.css?v=pwa-v423",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -2029,15 +2029,15 @@ els.qualifySearchInput.addEventListener("input", () =>
 );
 els.qualifySummaryButton.addEventListener("click", () => {
   renderQualifySummary();
-  if (els.qualifyDialog.open) els.qualifyDialog.close();
-  els.qualifySummaryDialog.showModal();
+  if (!els.qualifySummaryDialog.open) {
+    els.qualifySummaryDialog.showModal();
+  }
 });
 els.closeQualifySummaryButton.addEventListener("click", () =>
   els.qualifySummaryDialog.close()
 );
 els.qualifySummaryDialog.addEventListener("close", () => {
   applyPendingAppUpdate();
-  if (!els.qualifyDialog.open) els.qualifyDialog.showModal();
 });
 els.closeIdrSummaryButton.addEventListener("click", () =>
   els.idrSummaryDialog.close()
