@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v409",
-  "./styles.css?v=pwa-v409",
+  "./app.js?v=pwa-v410",
+  "./styles.css?v=pwa-v410",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -13632,6 +13632,11 @@ async function loadQualifyRecords() {
       const empCode = String(row[empCodeIndex] ?? "").trim().toUpperCase();
       const fullName = String(row[fullNameIndex] ?? "").trim();
       const violation = String(row[violationIndex] ?? "").trim();
+      const idrStatus = String(row[17] ?? "").trim().toUpperCase();
+      if (
+        !idrStatus.includes("PENDIN") &&
+        !idrStatus.includes("ON GOING")
+      ) return;
       if (!empCode || !violation) return;
 
       const pairKey = `${empCode}\u001f${violation.toUpperCase()}`;
