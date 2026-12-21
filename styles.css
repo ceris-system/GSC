@@ -1377,6 +1377,10 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   line-height: 1.2;
   text-transform: uppercase;
 }
+.table-card.mom-table #summaryReportButton {
+  margin-left: 12px;
+  margin-right: 0;
+}
 .mom-summary-stat strong { color: var(--ink); font-size: 16px; line-height: 1.15; }
 .mom-summary-value { display: flex; align-items: baseline; gap: 7px; }
 .mom-summary-value span { color: var(--muted); font-size: 10px; font-weight: 600; text-transform: none; }
