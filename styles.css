@@ -960,6 +960,22 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .stat-card span { color: var(--muted); font-size: 12px; font-weight: 600; }
 .stat-card strong { font-size: 23px; }
 .stat-card:last-child strong { font-size: 15px; }
+body.idr-dashboard-toolbar-active .stats-grid {
+  max-width: 900px;
+  gap: 10px;
+  margin-top: 10px;
+}
+body.idr-dashboard-toolbar-active .stat-card {
+  height: 70px;
+  min-height: 70px;
+  padding: 9px 10px;
+}
+body.idr-dashboard-toolbar-active .stat-card span {
+  font-size: 9px;
+}
+body.idr-dashboard-toolbar-active .stat-card strong {
+  font-size: 18px;
+}
 .dashboard-headcount-card {
   border-color: #cbd9f4;
   background: linear-gradient(135deg, #f8faff, #edf3ff);
