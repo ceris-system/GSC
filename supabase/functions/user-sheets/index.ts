@@ -5463,43 +5463,19 @@ Deno.serve(async (request: Request) => {
           );
           if (matchingRowIndex >= 2) {
             await googleApi(
-              `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}:batchUpdate`,
-              {
-                method: "POST",
-                body: JSON.stringify({
-                  requests: [{
-                    deleteDimension: {
-                      range: {
-                        sheetId,
-                        dimension: "ROWS",
-                        startIndex: matchingRowIndex,
-                        endIndex: matchingRowIndex + 1,
-                      },
-                    },
-                  }],
-                }),
-              },
+              `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${
+                sheetRange(manualSheet!.properties!.title!, `A${matchingRowIndex + 1}:I${matchingRowIndex + 1}`)
+              }:clear`,
+              { method: "POST" },
             );
             return jsonResponse({ deleted: true });
           }
         }
         await googleApi(
-          `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}:batchUpdate`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              requests: [{
-                deleteDimension: {
-                  range: {
-                    sheetId,
-                    dimension: "ROWS",
-                    startIndex: rowNumber - 1,
-                    endIndex: rowNumber,
-                  },
-                },
-              }],
-            }),
-          },
+          `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${
+            sheetRange(manualSheet!.properties!.title!, `A${rowNumber}:I${rowNumber}`)
+          }:clear`,
+          { method: "POST" },
         );
         return jsonResponse({ deleted: true });
       }
