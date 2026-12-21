@@ -110,6 +110,8 @@ const attendanceRowEditSpreadsheetNames = new Set([
 ]);
 const lookupSpreadsheetId = "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
 const mikaUploadSpreadsheetId = "1Q8F0RZgX2so2Gu20MaX3BtMdavg81BviwdknKy6iU7I";
+const qualifySpreadsheetId =
+  "1WB1G4rD7mQJEyTc5anjo5nPxXhfFSoMX6Vltyvy7xOw";
 const absentMonitoringSheetName = "ABSENT MONITORING";
 const queuedEditActions = new Set([
   "update",
@@ -5333,11 +5335,9 @@ Deno.serve(async (request: Request) => {
         "A1:Z10000",
       );
       const idrValuesResult = await googleApi(
-        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${idrPath}`,
+        `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${idrPath}`,
       );
-      const mikaMetadata = await getDashboardSpreadsheet(
-        mikaUploadSpreadsheetId,
-      );
+      const mikaMetadata = await getDashboardSpreadsheet(qualifySpreadsheetId);
       const mikaSheet = (mikaMetadata.sheets || []).find((item) =>
         ["mika", "mikasheet"].includes(
           normalizeHeader(item.properties?.title),
@@ -5349,7 +5349,7 @@ Deno.serve(async (request: Request) => {
       }
       const mikaPath = sheetRange(mikaSheetName, "A1:F10000");
       const mikaValuesResult = await googleApi(
-        `spreadsheets/${encodeURIComponent(mikaUploadSpreadsheetId)}/values/${mikaPath}`,
+        `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${mikaPath}`,
       );
       return jsonResponse({
         idrValues: Array.isArray(idrValuesResult.values)
