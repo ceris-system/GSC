@@ -1142,6 +1142,21 @@ body.idr-dashboard-toolbar-active .table-toolbar-actions button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout {
+  grid-template-columns: minmax(0, 1fr) 520px !important;
+  min-height: 68px !important;
+  gap: 12px !important;
+}
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .summary-toolbar-right {
+  width: 520px !important;
+  max-width: 520px !important;
+}
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .table-toolbar-actions {
+  width: 520px !important;
+  max-width: 520px !important;
+  min-height: 36px !important;
+  flex-wrap: nowrap !important;
+}
 body.idr-dashboard-toolbar-active .search-wrap {
   width: 100%;
   max-width: none;
