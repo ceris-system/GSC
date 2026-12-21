@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v386",
-  "./styles.css?v=pwa-v386",
+  "./app.js?v=pwa-v387",
+  "./styles.css?v=pwa-v387",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1536,6 +1536,9 @@ const els = {
   momWeeklySummaryChartPanel: document.querySelector("#momWeeklySummaryChartPanel"),
   momWeeklySummaryChart: document.querySelector("#momWeeklySummaryChart"),
   momWeeklySummaryChartLegend: document.querySelector("#momWeeklySummaryChartLegend"),
+  momWeeklySummaryFilters: document.querySelector("#momWeeklySummaryFilters"),
+  momWeeklySummaryWeekFilter: document.querySelector("#momWeeklySummaryWeekFilter"),
+  momWeeklySummaryStatusFilter: document.querySelector("#momWeeklySummaryStatusFilter"),
   closeSummaryReportButton: document.querySelector("#closeSummaryReportButton"),
   summaryReportHead: document.querySelector("#summaryReportHead"),
   summaryReportBody: document.querySelector("#summaryReportBody"),
@@ -1684,12 +1687,18 @@ els.closeDropdownOptionsButton.addEventListener("click", closeDropdownOptionsDia
 els.doneDropdownOptionsButton.addEventListener("click", closeDropdownOptionsDialog);
 els.summaryReportButton.addEventListener("click", () => {
   if (dashboardKey(state.activeDashboard) === "dashboard 1") {
-    renderMomWeeklySummary(getMomDashboardRows(filteredRows()));
+    renderMomWeeklySummary(getMomDashboardRows(state.rows), true);
   } else {
     renderSummaryReport(filteredRows());
   }
   els.summaryReportDialog.showModal();
 });
+els.momWeeklySummaryWeekFilter.addEventListener("change", () =>
+  renderMomWeeklySummary(getMomDashboardRows(state.rows), false)
+);
+els.momWeeklySummaryStatusFilter.addEventListener("change", () =>
+  renderMomWeeklySummary(getMomDashboardRows(state.rows), false)
+);
 els.summaryReportPrintButton.addEventListener("click", printMomWeeklySummary);
 els.leaveSummaryButton.addEventListener("click", () => {
   if (!isLeaveMonitoringSheet()) return;
@@ -8751,9 +8760,49 @@ function renderIdrSummaryAggregateTable(table, bodyElement, groups, emptyMessage
   bodyElement.replaceChildren(body);
 }
 
-function renderMomWeeklySummary(rows) {
-  const selectedOption = els.momWeekFilter.selectedOptions[0];
-  const hasSelectedWeek = Boolean(els.momWeekFilter.value);
+function renderMomWeeklySummary(rows, resetFilters = false) {
+  els.momWeeklySummaryFilters.classList.remove("hidden");
+  const dateIndex = getMomDateColumnIndex();
+  const weekOptions = els.momWeekFilter.options;
+  if (
+    resetFilters ||
+    els.momWeeklySummaryWeekFilter.options.length <= 1
+  ) {
+    const selectedWeek = els.momWeekFilter.value;
+    els.momWeeklySummaryWeekFilter.replaceChildren();
+    const allOption = document.createElement("option");
+    allOption.value = "";
+    allOption.textContent = "All weeks";
+    els.momWeeklySummaryWeekFilter.appendChild(allOption);
+    Array.from(weekOptions).slice(1).forEach((option) => {
+      els.momWeeklySummaryWeekFilter.appendChild(
+        new Option(option.textContent, option.value),
+      );
+    });
+    els.momWeeklySummaryWeekFilter.value = selectedWeek;
+  }
+  if (resetFilters) {
+    els.momWeeklySummaryStatusFilter.value = "";
+  }
+  const selectedWeek = els.momWeeklySummaryWeekFilter.value;
+  const selectedStatus = els.momWeeklySummaryStatusFilter.value;
+  const statusIndex = getMomEditableColumnIndexes()?.[5] ?? -1;
+  if (selectedWeek && dateIndex >= 0) {
+    rows = rows.filter((row) => {
+      const rowIndex = getStateRowIndex(row);
+      return getMomDateForRow(row, rowIndex, dateIndex) === selectedWeek;
+    });
+  }
+  if (selectedStatus && statusIndex >= 0) {
+    rows = rows.filter((row) => {
+      const status = String(row[statusIndex] ?? "").trim().toUpperCase();
+      return selectedStatus === "NO STATUS"
+        ? !["PENDING", "ONGOING", "DONE"].includes(status)
+        : status === selectedStatus;
+    });
+  }
+  const selectedOption = els.momWeeklySummaryWeekFilter.selectedOptions[0];
+  const hasSelectedWeek = Boolean(selectedWeek);
   const weekLabel = hasSelectedWeek
     ? selectedOption?.textContent.trim() || "SELECTED WEEK"
     : "ALL WEEKS";
@@ -8892,6 +8941,7 @@ function printMomWeeklySummary() {
 function renderSummaryReport(rows) {
   els.summaryReportDialog.classList.remove("mom-weekly-summary-dialog");
   els.momWeeklySummaryChartPanel.classList.add("hidden");
+  els.momWeeklySummaryFilters.classList.add("hidden");
   els.summaryReportPanel.setAttribute("aria-label", "Attendance summary report");
   els.summaryReportDialogTitle.textContent = "SUMMARY REPORT";
   els.summaryReportLegendTitle.textContent = "Legend";

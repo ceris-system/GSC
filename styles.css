@@ -3356,8 +3356,34 @@ dialog.admin-confirm-dialog .dialog-actions { margin-top: 18px; }
   flex: 0 0 auto;
   margin: 0;
 }
-#summaryReportDialog.mom-weekly-summary-dialog .mom-weekly-summary-chart-panel {
+.mom-weekly-summary-filters {
   order: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.mom-weekly-summary-filters label {
+  display: grid;
+  gap: 4px;
+  min-width: 180px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.mom-weekly-summary-filters select {
+  height: 34px;
+  margin: 0;
+  font-size: 11px;
+  text-transform: none;
+}
+#summaryReportDialog.mom-weekly-summary-dialog .mom-weekly-summary-chart-panel {
+  order: 2;
   flex: 0 0 210px;
   min-height: 0;
   gap: 5px;
@@ -3384,7 +3410,7 @@ dialog.admin-confirm-dialog .dialog-actions { margin-top: 18px; }
   max-height: 150px;
 }
 #summaryReportDialog.mom-weekly-summary-dialog .summary-report-table-scroll {
-  order: 2;
+  order: 3;
   min-height: 0;
 }
 .mom-weekly-summary-metrics {
@@ -3461,6 +3487,13 @@ dialog.admin-confirm-dialog .dialog-actions { margin-top: 18px; }
   .summary-report-dialog-actions { gap: 5px; }
   .summary-report-dialog-actions .secondary-button { padding-inline: 8px; }
   .mom-weekly-summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mom-weekly-summary-filters {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .mom-weekly-summary-filters label {
+    flex: 1 1 160px;
+  }
   #summaryReportDialog.mom-weekly-summary-dialog .mom-weekly-summary-chart-panel {
     flex-basis: 200px;
   }

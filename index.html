@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v386" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v387" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -726,6 +726,24 @@
         </header>
         <section id="summaryReportPanel" class="summary-report-panel" aria-label="Attendance summary report">
           <p id="summaryReportNotice" class="summary-report-notice hidden" role="status"></p>
+          <div id="momWeeklySummaryFilters" class="mom-weekly-summary-filters hidden">
+            <label>
+              Week
+              <select id="momWeeklySummaryWeekFilter" aria-label="Filter weekly summary by week">
+                <option value="">All weeks</option>
+              </select>
+            </label>
+            <label>
+              Status Remarks
+              <select id="momWeeklySummaryStatusFilter" aria-label="Filter weekly summary by status remarks">
+                <option value="">All statuses</option>
+                <option value="PENDING">Pending</option>
+                <option value="ONGOING">Ongoing</option>
+                <option value="DONE">Done</option>
+                <option value="NO STATUS">No Status</option>
+              </select>
+            </label>
+          </div>
           <div class="summary-report-table-scroll">
             <table class="summary-report-table">
               <thead id="summaryReportHead"></thead>
@@ -1518,6 +1536,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v386"></script>
+    <script src="app.js?v=pwa-v387"></script>
   </body>
 </html>
