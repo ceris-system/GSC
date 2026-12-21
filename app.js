@@ -13704,11 +13704,6 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
     const shiftIndex = mappedColumns.find((column) =>
       column.label === "SHIFT"
     ).index;
-    const sStatIndex = findMemberReportColumnIndex(state.headers, [
-      "S.STAT",
-      "S STAT",
-      "SSTAT",
-    ]);
     const dateGroups = getMfrAttendanceDateGroups();
     const aStatDates = dateGroups
       .filter((group) =>
@@ -13776,8 +13771,6 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
           ? String(row[positionIndex] ?? "").trim()
           : "",
         shift: shiftIndex >= 0 ? String(row[shiftIndex] ?? "").trim() : "",
-        sStatChecked: sStatIndex >= 0 &&
-          String(row[sStatIndex] ?? "").trim().toUpperCase() === "CHECK",
         byDate,
       });
     }
@@ -13787,7 +13780,6 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
       sourceName: source.spreadsheetName || source.category,
       sheetName,
       kind,
-      sStatAvailable: sStatIndex >= 0,
       aStatDates: [...new Set(aStatDates)],
       rows,
       dates: [...new Set(dateGroups.map((group) => group.isoDate))],
@@ -14201,15 +14193,8 @@ async function loadMfrAttendanceData() {
       plantillaRequests.length
         ? `${loadedPlantillaSheets} Plantilla tab(s) loaded.`
         : "No Plantilla tabs are assigned; required metrics are unavailable.",
-      loadedSheets.some((sheet) =>
-        sheet.kind === "roster" && !sheet.aStatDates.length
-      )
-        ? "Attendance roster tabs without an A.STAT column are excluded from regular-post totals."
-        : "",
-      loadedSheets.some((sheet) =>
-        sheet.kind !== "roster" && !sheet.sStatAvailable
-      )
-        ? "Reliever and cross-trainee tabs without an S.STAT column are excluded from their totals."
+      loadedSheets.some((sheet) => !sheet.aStatDates.length)
+        ? "Attendance tabs without an A.STAT column are excluded from regular-post, reliever, and cross-trainee totals."
         : "",
       state.mfrRequirementNotice,
     ].filter(Boolean);
@@ -14483,10 +14468,10 @@ function getMfrAttendanceDayTotals(date) {
       const attendance = employee.byDate.get(date);
       const employeeKey = getMfrEmployeeCodeKey(employee);
       if (!employeeKey) return;
-      if (sheet.kind === "reliever" && employee.sStatChecked) {
+      if (sheet.kind === "reliever" && attendance?.status === "√") {
         relieverEmployees.add(employeeKey);
       }
-      if (sheet.kind === "cross" && employee.sStatChecked) {
+      if (sheet.kind === "cross" && attendance?.status === "√") {
         crossTraineeEmployees.add(employeeKey);
       }
       if (attendance?.status === "√") presentEmployees.add(employeeKey);
@@ -14540,11 +14525,8 @@ function getMfrAttendanceRegularPostHeadcount(date) {
 function hasMfrAttendanceSource(kind, date = "") {
   return state.mfrAttendanceSheets.some((sheet) => {
     if (sheet.kind !== kind) return false;
-    const sourceDates = kind === "roster" ? sheet.aStatDates : sheet.dates;
-    const sourceAvailable = kind === "roster"
-      ? sourceDates.length > 0
-      : sheet.sStatAvailable && sourceDates.length > 0;
-    return sourceAvailable && (!date || sourceDates.includes(date));
+    return sheet.aStatDates.length > 0 &&
+      (!date || sheet.aStatDates.includes(date));
   });
 }
 
