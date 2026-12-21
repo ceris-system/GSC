@@ -1128,18 +1128,25 @@ body.idr-dashboard-toolbar-active .stat-card strong {
 body.idr-dashboard-toolbar-active .table-toolbar-actions {
   width: 100%;
   flex-wrap: nowrap;
-  justify-content: stretch;
-  gap: 5px;
+  justify-content: flex-end;
+  gap: 6px;
 }
 body.idr-dashboard-toolbar-active .table-toolbar-actions button {
   max-width: none;
-  flex: 1 1 auto;
-  height: 38px;
-  padding-inline: 6px;
-  font-size: 8px;
+  flex: 0 1 auto;
+  width: auto;
+  height: 36px;
+  padding-inline: 8px;
+  font-size: 9px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+body.idr-dashboard-toolbar-active .search-wrap {
+  max-width: 260px;
+}
+body.idr-dashboard-toolbar-active .idr-year-filter {
+  max-width: 150px;
 }
 .qualify-table th:last-child,
 .qualify-table td:last-child {
