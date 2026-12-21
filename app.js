@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v426",
-  "./styles.css?v=pwa-v426",
+  "./app.js?v=pwa-v427",
+  "./styles.css?v=pwa-v427",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1325,6 +1325,7 @@ const els = {
   submitChangePasswordButton: document.querySelector("#submitChangePasswordButton"),
   idrSummaryButton: document.querySelector("#idrSummaryButton"),
   idrQualifyButton: document.querySelector("#idrQualifyButton"),
+  idrQualifyManualButton: document.querySelector("#idrQualifyManualButton"),
   idrSummaryDialog: document.querySelector("#idrSummaryDialog"),
   qualifyDialog: document.querySelector("#qualifyDialog"),
   closeQualifyButton: document.querySelector("#closeQualifyButton"),
@@ -2012,6 +2013,9 @@ els.idrQualifyButton.addEventListener("click", () => {
   els.qualifySearchInput.value = "";
   els.qualifyDialog.showModal();
   void loadQualifyRecords();
+});
+els.idrQualifyManualButton.addEventListener("click", () => {
+  toast("Manual BAN TO C.A & B.G. entry is not configured yet.");
 });
 els.idrSummaryButton.addEventListener("click", () => {
   if (!isIdrSheet()) return;
@@ -2733,6 +2737,7 @@ function updateCrudControls() {
     state.deletingRow || state.savingRow || state.isRefreshing;
   els.idrSummaryButton.classList.toggle("hidden", !canAddIdr);
   els.idrQualifyButton.classList.toggle("hidden", !canAddIdr);
+  els.idrQualifyManualButton.classList.toggle("hidden", !canAddIdr);
   const canTardinessActions =
     dashboardKey(state.activeDashboard) === "dashboard 2";
   const canMonitoringArchiveActions = canTardinessActions ||
