@@ -13,13 +13,13 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v399",
-  "./styles.css?v=pwa-v399",
+  "./app.js?v=pwa-v400",
+  "./styles.css?v=pwa-v400",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
   "./admin.html",
-  "./admin.js?v=admin-v22",
+  "./admin.js?v=admin-v23",
   "./supabase-config.js",
   "./supabase-client.js",
   "./auth-guard.js",
@@ -2486,13 +2486,11 @@ function selectDashboardView(dashboard) {
   }
   const title = dashboardTitle(dashboard);
   if (!title) return;
-  const isComingSoonDashboard = dashboardKey(dashboard) === "qualify";
   const isMfrNavigation = dashboardKey(dashboard) === "mfr";
   const isMfrPlaceholder = dashboardKey(dashboard) === "mfr dashboard";
   if (
     state.profile &&
     state.profile.role !== "master_admin" &&
-    !isComingSoonDashboard &&
     !state.sources.some((source) =>
       dashboardKey(source.category) === dashboardKey(dashboard)
     )
