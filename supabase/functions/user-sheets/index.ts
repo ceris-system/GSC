@@ -5234,8 +5234,19 @@ Deno.serve(async (request: Request) => {
     const sheetName = typeof body.sheetName === "string"
       ? body.sheetName.trim()
       : "";
-    if (!sheetName) throw new HttpError(400, "Choose a sheet tab.");
-    if (!allowedSheetNames.includes(sheetName)) {
+    if (
+      action !== "qualifyManualData" &&
+      action !== "qualifyRecords" &&
+      !sheetName
+    ) {
+      throw new HttpError(400, "Choose a sheet tab.");
+    }
+    if (
+      sheetName &&
+      action !== "qualifyManualData" &&
+      action !== "qualifyRecords" &&
+      !allowedSheetNames.includes(sheetName)
+    ) {
       throw new HttpError(
         403,
         "That tab is not included in your dashboard assignment.",
