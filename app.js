@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v423",
-  "./styles.css?v=pwa-v423",
+  "./app.js?v=pwa-v424",
+  "./styles.css?v=pwa-v424",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -2028,10 +2028,7 @@ els.qualifySearchInput.addEventListener("input", () =>
   renderQualifyRecords()
 );
 els.qualifySummaryButton.addEventListener("click", () => {
-  renderQualifySummary();
-  if (!els.qualifySummaryDialog.open) {
-    els.qualifySummaryDialog.showModal();
-  }
+  openQualifySummaryReport();
 });
 els.closeQualifySummaryButton.addEventListener("click", () =>
   els.qualifySummaryDialog.close()
@@ -13512,6 +13509,24 @@ async function deleteSelectedLeaveRows() {
   }
 }
 
+function openQualifySummaryReport() {
+  els.qualifySummaryButton.disabled = false;
+  els.qualifySummaryButton.setAttribute("aria-disabled", "false");
+  try {
+    if (!els.qualifySummaryDialog.open) {
+      els.qualifySummaryDialog.showModal();
+    }
+  } catch (error) {
+    console.error("Could not open the QUALIFY summary dialog:", error);
+  }
+  try {
+    renderQualifySummary();
+  } catch (error) {
+    console.error("Could not render the QUALIFY summary:", error);
+    toast(error.message || "Could not render the QUALIFY summary.");
+  }
+}
+
 function renderQualifySummary() {
   const records = state.qualifyRecords;
   const eligibleCount = records.filter(({ eligibility }) =>
@@ -13537,18 +13552,20 @@ function renderQualifySummary() {
     ["NOT ELIGIBLE", "#b42318"],
     ["EXPIRED", "#7c3aed"],
   ]);
-  render3dPieChart(
-    els.qualifySummaryChart,
-    els.qualifySummaryChartLegend,
-    [
-      { label: "ELIGIBLE", value: eligibleCount },
-      { label: "NOT ELIGIBLE", value: notEligibleCount },
-      { label: "EXPIRED", value: expiredCount },
-    ],
-    chartColors,
-    "NO QUALIFICATION DATA",
-    `Three-dimensional qualification eligibility chart, total ${records.length}`,
-  );
+  if (els.qualifySummaryChart && els.qualifySummaryChartLegend) {
+    render3dPieChart(
+      els.qualifySummaryChart,
+      els.qualifySummaryChartLegend,
+      [
+        { label: "ELIGIBLE", value: eligibleCount },
+        { label: "NOT ELIGIBLE", value: notEligibleCount },
+        { label: "EXPIRED", value: expiredCount },
+      ],
+      chartColors,
+      "NO QUALIFICATION DATA",
+      `Three-dimensional qualification eligibility chart, total ${records.length}`,
+    );
+  }
 
   const statusCounts = new Map();
   const violationCounts = new Map();

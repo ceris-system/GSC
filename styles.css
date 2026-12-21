@@ -1619,6 +1619,13 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   align-items: center;
   gap: 8px;
 }
+.qualify-dialog-actions #qualifySummaryButton {
+  position: relative;
+  z-index: 3;
+  pointer-events: auto;
+  cursor: pointer;
+  opacity: 1;
+}
 .qualify-search-input {
   width: 280px;
   height: 38px;
