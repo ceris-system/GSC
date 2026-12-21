@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v433",
-  "./styles.css?v=pwa-v433",
+  "./app.js?v=pwa-v434",
+  "./styles.css?v=pwa-v434",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1338,6 +1338,7 @@ const els = {
   qualifyManualTableBody: document.querySelector("#qualifyManualTableBody"),
   qualifyManualNewButton: document.querySelector("#qualifyManualNewButton"),
   qualifyManualRefreshButton: document.querySelector("#qualifyManualRefreshButton"),
+  qualifyManualSummaryButton: document.querySelector("#qualifyManualSummaryButton"),
   qualifyManualEntryDialog: document.querySelector("#qualifyManualEntryDialog"),
   qualifyManualEntryForm: document.querySelector("#qualifyManualEntryForm"),
   closeQualifyManualEntryButton: document.querySelector("#closeQualifyManualEntryButton"),
@@ -2051,6 +2052,9 @@ els.qualifyManualSearchInput.addEventListener("input", () =>
 els.qualifyManualNewButton.addEventListener("click", openQualifyManualEntry);
 els.qualifyManualRefreshButton.addEventListener("click", () =>
   loadQualifyManualRecords()
+);
+els.qualifyManualSummaryButton.addEventListener("click", () =>
+  openQualifyManualSummary()
 );
 els.closeQualifyManualEntryButton.addEventListener("click", closeQualifyManualEntry);
 els.cancelQualifyManualEntryButton.addEventListener("click", closeQualifyManualEntry);
@@ -13559,6 +13563,26 @@ async function deleteSelectedLeaveRows() {
   }
 }
 
+function openQualifyManualSummary() {
+  const manualRecords = state.qualifyManualRecords.slice(2).map((row) => {
+    const incidentDate = parseDashboardDate(row[4], row[4]);
+    const availmentDate = parseDashboardDate(row[7], row[7]);
+    return {
+      empCode: String(row[0] ?? "").trim(),
+      fullName: String(row[1] ?? "").trim(),
+      mikaStatus: String(row[2] ?? "").trim(),
+      violation: String(row[3] ?? "").trim(),
+      incidentDate,
+      offenseNumber: Number(row[5]) || 1,
+      leftDays: String(row[6] ?? "").trim(),
+      availmentDate,
+      eligibility: String(row[8] ?? "").trim().toUpperCase(),
+    };
+  }).filter((record) => record.empCode);
+  state.qualifyRecords = manualRecords;
+  openQualifySummaryReport();
+}
+
 function openQualifySummaryReport() {
   els.qualifySummaryButton.disabled = false;
   els.qualifySummaryButton.setAttribute("aria-disabled", "false");
@@ -13915,7 +13939,9 @@ function renderQualifyManualRecords(rows = state.qualifyManualRecords) {
     deleteButton.type = "button";
     deleteButton.className = "row-action delete";
     deleteButton.title = "Delete manual entry";
-    deleteButton.textContent = "DELETE";
+    deleteButton.setAttribute("aria-label", "Delete manual entry");
+    deleteButton.innerHTML =
+      `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="m6 7 1 14h10l1-14M9 7V4h6v3"/></svg>`;
     deleteButton.addEventListener("click", () =>
       deleteQualifyManualEntry(originalIndex + 3)
     );
