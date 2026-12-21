@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v416" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v417" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -922,43 +922,45 @@
               <strong id="qualifySummaryExpired">0</strong>
             </article>
           </div>
-          <section class="qualify-summary-chart-panel" aria-label="Qualification eligibility 3D pie chart">
-            <div>
-              <h3>Eligibility Breakdown</h3>
-              <div class="qualify-summary-chart-scroll">
-                <svg id="qualifySummaryChart" class="summary-3d-pie-chart" role="img" aria-label="Three-dimensional qualification eligibility chart"></svg>
+          <div class="qualify-summary-dashboard">
+            <section class="qualify-summary-chart-panel" aria-label="Qualification eligibility 3D pie chart">
+              <div>
+                <h3>Eligibility Breakdown</h3>
+                <div class="qualify-summary-chart-scroll">
+                  <svg id="qualifySummaryChart" class="summary-3d-pie-chart" role="img" aria-label="Three-dimensional qualification eligibility chart"></svg>
+                </div>
               </div>
+              <ul id="qualifySummaryChartLegend" class="attendance-summary-chart-legend"></ul>
+            </section>
+            <div class="qualify-summary-tables">
+              <section class="qualify-summary-status-section">
+                <h3>By MIKA Status</h3>
+                <div class="qualify-summary-table-scroll">
+                  <table class="qualify-summary-table">
+                    <thead><tr><th>MIKA STATUS</th><th>TOTAL</th></tr></thead>
+                    <tbody id="qualifySummaryStatusBody"></tbody>
+                  </table>
+                </div>
+              </section>
+              <section class="qualify-summary-offense-section">
+                <h3>By No. of Offense</h3>
+                <div class="qualify-summary-table-scroll">
+                  <table class="qualify-summary-table">
+                    <thead><tr><th>NO. OF OFFENSE</th><th>TOTAL</th><th>ELIGIBLE</th><th>NOT ELIGIBLE</th></tr></thead>
+                    <tbody id="qualifySummaryOffenseBody"></tbody>
+                  </table>
+                </div>
+              </section>
+              <section class="qualify-summary-violation-section">
+                <h3>By Violation</h3>
+                <div class="qualify-summary-table-scroll">
+                  <table class="qualify-summary-table">
+                    <thead><tr><th>VIOLATION</th><th>TOTAL</th><th>ELIGIBLE</th><th>NOT ELIGIBLE</th></tr></thead>
+                    <tbody id="qualifySummaryViolationBody"></tbody>
+                  </table>
+                </div>
+              </section>
             </div>
-            <ul id="qualifySummaryChartLegend" class="attendance-summary-chart-legend"></ul>
-          </section>
-          <div class="qualify-summary-tables">
-            <section class="qualify-summary-status-section">
-              <h3>By MIKA Status</h3>
-              <div class="qualify-summary-table-scroll">
-                <table class="qualify-summary-table">
-                  <thead><tr><th>MIKA STATUS</th><th>TOTAL</th></tr></thead>
-                  <tbody id="qualifySummaryStatusBody"></tbody>
-                </table>
-              </div>
-            </section>
-            <section class="qualify-summary-offense-section">
-              <h3>By No. of Offense</h3>
-              <div class="qualify-summary-table-scroll">
-                <table class="qualify-summary-table">
-                  <thead><tr><th>NO. OF OFFENSE</th><th>TOTAL</th><th>ELIGIBLE</th><th>NOT ELIGIBLE</th></tr></thead>
-                  <tbody id="qualifySummaryOffenseBody"></tbody>
-                </table>
-              </div>
-            </section>
-            <section class="qualify-summary-violation-section">
-              <h3>By Violation</h3>
-              <div class="qualify-summary-table-scroll">
-                <table class="qualify-summary-table">
-                  <thead><tr><th>VIOLATION</th><th>TOTAL</th><th>ELIGIBLE</th><th>NOT ELIGIBLE</th></tr></thead>
-                  <tbody id="qualifySummaryViolationBody"></tbody>
-                </table>
-              </div>
-            </section>
           </div>
         </section>
       </dialog>
@@ -1639,6 +1641,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v416"></script>
+    <script src="app.js?v=pwa-v417"></script>
   </body>
 </html>
