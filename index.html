@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v408" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v409" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -864,7 +864,10 @@
             <p class="eyebrow">IDR QUALIFICATION</p>
             <h2 id="qualifyDialogTitle">QUALIFY</h2>
           </div>
-          <button id="closeQualifyButton" class="secondary-button compact" type="button">Close</button>
+          <div class="qualify-dialog-actions">
+            <input id="qualifySearchInput" class="qualify-search-input" type="search" placeholder="Search qualification records..." autocomplete="off" />
+            <button id="closeQualifyButton" class="secondary-button compact" type="button">Close</button>
+          </div>
         </header>
         <section class="qualify-dialog-body" aria-label="Qualification records">
           <div class="qualify-table-scroll">
@@ -1568,6 +1571,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v408"></script>
+    <script src="app.js?v=pwa-v409"></script>
   </body>
 </html>

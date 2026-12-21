@@ -1614,6 +1614,26 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   margin: 0;
   font-size: 20px;
 }
+.qualify-dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.qualify-search-input {
+  width: 280px;
+  height: 38px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font: 500 11px "Roboto Mono", monospace;
+}
+.qualify-search-input:focus {
+  border-color: #91a6ea;
+  outline: 2px solid rgba(49, 93, 197, .12);
+}
 .qualify-dialog-header .eyebrow {
   margin-bottom: 2px;
 }
@@ -3261,6 +3281,17 @@ dialog.admin-confirm-dialog .dialog-actions { margin-top: 18px; }
 }
 
 @media (max-width: 620px) {
+  .qualify-dialog-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .qualify-dialog-actions {
+    width: 100%;
+  }
+  .qualify-search-input {
+    width: auto;
+    flex: 1;
+  }
   #attendanceSummaryDialog {
     width: calc(100vw - 24px);
     height: calc(100dvh - 24px);

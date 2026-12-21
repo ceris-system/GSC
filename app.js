@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v408",
-  "./styles.css?v=pwa-v408",
+  "./app.js?v=pwa-v409",
+  "./styles.css?v=pwa-v409",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1136,6 +1136,7 @@ const state = {
   readingMikaUpload: false,
   savingMikaUpload: false,
   mikaUploadRows: null,
+  qualifyRecords: [],
   mikaUploadReadToken: 0,
   deletingRow: false,
   isRefreshing: false,
@@ -1328,6 +1329,7 @@ const els = {
   qualifyDialog: document.querySelector("#qualifyDialog"),
   closeQualifyButton: document.querySelector("#closeQualifyButton"),
   qualifyTableBody: document.querySelector("#qualifyTableBody"),
+  qualifySearchInput: document.querySelector("#qualifySearchInput"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
   idrSummaryHead: document.querySelector("#idrSummaryHead"),
   idrSummaryBody: document.querySelector("#idrSummaryBody"),
@@ -1995,6 +1997,7 @@ els.idrSummaryAgingFilter.addEventListener("change", () =>
 els.tableAddButton.addEventListener("click", () => openRowDialog());
 els.bulkDeleteLeaveButton.addEventListener("click", deleteSelectedLeaveRows);
 els.idrQualifyButton.addEventListener("click", () => {
+  els.qualifySearchInput.value = "";
   els.qualifyDialog.showModal();
   void loadQualifyRecords();
 });
@@ -2008,6 +2011,9 @@ els.closeQualifyButton.addEventListener("click", () =>
   els.qualifyDialog.close()
 );
 els.qualifyDialog.addEventListener("close", applyPendingAppUpdate);
+els.qualifySearchInput.addEventListener("input", () =>
+  renderQualifyRecords()
+);
 els.closeIdrSummaryButton.addEventListener("click", () =>
   els.idrSummaryDialog.close()
 );
@@ -13479,7 +13485,74 @@ async function deleteSelectedLeaveRows() {
   }
 }
 
+function renderQualifyRecords() {
+  const searchTerm = els.qualifySearchInput.value.trim().toLowerCase();
+  const filtered = state.qualifyRecords.filter((record) => {
+    if (!searchTerm) return true;
+    return [
+      record.empCode,
+      record.fullName,
+      record.mikaStatus,
+      record.violation,
+      record.incidentDate ? formatDashboardDate(record.incidentDate) : "",
+      String(record.offenseNumber),
+      record.leftDays,
+      record.availmentDate ? formatDashboardDate(record.availmentDate) : "",
+      record.eligibility,
+    ].some((value) =>
+      String(value ?? "").toLowerCase().includes(searchTerm)
+    );
+  });
+
+  els.qualifyTableBody.replaceChildren();
+  if (!state.qualifyRecords.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 9;
+    cell.className = "qualify-empty";
+    cell.textContent = "No qualification records.";
+    row.appendChild(cell);
+    els.qualifyTableBody.appendChild(row);
+    return;
+  }
+  if (!filtered.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 9;
+    cell.className = "qualify-empty";
+    cell.textContent = "No matching qualification records.";
+    row.appendChild(cell);
+    els.qualifyTableBody.appendChild(row);
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  filtered.forEach((record) => {
+    const row = document.createElement("tr");
+    [
+      record.empCode,
+      record.fullName,
+      record.mikaStatus,
+      record.violation,
+      record.incidentDate ? formatDashboardDate(record.incidentDate) : "",
+      String(record.offenseNumber),
+      record.leftDays,
+      record.availmentDate ? formatDashboardDate(record.availmentDate) : "",
+      record.eligibility,
+    ].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      if (value === "ELIGIBLE") cell.className = "qualify-eligible";
+      if (value === "NOT ELIGIBLE") cell.className = "qualify-not-eligible";
+      row.appendChild(cell);
+    });
+    fragment.appendChild(row);
+  });
+  els.qualifyTableBody.replaceChildren(fragment);
+}
+
 async function loadQualifyRecords() {
+  state.qualifyRecords = [];
   els.qualifyTableBody.replaceChildren();
   const loadingRow = document.createElement("tr");
   const loadingCell = document.createElement("td");
@@ -13612,40 +13685,8 @@ async function loadQualifyRecords() {
       });
     });
 
-    els.qualifyTableBody.replaceChildren();
-    if (!records.length) {
-      const row = document.createElement("tr");
-      const cell = document.createElement("td");
-      cell.colSpan = 9;
-      cell.className = "qualify-empty";
-      cell.textContent = "No qualification records.";
-      row.appendChild(cell);
-      els.qualifyTableBody.appendChild(row);
-      return;
-    }
-    const fragment = document.createDocumentFragment();
-    records.forEach((record) => {
-      const row = document.createElement("tr");
-      [
-        record.empCode,
-        record.fullName,
-        record.mikaStatus,
-        record.violation,
-        record.incidentDate ? formatDashboardDate(record.incidentDate) : "",
-        String(record.offenseNumber),
-        record.leftDays,
-        record.availmentDate ? formatDashboardDate(record.availmentDate) : "",
-        record.eligibility,
-      ].forEach((value) => {
-        const cell = document.createElement("td");
-        cell.textContent = value;
-        if (value === "ELIGIBLE") cell.className = "qualify-eligible";
-        if (value === "NOT ELIGIBLE") cell.className = "qualify-not-eligible";
-        row.appendChild(cell);
-      });
-      fragment.appendChild(row);
-    });
-    els.qualifyTableBody.replaceChildren(fragment);
+    state.qualifyRecords = records;
+    renderQualifyRecords();
   } catch (error) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
