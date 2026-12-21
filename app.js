@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v411",
-  "./styles.css?v=pwa-v411",
+  "./app.js?v=pwa-v412",
+  "./styles.css?v=pwa-v412",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1330,6 +1330,15 @@ const els = {
   closeQualifyButton: document.querySelector("#closeQualifyButton"),
   qualifyTableBody: document.querySelector("#qualifyTableBody"),
   qualifySearchInput: document.querySelector("#qualifySearchInput"),
+  qualifySummaryButton: document.querySelector("#qualifySummaryButton"),
+  qualifySummaryDialog: document.querySelector("#qualifySummaryDialog"),
+  closeQualifySummaryButton: document.querySelector("#closeQualifySummaryButton"),
+  qualifySummaryTotal: document.querySelector("#qualifySummaryTotal"),
+  qualifySummaryEligible: document.querySelector("#qualifySummaryEligible"),
+  qualifySummaryNotEligible: document.querySelector("#qualifySummaryNotEligible"),
+  qualifySummaryExpired: document.querySelector("#qualifySummaryExpired"),
+  qualifySummaryStatusBody: document.querySelector("#qualifySummaryStatusBody"),
+  qualifySummaryViolationBody: document.querySelector("#qualifySummaryViolationBody"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
   idrSummaryHead: document.querySelector("#idrSummaryHead"),
   idrSummaryBody: document.querySelector("#idrSummaryBody"),
@@ -2014,6 +2023,14 @@ els.qualifyDialog.addEventListener("close", applyPendingAppUpdate);
 els.qualifySearchInput.addEventListener("input", () =>
   renderQualifyRecords()
 );
+els.qualifySummaryButton.addEventListener("click", () => {
+  renderQualifySummary();
+  els.qualifySummaryDialog.showModal();
+});
+els.closeQualifySummaryButton.addEventListener("click", () =>
+  els.qualifySummaryDialog.close()
+);
+els.qualifySummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.closeIdrSummaryButton.addEventListener("click", () =>
   els.idrSummaryDialog.close()
 );
@@ -4403,6 +4420,7 @@ function reloadForAppUpdate() {
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.qualifyDialog.open ||
+    els.qualifySummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
@@ -4444,6 +4462,7 @@ function applyPendingAppUpdate() {
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.qualifyDialog.open ||
+    els.qualifySummaryDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
@@ -13482,6 +13501,93 @@ async function deleteSelectedLeaveRows() {
     state.deletingRow = false;
     updateCrudControls();
     applyPendingAppUpdate();
+  }
+}
+
+function renderQualifySummary() {
+  const records = state.qualifyRecords;
+  const eligibleCount = records.filter(({ eligibility }) =>
+    eligibility === "ELIGIBLE"
+  ).length;
+  const notEligibleCount = records.filter(({ eligibility }) =>
+    eligibility === "NOT ELIGIBLE"
+  ).length;
+  const expiredCount = records.filter(({ leftDays }) =>
+    leftDays === "EXPIRED"
+  ).length;
+  els.qualifySummaryTotal.textContent = String(records.length);
+  els.qualifySummaryEligible.textContent = String(eligibleCount);
+  els.qualifySummaryNotEligible.textContent = String(notEligibleCount);
+  els.qualifySummaryExpired.textContent = String(expiredCount);
+
+  const statusCounts = new Map();
+  const violationCounts = new Map();
+  records.forEach((record) => {
+    const status = record.mikaStatus || "NO STATUS";
+    statusCounts.set(status, (statusCounts.get(status) || 0) + 1);
+    const violation = record.violation || "NO VIOLATION";
+    if (!violationCounts.has(violation)) {
+      violationCounts.set(violation, {
+        total: 0,
+        eligible: 0,
+        notEligible: 0,
+      });
+    }
+    const count = violationCounts.get(violation);
+    count.total += 1;
+    if (record.eligibility === "ELIGIBLE") count.eligible += 1;
+    if (record.eligibility === "NOT ELIGIBLE") count.notEligible += 1;
+  });
+
+  const statusFragment = document.createDocumentFragment();
+  [...statusCounts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .forEach(([status, count]) => {
+      const row = document.createElement("tr");
+      [status, String(count)].forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      statusFragment.appendChild(row);
+    });
+  els.qualifySummaryStatusBody.replaceChildren(statusFragment);
+  if (!statusCounts.size) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 2;
+    cell.className = "qualify-empty";
+    cell.textContent = "No records.";
+    row.appendChild(cell);
+    els.qualifySummaryStatusBody.replaceChildren(row);
+  }
+
+  const violationFragment = document.createDocumentFragment();
+  [...violationCounts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .forEach(([violation, count]) => {
+      const row = document.createElement("tr");
+      [
+        violation,
+        String(count.total),
+        String(count.eligible),
+        String(count.notEligible),
+      ].forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      violationFragment.appendChild(row);
+    });
+  els.qualifySummaryViolationBody.replaceChildren(violationFragment);
+  if (!violationCounts.size) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 4;
+    cell.className = "qualify-empty";
+    cell.textContent = "No records.";
+    row.appendChild(cell);
+    els.qualifySummaryViolationBody.replaceChildren(row);
   }
 }
 
