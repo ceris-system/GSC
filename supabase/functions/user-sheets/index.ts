@@ -5332,17 +5332,9 @@ Deno.serve(async (request: Request) => {
         sheetName,
         "A1:Z10000",
       );
-      const idrRawQuery = new URLSearchParams({
-        valueRenderOption: "UNFORMATTED_VALUE",
-      });
-      const [idrValuesResult, idrRawValuesResult] = await Promise.all([
-        googleApi(
-          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${idrPath}`,
-        ),
-        googleApi(
-          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${idrPath}?${idrRawQuery}`,
-        ),
-      ]);
+      const idrValuesResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${idrPath}`,
+      );
       const mikaMetadata = await getDashboardSpreadsheet(
         mikaUploadSpreadsheetId,
       );
@@ -5356,29 +5348,21 @@ Deno.serve(async (request: Request) => {
         throw new HttpError(404, 'The "MIKA" tab could not be found.');
       }
       const mikaPath = sheetRange(mikaSheetName, "A1:F10000");
-      const mikaRawQuery = new URLSearchParams({
-        valueRenderOption: "UNFORMATTED_VALUE",
-      });
-      const [mikaValuesResult, mikaRawValuesResult] = await Promise.all([
-        googleApi(
-          `spreadsheets/${encodeURIComponent(mikaUploadSpreadsheetId)}/values/${mikaPath}`,
-        ),
-        googleApi(
-          `spreadsheets/${encodeURIComponent(mikaUploadSpreadsheetId)}/values/${mikaPath}?${mikaRawQuery}`,
-        ),
-      ]);
+      const mikaValuesResult = await googleApi(
+        `spreadsheets/${encodeURIComponent(mikaUploadSpreadsheetId)}/values/${mikaPath}`,
+      );
       return jsonResponse({
         idrValues: Array.isArray(idrValuesResult.values)
           ? idrValuesResult.values
           : [],
-        idrRawValues: Array.isArray(idrRawValuesResult.values)
-          ? idrRawValuesResult.values
+        idrRawValues: Array.isArray(idrValuesResult.values)
+          ? idrValuesResult.values
           : [],
         mikaValues: Array.isArray(mikaValuesResult.values)
           ? mikaValuesResult.values
           : [],
-        mikaRawValues: Array.isArray(mikaRawValuesResult.values)
-          ? mikaRawValuesResult.values
+        mikaRawValues: Array.isArray(mikaValuesResult.values)
+          ? mikaValuesResult.values
           : [],
       });
     }
