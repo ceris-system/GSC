@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v389",
-  "./styles.css?v=pwa-v389",
+  "./app.js?v=pwa-v390",
+  "./styles.css?v=pwa-v390",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -8761,6 +8761,20 @@ function renderIdrSummaryAggregateTable(table, bodyElement, groups, emptyMessage
 function renderMomWeeklySummary(rows, resetFilters = false) {
   els.momWeeklySummaryFilters.classList.remove("hidden");
   const dateIndex = getMomDateColumnIndex();
+  const statusIndex = getMomEditableColumnIndexes()?.[5] ?? -1;
+  const rowGroups = getMomRowGroups();
+  const getEffectiveMomWeek = (row) => {
+    const rowIndex = getStateRowIndex(row);
+    const directDate = getMomDateForRow(row, rowIndex, dateIndex);
+    if (directDate) return directDate;
+    const group = rowGroups.get(rowIndex);
+    if (!group) return "";
+    return getMomDateForRow(
+      state.rows[group.startRowIndex] || [],
+      group.startRowIndex,
+      dateIndex,
+    );
+  };
   const weekOptions = els.momWeekFilter.options;
   if (
     resetFilters ||
@@ -8783,14 +8797,46 @@ function renderMomWeeklySummary(rows, resetFilters = false) {
     els.momWeeklySummaryStatusFilter.value = "";
   }
   const selectedWeek = els.momWeeklySummaryWeekFilter.value;
-  const selectedStatus = els.momWeeklySummaryStatusFilter.value;
-  const statusIndex = getMomEditableColumnIndexes()?.[5] ?? -1;
   if (selectedWeek && dateIndex >= 0) {
     rows = rows.filter((row) => {
-      const rowIndex = getStateRowIndex(row);
-      return getMomDateForRow(row, rowIndex, dateIndex) === selectedWeek;
+      return getEffectiveMomWeek(row) === selectedWeek;
     });
   }
+
+  const statusOptions = new Set();
+  if (statusIndex >= 0) {
+    rows.forEach((row) => {
+      const status = String(row[statusIndex] ?? "").trim().toUpperCase();
+      if (["PENDING", "ONGOING", "DONE"].includes(status)) {
+        statusOptions.add(status);
+      } else if (status) {
+        statusOptions.add("NO STATUS");
+      } else {
+        statusOptions.add("NO STATUS");
+      }
+    });
+  }
+  const previousStatus = els.momWeeklySummaryStatusFilter.value;
+  els.momWeeklySummaryStatusFilter.replaceChildren();
+  els.momWeeklySummaryStatusFilter.appendChild(
+    new Option("All statuses", ""),
+  );
+  ["PENDING", "ONGOING", "DONE", "NO STATUS"].forEach((status) => {
+    if (!statusOptions.has(status)) return;
+    els.momWeeklySummaryStatusFilter.appendChild(
+      new Option(
+        status === "NO STATUS" ? "No Status" : status[0] + status.slice(1).toLowerCase(),
+        status,
+      ),
+    );
+  });
+  if (statusOptions.has(previousStatus) || previousStatus === "") {
+    els.momWeeklySummaryStatusFilter.value = previousStatus;
+  } else {
+    els.momWeeklySummaryStatusFilter.value = "";
+  }
+
+  const selectedStatus = els.momWeeklySummaryStatusFilter.value;
   if (selectedStatus && statusIndex >= 0) {
     rows = rows.filter((row) => {
       const status = String(row[statusIndex] ?? "").trim().toUpperCase();
@@ -8898,12 +8944,12 @@ function renderMomWeeklySummary(rows, resetFilters = false) {
     return;
   }
 
-  const rowGroups = getMomRowGroups();
+  const summaryRowGroups = getMomRowGroups();
   metrics.concerns.forEach((concernRow) => {
     const row = document.createElement("tr");
     const rowIndex = getStateRowIndex(concernRow);
     const dateValue = String(concernRow[metrics.indexes[0]] ?? "").trim() ||
-      rowGroups.get(rowIndex)?.value ||
+      summaryRowGroups.get(rowIndex)?.value ||
       weekLabel;
     const values = metrics.indexes.map((columnIndex) =>
       String(concernRow[columnIndex] ?? "").trim() || "—"
