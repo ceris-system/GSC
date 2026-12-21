@@ -5556,18 +5556,26 @@ Deno.serve(async (request: Request) => {
         availmentSerial,
         eligibility,
       ]];
-      const appendQuery = new URLSearchParams({
+      let nextRowNumber = 3;
+      for (let index = 2; index < manualRows.length; index += 1) {
+        if (!manualRows[index]?.some(hasCellData)) {
+          nextRowNumber = index + 1;
+          break;
+        }
+        nextRowNumber = index + 2;
+      }
+      const nextRowRange = sheetRange(
+        manualSheetName,
+        `A${nextRowNumber}:I${nextRowNumber}`,
+      );
+      const valueQuery = new URLSearchParams({
         valueInputOption: "USER_ENTERED",
-        insertDataOption: "INSERT_ROWS",
       });
       await googleApi(
-        `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${
-          sheetRange(manualSheetName, "A3:I")
-        }:append?${appendQuery}`,
+        `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${nextRowRange}?${valueQuery}`,
         {
-          method: "POST",
+          method: "PUT",
           body: JSON.stringify({
-            range: `${sheetRange(manualSheetName, "A3:I")}`,
             majorDimension: "ROWS",
             values: rowValues,
           }),
