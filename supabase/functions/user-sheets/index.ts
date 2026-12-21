@@ -5445,13 +5445,43 @@ Deno.serve(async (request: Request) => {
       }
       if (mode === "delete") {
         const rowNumber = Number(body.rowNumber);
-        if (!Number.isInteger(rowNumber) || rowNumber < 2) {
+        const empCode = String(body.empCode || "").trim().toUpperCase();
+        const violation = String(body.violation || "").trim().toUpperCase();
+        if (!Number.isInteger(rowNumber) || rowNumber < 3) {
           throw new HttpError(400, "Choose a valid manual entry.");
         }
         const sheetProperties = manualSheet!.properties!;
         const sheetId = sheetProperties.sheetId;
         if (typeof sheetId !== "number") {
           throw new HttpError(500, "Could not determine the IDR MANUAL tab.");
+        }
+        if (empCode && violation) {
+          const matchingRowIndex = manualRows.findIndex((row, index) =>
+            index >= 2 &&
+            String(row[0] ?? "").trim().toUpperCase() === empCode &&
+            String(row[3] ?? "").trim().toUpperCase() === violation
+          );
+          if (matchingRowIndex >= 2) {
+            await googleApi(
+              `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}:batchUpdate`,
+              {
+                method: "POST",
+                body: JSON.stringify({
+                  requests: [{
+                    deleteDimension: {
+                      range: {
+                        sheetId,
+                        dimension: "ROWS",
+                        startIndex: matchingRowIndex,
+                        endIndex: matchingRowIndex + 1,
+                      },
+                    },
+                  }],
+                }),
+              },
+            );
+            return jsonResponse({ deleted: true });
+          }
         }
         await googleApi(
           `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}:batchUpdate`,

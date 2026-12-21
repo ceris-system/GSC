@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v444",
-  "./styles.css?v=pwa-v444",
+  "./app.js?v=pwa-v445",
+  "./styles.css?v=pwa-v445",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -13944,7 +13944,11 @@ function renderQualifyManualRecords(rows = state.qualifyManualRecords) {
     deleteButton.innerHTML =
       `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="m6 7 1 14h10l1-14M9 7V4h6v3"/></svg>`;
     deleteButton.addEventListener("click", () =>
-      deleteQualifyManualEntry(originalIndex + 3)
+      deleteQualifyManualEntry(
+        originalIndex + 3,
+        String(row[0] ?? "").trim(),
+        String(row[3] ?? "").trim(),
+      )
     );
     actionCell.appendChild(deleteButton);
     tableRow.appendChild(actionCell);
@@ -13953,7 +13957,7 @@ function renderQualifyManualRecords(rows = state.qualifyManualRecords) {
   els.qualifyManualTableBody.replaceChildren(fragment);
 }
 
-async function deleteQualifyManualEntry(rowNumber) {
+async function deleteQualifyManualEntry(rowNumber, empCode = "", violation = "") {
   const confirmed = await confirmModal(
     "Delete this manual qualification entry?",
   );
@@ -13962,6 +13966,8 @@ async function deleteQualifyManualEntry(rowNumber) {
     await api("qualifyManualData", {
       mode: "delete",
       rowNumber,
+      empCode,
+      violation,
     });
     await loadQualifyManualRecords();
   } catch (error) {
