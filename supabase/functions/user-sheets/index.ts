@@ -5538,43 +5538,36 @@ Deno.serve(async (request: Request) => {
         : "NOT ELIGIBLE";
 
       const manualSheetName = manualSheet!.properties!.title!;
-      const rowIndex = Math.max(
-        1,
-        manualRows.length,
-      );
-      const rowValues = [
-        { userEnteredValue: { stringValue: empCode } },
-        { userEnteredValue: { stringValue: fullname } },
-        { userEnteredValue: { stringValue: mikaStatus } },
-        { userEnteredValue: { stringValue: violation } },
-        { userEnteredValue: { numberValue: incidentSerial } },
-        { userEnteredValue: { numberValue: offenseNumber } },
-        { userEnteredValue: { stringValue: leftDays } },
-        { userEnteredValue: { numberValue: availmentSerial } },
-        { userEnteredValue: { stringValue: eligibility } },
-      ];
+      const rowValues = [[
+        empCode,
+        fullname,
+        mikaStatus,
+        violation,
+        incidentSerial,
+        offenseNumber,
+        leftDays,
+        availmentSerial,
+        eligibility,
+      ]];
+      const appendQuery = new URLSearchParams({
+        valueInputOption: "USER_ENTERED",
+        insertDataOption: "INSERT_ROWS",
+      });
       await googleApi(
-        `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}:batchUpdate`,
+        `spreadsheets/${encodeURIComponent(qualifySpreadsheetId)}/values/${
+          sheetRange(manualSheetName, "A:I")
+        }:append?${appendQuery}`,
         {
           method: "POST",
           body: JSON.stringify({
-            requests: [{
-              updateCells: {
-                start: {
-                  sheetId: manualSheet!.properties!.sheetId,
-                  rowIndex,
-                  columnIndex: 0,
-                },
-                rows: [{ values: rowValues }],
-                fields: "userEnteredValue",
-              },
-            }],
+            range: `${sheetRange(manualSheetName, "A:I")}`,
+            majorDimension: "ROWS",
+            values: rowValues,
           }),
         },
       );
       return jsonResponse({
         saved: true,
-        rowNumber: rowIndex + 1,
       });
     }
 
