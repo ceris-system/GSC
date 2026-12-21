@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v412",
-  "./styles.css?v=pwa-v412",
+  "./app.js?v=pwa-v413",
+  "./styles.css?v=pwa-v413",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1339,6 +1339,8 @@ const els = {
   qualifySummaryExpired: document.querySelector("#qualifySummaryExpired"),
   qualifySummaryStatusBody: document.querySelector("#qualifySummaryStatusBody"),
   qualifySummaryViolationBody: document.querySelector("#qualifySummaryViolationBody"),
+  qualifySummaryChart: document.querySelector("#qualifySummaryChart"),
+  qualifySummaryChartLegend: document.querySelector("#qualifySummaryChartLegend"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
   idrSummaryHead: document.querySelector("#idrSummaryHead"),
   idrSummaryBody: document.querySelector("#idrSummaryBody"),
@@ -13519,6 +13521,23 @@ function renderQualifySummary() {
   els.qualifySummaryEligible.textContent = String(eligibleCount);
   els.qualifySummaryNotEligible.textContent = String(notEligibleCount);
   els.qualifySummaryExpired.textContent = String(expiredCount);
+  const chartColors = new Map([
+    ["ELIGIBLE", "#15803d"],
+    ["NOT ELIGIBLE", "#b42318"],
+    ["EXPIRED", "#7c3aed"],
+  ]);
+  render3dPieChart(
+    els.qualifySummaryChart,
+    els.qualifySummaryChartLegend,
+    [
+      { label: "ELIGIBLE", value: eligibleCount },
+      { label: "NOT ELIGIBLE", value: notEligibleCount },
+      { label: "EXPIRED", value: expiredCount },
+    ],
+    chartColors,
+    "NO QUALIFICATION DATA",
+    `Three-dimensional qualification eligibility chart, total ${records.length}`,
+  );
 
   const statusCounts = new Map();
   const violationCounts = new Map();

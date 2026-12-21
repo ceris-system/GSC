@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v412" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v413" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -922,6 +922,15 @@
               <strong id="qualifySummaryExpired">0</strong>
             </article>
           </div>
+          <section class="qualify-summary-chart-panel" aria-label="Qualification eligibility 3D pie chart">
+            <div>
+              <h3>Eligibility Breakdown</h3>
+              <div class="qualify-summary-chart-scroll">
+                <svg id="qualifySummaryChart" class="summary-3d-pie-chart" role="img" aria-label="Three-dimensional qualification eligibility chart"></svg>
+              </div>
+            </div>
+            <ul id="qualifySummaryChartLegend" class="attendance-summary-chart-legend"></ul>
+          </section>
           <div class="qualify-summary-tables">
             <section>
               <h3>By MIKA Status</h3>
@@ -1621,6 +1630,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v412"></script>
+    <script src="app.js?v=pwa-v413"></script>
   </body>
 </html>
