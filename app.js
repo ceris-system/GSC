@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v385",
-  "./styles.css?v=pwa-v385",
+  "./app.js?v=pwa-v386",
+  "./styles.css?v=pwa-v386",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1533,6 +1533,9 @@ const els = {
   summaryReportPrintButton: document.querySelector("#summaryReportPrintButton"),
   summaryReportPanel: document.querySelector("#summaryReportPanel"),
   summaryReportLegendTitle: document.querySelector("#summaryReportLegendTitle"),
+  momWeeklySummaryChartPanel: document.querySelector("#momWeeklySummaryChartPanel"),
+  momWeeklySummaryChart: document.querySelector("#momWeeklySummaryChart"),
+  momWeeklySummaryChartLegend: document.querySelector("#momWeeklySummaryChartLegend"),
   closeSummaryReportButton: document.querySelector("#closeSummaryReportButton"),
   summaryReportHead: document.querySelector("#summaryReportHead"),
   summaryReportBody: document.querySelector("#summaryReportBody"),
@@ -8765,6 +8768,7 @@ function renderMomWeeklySummary(rows) {
     `M.O.M. WEEKLY SUMMARY - ${weekLabel.toUpperCase()}`;
   els.summaryReportLegendTitle.textContent = "WEEKLY TOTALS";
   els.summaryReportPrintButton.classList.remove("hidden");
+  els.momWeeklySummaryChartPanel.classList.remove("hidden");
   els.summaryReportHead.replaceChildren();
   els.summaryReportBody.replaceChildren();
   els.summaryReportLegend.replaceChildren();
@@ -8796,6 +8800,28 @@ function renderMomWeeklySummary(rows) {
     item.append(metricLabel, metricValue);
     els.summaryReportLegend.appendChild(item);
   });
+
+  const categorizedTotal = metrics.counts.pending + metrics.counts.ongoing +
+    metrics.counts.done;
+  const momStatusColors = new Map([
+    ["PENDING", "#f59e0b"],
+    ["ONGOING", "#315dc5"],
+    ["DONE", "#15803d"],
+    ["NO STATUS", "#94a3b8"],
+  ]);
+  render3dPieChart(
+    els.momWeeklySummaryChart,
+    els.momWeeklySummaryChartLegend,
+    [
+      { label: "PENDING", value: metrics.counts.pending },
+      { label: "ONGOING", value: metrics.counts.ongoing },
+      { label: "DONE", value: metrics.counts.done },
+      { label: "NO STATUS", value: Math.max(0, metrics.total - categorizedTotal) },
+    ],
+    momStatusColors,
+    "NO WEEKLY CONCERNS",
+    `Three-dimensional pie chart of weekly concern statuses, total ${metrics.total}`,
+  );
 
   MOM_EDITABLE_HEADERS.forEach((header) => {
     const cell = document.createElement("th");
@@ -8865,6 +8891,7 @@ function printMomWeeklySummary() {
 
 function renderSummaryReport(rows) {
   els.summaryReportDialog.classList.remove("mom-weekly-summary-dialog");
+  els.momWeeklySummaryChartPanel.classList.add("hidden");
   els.summaryReportPanel.setAttribute("aria-label", "Attendance summary report");
   els.summaryReportDialogTitle.textContent = "SUMMARY REPORT";
   els.summaryReportLegendTitle.textContent = "Legend";

@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v385" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v386" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -736,6 +736,16 @@
             <h3 id="summaryReportLegendTitle">Legend</h3>
             <div id="summaryReportLegend" class="summary-report-legend-items"></div>
           </div>
+          <section id="momWeeklySummaryChartPanel" class="attendance-summary-chart-panel mom-weekly-summary-chart-panel hidden" aria-labelledby="momWeeklySummaryChartTitle">
+            <h3 id="momWeeklySummaryChartTitle">CONCERN STATUS BREAKDOWN</h3>
+            <p class="attendance-summary-chart-subtitle">3D pie | weekly concern status</p>
+            <div class="mom-weekly-summary-chart-content">
+              <div class="attendance-summary-chart-scroll">
+                <svg id="momWeeklySummaryChart" class="summary-3d-pie-chart" role="img" aria-label="Three-dimensional weekly concern status chart"></svg>
+              </div>
+              <ul id="momWeeklySummaryChartLegend" class="attendance-summary-chart-legend"></ul>
+            </div>
+          </section>
         </section>
       </dialog>
       <dialog id="idrSummaryDialog" class="summary-report-dialog" aria-labelledby="idrSummaryDialogTitle">
@@ -1508,6 +1518,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v385"></script>
+    <script src="app.js?v=pwa-v386"></script>
   </body>
 </html>
