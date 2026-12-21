@@ -1157,6 +1157,38 @@ body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .table-t
   min-height: 36px !important;
   flex-wrap: nowrap !important;
 }
+body.idr-dashboard-toolbar-active .table-toolbar.summary-toolbar-layout .table-toolbar-actions button {
+  flex: 1 1 0 !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  padding-inline: 5px !important;
+}
+body.idr-dashboard-toolbar-active .attendance-toolbar-group {
+  width: 520px !important;
+  max-width: 520px !important;
+  display: grid !important;
+  grid-template-columns: minmax(260px, 1fr) 150px;
+  gap: 8px;
+}
+body.idr-dashboard-toolbar-active .attendance-toolbar-group .search-wrap,
+body.idr-dashboard-toolbar-active .search-wrap {
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  flex: initial !important;
+}
+body.idr-dashboard-toolbar-active .idr-year-filter {
+  width: 150px !important;
+  max-width: 150px !important;
+  flex: 0 0 150px !important;
+}
+body.idr-dashboard-toolbar-active .stats-grid {
+  width: 520px !important;
+  max-width: 520px !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+}
 body.idr-dashboard-toolbar-active .search-wrap {
   width: 100%;
   max-width: none;
