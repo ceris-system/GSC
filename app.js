@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v413",
-  "./styles.css?v=pwa-v413",
+  "./app.js?v=pwa-v414",
+  "./styles.css?v=pwa-v414",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1339,6 +1339,7 @@ const els = {
   qualifySummaryExpired: document.querySelector("#qualifySummaryExpired"),
   qualifySummaryStatusBody: document.querySelector("#qualifySummaryStatusBody"),
   qualifySummaryViolationBody: document.querySelector("#qualifySummaryViolationBody"),
+  qualifySummaryOffenseBody: document.querySelector("#qualifySummaryOffenseBody"),
   qualifySummaryChart: document.querySelector("#qualifySummaryChart"),
   qualifySummaryChartLegend: document.querySelector("#qualifySummaryChartLegend"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
@@ -13541,6 +13542,7 @@ function renderQualifySummary() {
 
   const statusCounts = new Map();
   const violationCounts = new Map();
+  const offenseCounts = new Map();
   records.forEach((record) => {
     const status = record.mikaStatus || "NO STATUS";
     statusCounts.set(status, (statusCounts.get(status) || 0) + 1);
@@ -13556,6 +13558,24 @@ function renderQualifySummary() {
     count.total += 1;
     if (record.eligibility === "ELIGIBLE") count.eligible += 1;
     if (record.eligibility === "NOT ELIGIBLE") count.notEligible += 1;
+
+    const offense = Number(record.offenseNumber) || 1;
+    const offenseLabel = offense === 1
+      ? "1st Offense"
+      : offense === 2
+      ? "2nd Offense"
+      : `${offense}th Offense`;
+    if (!offenseCounts.has(offenseLabel)) {
+      offenseCounts.set(offenseLabel, {
+        total: 0,
+        eligible: 0,
+        notEligible: 0,
+      });
+    }
+    const offenseCount = offenseCounts.get(offenseLabel);
+    offenseCount.total += 1;
+    if (record.eligibility === "ELIGIBLE") offenseCount.eligible += 1;
+    if (record.eligibility === "NOT ELIGIBLE") offenseCount.notEligible += 1;
   });
 
   const statusFragment = document.createDocumentFragment();
@@ -13607,6 +13627,38 @@ function renderQualifySummary() {
     cell.textContent = "No records.";
     row.appendChild(cell);
     els.qualifySummaryViolationBody.replaceChildren(row);
+  }
+
+  const offenseFragment = document.createDocumentFragment();
+  [...offenseCounts.entries()]
+    .sort(([a], [b]) => {
+      const getNumber = (label) =>
+        Number(String(label).match(/\d+/)?.[0]) || 999;
+      return getNumber(a) - getNumber(b);
+    })
+    .forEach(([offense, count]) => {
+      const row = document.createElement("tr");
+      [
+        offense,
+        String(count.total),
+        String(count.eligible),
+        String(count.notEligible),
+      ].forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      offenseFragment.appendChild(row);
+    });
+  els.qualifySummaryOffenseBody.replaceChildren(offenseFragment);
+  if (!offenseCounts.size) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 4;
+    cell.className = "qualify-empty";
+    cell.textContent = "No records.";
+    row.appendChild(cell);
+    els.qualifySummaryOffenseBody.replaceChildren(row);
   }
 }
 

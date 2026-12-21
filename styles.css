@@ -1734,7 +1734,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .qualify-summary-expired strong { color: #7c3aed; }
 .qualify-summary-tables {
   display: grid;
-  grid-template-columns: minmax(180px, .55fr) minmax(420px, 1.45fr);
+  grid-template-columns: minmax(180px, .75fr) minmax(420px, 1.35fr) minmax(220px, .65fr);
   gap: 12px;
   min-height: 0;
 }
