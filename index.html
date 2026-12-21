@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v415" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v416" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -932,7 +932,7 @@
             <ul id="qualifySummaryChartLegend" class="attendance-summary-chart-legend"></ul>
           </section>
           <div class="qualify-summary-tables">
-            <section>
+            <section class="qualify-summary-status-section">
               <h3>By MIKA Status</h3>
               <div class="qualify-summary-table-scroll">
                 <table class="qualify-summary-table">
@@ -941,21 +941,21 @@
                 </table>
               </div>
             </section>
-            <section>
-              <h3>By Violation</h3>
-              <div class="qualify-summary-table-scroll">
-                <table class="qualify-summary-table">
-                  <thead><tr><th>VIOLATION</th><th>TOTAL</th><th>ELIGIBLE</th><th>NOT ELIGIBLE</th></tr></thead>
-                  <tbody id="qualifySummaryViolationBody"></tbody>
-                </table>
-              </div>
-            </section>
-            <section>
+            <section class="qualify-summary-offense-section">
               <h3>By No. of Offense</h3>
               <div class="qualify-summary-table-scroll">
                 <table class="qualify-summary-table">
                   <thead><tr><th>NO. OF OFFENSE</th><th>TOTAL</th><th>ELIGIBLE</th><th>NOT ELIGIBLE</th></tr></thead>
                   <tbody id="qualifySummaryOffenseBody"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="qualify-summary-violation-section">
+              <h3>By Violation</h3>
+              <div class="qualify-summary-table-scroll">
+                <table class="qualify-summary-table">
+                  <thead><tr><th>VIOLATION</th><th>TOTAL</th><th>ELIGIBLE</th><th>NOT ELIGIBLE</th></tr></thead>
+                  <tbody id="qualifySummaryViolationBody"></tbody>
                 </table>
               </div>
             </section>
@@ -1639,6 +1639,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v415"></script>
+    <script src="app.js?v=pwa-v416"></script>
   </body>
 </html>

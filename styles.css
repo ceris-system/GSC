@@ -1734,9 +1734,17 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .qualify-summary-expired strong { color: #7c3aed; }
 .qualify-summary-tables {
   display: grid;
-  grid-template-columns: minmax(180px, .75fr) minmax(420px, 1.35fr) minmax(220px, .65fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   min-height: 0;
+}
+.qualify-summary-status-section,
+.qualify-summary-offense-section {
+  min-width: 0;
+}
+.qualify-summary-violation-section {
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 .qualify-summary-chart-panel {
   min-height: 210px;
@@ -3408,6 +3416,9 @@ dialog.admin-confirm-dialog .dialog-actions { margin-top: 18px; }
   }
   .qualify-summary-tables {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .qualify-summary-violation-section {
+    grid-column: 1;
   }
   #attendanceSummaryDialog {
     width: calc(100vw - 24px);
