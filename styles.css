@@ -1251,6 +1251,11 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
+  width: calc(100% - 24px);
+  max-width: calc(100% - 24px);
+  padding-right: 24px;
+}
+.table-card.attendance-table .table-toolbar {
   padding-right: 24px;
 }
 .attendance-toolbar-group .search-wrap { flex: 1 1 280px; min-width: 0; }
@@ -1260,6 +1265,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   align-items: center;
   width: auto;
   min-width: 0;
+  max-width: calc(100% - 24px);
   min-height: 42px;
   overflow: hidden;
   box-sizing: border-box;
@@ -3253,7 +3259,16 @@ dialog.admin-confirm-dialog .dialog-actions { margin-top: 18px; }
   }
   .attendance-toolbar-group { width: 100%; min-width: 0; flex-wrap: wrap; }
   .attendance-toolbar-group .search-wrap { flex-basis: 0; }
-  .attendance-year-end-notice { flex: 1 1 100%; width: 100%; }
+  .attendance-toolbar-group {
+    width: 100%;
+    max-width: 100%;
+  }
+  .attendance-year-end-notice {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+    margin-right: 0;
+  }
   .source-bar label { flex-basis: 100%; }
   .summary-report-dialog-header { min-height: 56px; padding: 9px 14px; }
   .summary-report-panel { padding: 10px 12px; }
