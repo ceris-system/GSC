@@ -14028,89 +14028,102 @@ async function loadMfrAttendanceData() {
   ];
   try {
     let completedRequests = 0;
-    const resultGroups = await Promise.all(sourceRequests.map(async (request) => {
-      const { source, sheetName, kind } = request;
-      const requestCount = kind === "attendanceBatch"
-        ? request.requests.length
-        : 1;
-      let timeoutId;
-      try {
-        const payload = await Promise.race([
-          kind === "attendanceBatch"
-            ? api("attendanceValuesBatch", {
-              category: source.category,
-              spreadsheetId: source.spreadsheetId,
-              sheetNames: request.requests.map((item) => item.sheetName),
-            })
-            : api("values", {
-              category: source.category,
-              spreadsheetId: source.spreadsheetId,
-              sheetName,
+    const resultGroups = [];
+    const requestBatchSize = 2;
+    for (
+      let startIndex = 0;
+      startIndex < sourceRequests.length;
+      startIndex += requestBatchSize
+    ) {
+      const requestBatch = sourceRequests.slice(
+        startIndex,
+        startIndex + requestBatchSize,
+      );
+      const batchResults = await Promise.all(requestBatch.map(async (request) => {
+        const { source, sheetName, kind } = request;
+        const requestCount = kind === "attendanceBatch"
+          ? request.requests.length
+          : 1;
+        let timeoutId;
+        try {
+          const payload = await Promise.race([
+            kind === "attendanceBatch"
+              ? api("attendanceValuesBatch", {
+                category: source.category,
+                spreadsheetId: source.spreadsheetId,
+                sheetNames: request.requests.map((item) => item.sheetName),
+              })
+              : api("values", {
+                category: source.category,
+                spreadsheetId: source.spreadsheetId,
+                sheetName,
+              }),
+            new Promise((resolve, reject) => {
+              timeoutId = setTimeout(
+                () => reject(new Error("The sheet request timed out after 45 seconds.")),
+                45_000,
+              );
             }),
-          new Promise((resolve, reject) => {
-            timeoutId = setTimeout(
-              () => reject(new Error("The sheet request timed out after 45 seconds.")),
-              45_000,
-            );
-          }),
-        ]);
-        if (kind === "attendanceBatch") {
-          return request.requests.map((item) => {
-            try {
-              const sheetPayload = payload?.sheets?.[item.sheetName];
-              if (!sheetPayload) {
-                throw new Error(
-                  `The batch response did not include "${item.sheetName}".`,
-                );
+          ]);
+          if (kind === "attendanceBatch") {
+            return request.requests.map((item) => {
+              try {
+                const sheetPayload = payload?.sheets?.[item.sheetName];
+                if (!sheetPayload) {
+                  throw new Error(
+                    `The batch response did not include "${item.sheetName}".`,
+                  );
+                }
+                return {
+                  ...item,
+                  kind: "attendance",
+                  data: parseMfrAttendanceSheet(
+                    item.source,
+                    item.sheetName,
+                    sheetPayload,
+                  ),
+                };
+              } catch (error) {
+                return {
+                  ...item,
+                  kind: "attendance",
+                  error,
+                  errorMessage: error instanceof Error
+                    ? error.message
+                    : String(error),
+                };
               }
-              return {
-                ...item,
-                kind: "attendance",
-                data: parseMfrAttendanceSheet(
-                  item.source,
-                  item.sheetName,
-                  sheetPayload,
-                ),
-              };
-            } catch (error) {
-              return {
-                ...item,
-                kind: "attendance",
-                error,
-                errorMessage: error instanceof Error
-                  ? error.message
-                  : String(error),
-              };
-            }
-          });
+            });
+          }
+          const data = kind === "attendance"
+            ? parseMfrAttendanceSheet(source, sheetName, payload)
+            : kind === "plantilla"
+            ? parseMfrPlantillaData(request, payload)
+            : parseMfrTardinessSheet(sheetName, payload);
+          return [{ ...request, data }];
+        } catch (error) {
+          const errorMessage = error instanceof Error
+            ? error.message
+            : String(error);
+          return kind === "attendanceBatch"
+            ? request.requests.map((item) => ({
+              ...item,
+              kind: "attendance",
+              error,
+              errorMessage,
+            }))
+            : [{ ...request, error, errorMessage }];
+        } finally {
+          clearTimeout(timeoutId);
+          completedRequests += requestCount;
+          if (loadToken === state.mfrLoadToken) {
+            els.mfrNotice.textContent =
+              `LOADING ASSIGNED ATTENDANCE, PLANTILLA, AND TARDINESS TABS (${completedRequests}/${totalTabRequests})...`;
+          }
         }
-        const data = kind === "attendance"
-          ? parseMfrAttendanceSheet(source, sheetName, payload)
-          : kind === "plantilla"
-          ? parseMfrPlantillaData(request, payload)
-          : parseMfrTardinessSheet(sheetName, payload);
-        return [{ ...request, data }];
-      } catch (error) {
-        const errorMessage = error instanceof Error
-          ? error.message
-          : String(error);
-        return kind === "attendanceBatch"
-          ? request.requests.map((item) => ({
-            ...item,
-            kind: "attendance",
-            error,
-            errorMessage,
-          }))
-          : [{ ...request, error, errorMessage }];
-      } finally {
-        clearTimeout(timeoutId);
-        completedRequests += requestCount;
-        if (loadToken === state.mfrLoadToken) {
-          els.mfrNotice.textContent =
-            `LOADING ASSIGNED ATTENDANCE, PLANTILLA, AND TARDINESS TABS (${completedRequests}/${totalTabRequests})...`;
-        }
-      }
-    }));
+      }));
+      resultGroups.push(...batchResults);
+    }
     const results = resultGroups.flat();
     if (loadToken !== state.mfrLoadToken) return;
 
@@ -15039,6 +15052,7 @@ function renderMfrMonthlyReport() {
 
 function setMfrNotice(message, errors = []) {
   els.mfrNotice.textContent = String(message ?? "").toUpperCase();
+  els.mfrLoadErrorsPanel.open = errors.length > 0;
   els.mfrLoadErrorsList.replaceChildren();
   errors.forEach(({ sourceName, sheetName, message: errorMessage }) => {
     const item = document.createElement("li");
