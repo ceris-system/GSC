@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#17233c" />
     <title>Sign in | Apps</title>
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v119" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v120" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-page">
@@ -25,7 +25,12 @@
         <label for="usernameInput">Username</label>
         <input id="usernameInput" name="username" type="text" autocomplete="username" autocapitalize="none" required />
         <label for="passwordInput">Password</label>
-        <input id="passwordInput" name="password" type="password" autocomplete="current-password" maxlength="72" required />
+        <div class="password-field">
+          <input id="passwordInput" name="password" type="password" autocomplete="current-password" maxlength="72" required />
+          <button class="password-toggle" type="button" data-password-toggle="passwordInput" aria-label="Show password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c5.5 0 9.5 5.2 9.5 7S17.5 19 12 19 2.5 13.8 2.5 12 6.5 5 12 5Zm0 2.5A4.5 4.5 0 1 0 12 16a4.5 4.5 0 0 0 0-9Zm0 2.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/><path class="eye-slash" d="M4 4l16 16"/></svg>
+          </button>
+        </div>
         <p id="loginMessage" class="form-message" role="status" aria-live="polite"></p>
         <button id="loginButton" class="primary-button auth-submit" type="submit">Sign in</button>
         <button id="forgotPasswordButton" class="auth-recovery-link" type="button" aria-expanded="false" aria-controls="forgotPasswordForm">Forgot password?</button>
@@ -37,9 +42,19 @@
           <span>Your administrator's temporary password can only be used once. Choose at least 6 characters.</span>
         </div>
         <label for="newPasswordInput">New password</label>
-        <input id="newPasswordInput" name="newPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
+        <div class="password-field">
+          <input id="newPasswordInput" name="newPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
+          <button class="password-toggle" type="button" data-password-toggle="newPasswordInput" aria-label="Show password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c5.5 0 9.5 5.2 9.5 7S17.5 19 12 19 2.5 13.8 2.5 12 6.5 5 12 5Zm0 2.5A4.5 4.5 0 1 0 12 16a4.5 4.5 0 0 0 0-9Zm0 2.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/><path class="eye-slash" d="M4 4l16 16"/></svg>
+          </button>
+        </div>
         <label for="confirmPasswordInput">Confirm new password</label>
-        <input id="confirmPasswordInput" name="confirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
+        <div class="password-field">
+          <input id="confirmPasswordInput" name="confirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
+          <button class="password-toggle" type="button" data-password-toggle="confirmPasswordInput" aria-label="Show password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c5.5 0 9.5 5.2 9.5 7S17.5 19 12 19 2.5 13.8 2.5 12 6.5 5 12 5Zm0 2.5A4.5 4.5 0 1 0 12 16a4.5 4.5 0 0 0 0-9Zm0 2.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/><path class="eye-slash" d="M4 4l16 16"/></svg>
+          </button>
+        </div>
         <p id="passwordMessage" class="form-message" role="status" aria-live="polite"></p>
         <button id="changePasswordButton" class="primary-button auth-submit" type="submit">Update password</button>
       </form>
@@ -48,11 +63,26 @@
         <label for="resetUsernameInput">Username</label>
         <input id="resetUsernameInput" name="username" type="text" autocomplete="username" autocapitalize="none" minlength="3" maxlength="30" required />
         <label for="resetTemporaryPasswordInput">Temporary password</label>
-        <input id="resetTemporaryPasswordInput" name="temporaryPassword" type="password" autocomplete="current-password" maxlength="72" required />
+        <div class="password-field">
+          <input id="resetTemporaryPasswordInput" name="temporaryPassword" type="password" autocomplete="current-password" maxlength="72" required />
+          <button class="password-toggle" type="button" data-password-toggle="resetTemporaryPasswordInput" aria-label="Show password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c5.5 0 9.5 5.2 9.5 7S17.5 19 12 19 2.5 13.8 2.5 12 6.5 5 12 5Zm0 2.5A4.5 4.5 0 1 0 12 16a4.5 4.5 0 0 0 0-9Zm0 2.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/><path class="eye-slash" d="M4 4l16 16"/></svg>
+          </button>
+        </div>
         <label for="resetNewPasswordInput">New password</label>
-        <input id="resetNewPasswordInput" name="newPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
+        <div class="password-field">
+          <input id="resetNewPasswordInput" name="newPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
+          <button class="password-toggle" type="button" data-password-toggle="resetNewPasswordInput" aria-label="Show password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c5.5 0 9.5 5.2 9.5 7S17.5 19 12 19 2.5 13.8 2.5 12 6.5 5 12 5Zm0 2.5A4.5 4.5 0 1 0 12 16a4.5 4.5 0 0 0 0-9Zm0 2.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/><path class="eye-slash" d="M4 4l16 16"/></svg>
+          </button>
+        </div>
         <label for="resetConfirmPasswordInput">Confirm new password</label>
-        <input id="resetConfirmPasswordInput" name="confirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
+        <div class="password-field">
+          <input id="resetConfirmPasswordInput" name="confirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required />
+          <button class="password-toggle" type="button" data-password-toggle="resetConfirmPasswordInput" aria-label="Show password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c5.5 0 9.5 5.2 9.5 7S17.5 19 12 19 2.5 13.8 2.5 12 6.5 5 12 5Zm0 2.5A4.5 4.5 0 1 0 12 16a4.5 4.5 0 0 0 0-9Zm0 2.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/><path class="eye-slash" d="M4 4l16 16"/></svg>
+          </button>
+        </div>
         <p id="forgotPasswordMessage" class="form-message" role="status" aria-live="polite"></p>
         <button id="resetPasswordSubmitButton" class="primary-button auth-submit" type="submit">Reset password</button>
         <button id="backToSignInButton" class="auth-recovery-link" type="button">Back to sign in</button>
@@ -62,6 +92,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./login.js?v=login-v7"></script>
+    <script src="./login.js?v=login-v8"></script>
   </body>
 </html>

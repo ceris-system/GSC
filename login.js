@@ -17,6 +17,17 @@ let authenticatedUser = null;
 const loginTitle = "Welcome back";
 const loginDescription = "Sign in with the username and password provided by your administrator.";
 
+document.querySelectorAll("[data-password-toggle]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const input = document.getElementById(button.dataset.passwordToggle);
+    if (!input) return;
+    const showing = input.type === "text";
+    input.type = showing ? "password" : "text";
+    button.setAttribute("aria-pressed", String(!showing));
+    button.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+  });
+});
+
 function showMessage(element, message, isError = true) {
   element.textContent = message;
   element.classList.toggle("error", isError);
