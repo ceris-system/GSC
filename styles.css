@@ -961,7 +961,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .stat-card strong { font-size: 23px; }
 .stat-card:last-child strong { font-size: 15px; }
 body.idr-dashboard-toolbar-active .stats-grid {
-  max-width: 760px;
+  max-width: 900px;
   gap: 10px;
   margin-top: 10px;
 }
@@ -1022,7 +1022,7 @@ body.idr-dashboard-toolbar-active .stat-card strong {
 .summary-toolbar-right { display: contents; }
 .table-toolbar.summary-toolbar-layout {
   display: grid;
-  grid-template-columns: minmax(0, 2.5fr) minmax(420px, 1fr);
+  grid-template-columns: minmax(0, 2.5fr) minmax(520px, 1fr);
   gap: 12px;
   height: auto;
   min-height: 68px;
@@ -1128,13 +1128,13 @@ body.idr-dashboard-toolbar-active .stat-card strong {
 body.idr-dashboard-toolbar-active .table-toolbar-actions {
   width: 100%;
   flex-wrap: nowrap;
-  justify-content: flex-end;
+  justify-content: stretch;
   gap: 6px;
 }
 body.idr-dashboard-toolbar-active .table-toolbar-actions button {
   max-width: none;
-  flex: 0 1 auto;
-  width: auto;
+  flex: 1 1 0;
+  width: 0;
   height: 36px;
   padding-inline: 8px;
   font-size: 9px;
@@ -1143,10 +1143,13 @@ body.idr-dashboard-toolbar-active .table-toolbar-actions button {
   text-overflow: ellipsis;
 }
 body.idr-dashboard-toolbar-active .search-wrap {
-  max-width: 260px;
+  width: 100%;
+  max-width: none;
+  flex: 1 1 auto;
 }
 body.idr-dashboard-toolbar-active .idr-year-filter {
   max-width: 150px;
+  flex: 0 0 150px;
 }
 .qualify-table th:last-child,
 .qualify-table td:last-child {
