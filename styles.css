@@ -1251,9 +1251,8 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
-  width: calc(100% - 24px);
-  max-width: calc(100% - 24px);
-  padding-right: 24px;
+  width: 100%;
+  max-width: 100%;
 }
 .table-card.attendance-table .table-toolbar {
   padding-right: 24px;
@@ -1261,9 +1260,9 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .attendance-toolbar-group .search-wrap { flex: 1 1 280px; min-width: 0; }
 .attendance-year-end-notice {
   display: flex;
-  flex: 2 1 820px;
+  flex: 0 1 620px;
   align-items: center;
-  width: auto;
+  width: 620px;
   min-width: 0;
   max-width: calc(100% - 24px);
   min-height: 42px;
