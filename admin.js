@@ -45,7 +45,6 @@ function dashboardCategoryLabel(category) {
   if (normalized === "DASHBOARD 4") return "IDR SUMMARY";
   if (normalized === "DASHBOARD 5") return "Employee Disciplinary and Attendance Incident Reports";
   if (normalized === "LEAVE MONITORING") return "LEAVE MONITORING";
-  if (normalized === "QUALIFY") return "QUALIFY";
   return label;
 }
 

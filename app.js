@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v400",
-  "./styles.css?v=pwa-v400",
+  "./app.js?v=pwa-v401",
+  "./styles.css?v=pwa-v401",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1039,8 +1039,7 @@ const BUILT_IN_DASHBOARD_TITLES = {
   "dashboard 2": "TARDINESS MONITORING",
   "dashboard 3": "ABSENT MONITORING",
   "leave monitoring": "LEAVE MONITORING",
-  "dashboard 5": "Employee Disciplinary and Attendance Incident Reports",
-  qualify: "QUALIFY"
+  "dashboard 5": "Employee Disciplinary and Attendance Incident Reports"
 };
 
 const state = {
@@ -1326,6 +1325,8 @@ const els = {
   idrSummaryButton: document.querySelector("#idrSummaryButton"),
   idrQualifyButton: document.querySelector("#idrQualifyButton"),
   idrSummaryDialog: document.querySelector("#idrSummaryDialog"),
+  qualifyDialog: document.querySelector("#qualifyDialog"),
+  closeQualifyButton: document.querySelector("#closeQualifyButton"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
   idrSummaryHead: document.querySelector("#idrSummaryHead"),
   idrSummaryBody: document.querySelector("#idrSummaryBody"),
@@ -1992,15 +1993,19 @@ els.idrSummaryAgingFilter.addEventListener("change", () =>
 );
 els.tableAddButton.addEventListener("click", () => openRowDialog());
 els.bulkDeleteLeaveButton.addEventListener("click", deleteSelectedLeaveRows);
-els.idrQualifyButton.addEventListener("click", () =>
-  selectDashboardView("qualify")
-);
+els.idrQualifyButton.addEventListener("click", () => {
+  els.qualifyDialog.showModal();
+});
 els.idrSummaryButton.addEventListener("click", () => {
   if (!isIdrSheet()) return;
   renderIdrDashboardSummaries();
   renderIdrSummary(filteredRows());
   els.idrSummaryDialog.showModal();
 });
+els.closeQualifyButton.addEventListener("click", () =>
+  els.qualifyDialog.close()
+);
+els.qualifyDialog.addEventListener("close", applyPendingAppUpdate);
 els.closeIdrSummaryButton.addEventListener("click", () =>
   els.idrSummaryDialog.close()
 );
