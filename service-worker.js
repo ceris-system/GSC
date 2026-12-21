@@ -1,10 +1,10 @@
-const CACHE_NAME = "madam-dashboard-pwa-v81";
+const CACHE_NAME = "madam-dashboard-pwa-v82";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./styles.css?v=pwa-v419",
-  "./app.js?v=pwa-v419",
+  "./styles.css?v=pwa-v420",
+  "./app.js?v=pwa-v420",
   "./pwa.js",
   "./supabase-config.js",
   "./supabase-client.js",

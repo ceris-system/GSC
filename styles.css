@@ -1722,8 +1722,23 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 }
 .qualify-summary-cards {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(180px, .9fr);
   gap: 10px;
+}
+.qualify-summary-mika-status {
+  min-width: 0;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.qualify-summary-mika-status h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.qualify-summary-mika-status .qualify-summary-table-scroll {
+  max-height: 92px;
 }
 .qualify-summary-card {
   display: grid;
@@ -1752,7 +1767,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   min-height: 0;
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(260px, .75fr) minmax(260px, .75fr) minmax(360px, 1.05fr);
+  grid-template-columns: minmax(260px, .75fr) minmax(520px, 1.25fr);
   grid-template-rows: minmax(220px, 1fr) minmax(220px, .8fr);
   gap: 12px;
 }
@@ -1768,7 +1783,7 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   grid-row: 1;
 }
 .qualify-summary-offense-section {
-  grid-column: 3;
+  grid-column: 2;
   grid-row: 1;
 }
 .qualify-summary-violation-section {
