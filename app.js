@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v401",
-  "./styles.css?v=pwa-v401",
+  "./app.js?v=pwa-v403",
+  "./styles.css?v=pwa-v403",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1327,6 +1327,7 @@ const els = {
   idrSummaryDialog: document.querySelector("#idrSummaryDialog"),
   qualifyDialog: document.querySelector("#qualifyDialog"),
   closeQualifyButton: document.querySelector("#closeQualifyButton"),
+  qualifyTableBody: document.querySelector("#qualifyTableBody"),
   closeIdrSummaryButton: document.querySelector("#closeIdrSummaryButton"),
   idrSummaryHead: document.querySelector("#idrSummaryHead"),
   idrSummaryBody: document.querySelector("#idrSummaryBody"),
@@ -1995,6 +1996,7 @@ els.tableAddButton.addEventListener("click", () => openRowDialog());
 els.bulkDeleteLeaveButton.addEventListener("click", deleteSelectedLeaveRows);
 els.idrQualifyButton.addEventListener("click", () => {
   els.qualifyDialog.showModal();
+  void loadQualifyRecords();
 });
 els.idrSummaryButton.addEventListener("click", () => {
   if (!isIdrSheet()) return;
@@ -4394,6 +4396,7 @@ function reloadForAppUpdate() {
     els.tardinessArchiveDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
+    els.qualifyDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
@@ -4434,6 +4437,7 @@ function applyPendingAppUpdate() {
     els.tardinessArchiveDialog.open ||
     els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
+    els.qualifyDialog.open ||
     els.attendanceSummaryDialog.open ||
     els.tardinessSummaryDialog.open || els.tardinessEntryDialog.open ||
     els.noticeDialog.open || els.dropdownOptionsDialog.open ||
@@ -13472,6 +13476,195 @@ async function deleteSelectedLeaveRows() {
     state.deletingRow = false;
     updateCrudControls();
     applyPendingAppUpdate();
+  }
+}
+
+async function loadQualifyRecords() {
+  els.qualifyTableBody.replaceChildren();
+  const loadingRow = document.createElement("tr");
+  const loadingCell = document.createElement("td");
+  loadingCell.colSpan = 9;
+  loadingCell.className = "qualify-empty";
+  loadingCell.textContent = "Loading qualification records...";
+  loadingRow.appendChild(loadingCell);
+  els.qualifyTableBody.appendChild(loadingRow);
+
+  try {
+    const qualifyData = await api("qualifyRecords", {
+      sheetName: state.sheetName,
+    });
+    const idrData = {
+      values: qualifyData.idrValues,
+      rawValues: qualifyData.idrRawValues,
+    };
+    const mikaData = {
+      values: qualifyData.mikaValues,
+      rawValues: qualifyData.mikaRawValues,
+    };
+    const idrValues = Array.isArray(idrData?.values) ? idrData.values : [];
+    const mikaValues = Array.isArray(mikaData?.values) ? mikaData.values : [];
+    const idrRawValues = Array.isArray(idrData?.rawValues)
+      ? idrData.rawValues
+      : idrValues;
+    const mikaRawValues = Array.isArray(mikaData?.rawValues)
+      ? mikaData.rawValues
+      : mikaValues;
+
+    const idrHeaderRow = detectHeaderRow(idrValues);
+    const mikaHeaderRow = detectHeaderRow(mikaValues);
+    const idrHeaders = idrHeaderRow
+      ? idrValues[idrHeaderRow - 1].map((value) => String(value ?? "").trim())
+      : [];
+    const mikaHeaders = mikaHeaderRow
+      ? mikaValues[mikaHeaderRow - 1].map((value) => String(value ?? "").trim())
+      : [];
+    const idrColumn = (aliases, fallbackIndex) => {
+      const index = idrHeaders.findIndex((header) =>
+        aliases.some((alias) => normalizeHeader(header) === normalizeHeader(alias))
+      );
+      return index >= 0 ? index : fallbackIndex;
+    };
+    const mikaStatusColumn = mikaHeaders.findIndex((header) =>
+      normalizeHeader(header) === "mikastatus"
+    );
+    const mikaEmpCodeColumn = mikaHeaders.findIndex((header) =>
+      ["empcode", "emploc", "empcode", "employeecode"].includes(
+        normalizeHeader(header),
+      )
+    );
+    const empCodeIndex = idrColumn(
+      ["EMPCODE", "EMPLOC", "EMPLOYEE CODE", "EMP CODE"],
+      1,
+    );
+    const fullNameIndex = idrColumn(
+      ["FULL NAME", "FULLNAME", "EMPLOYEE NAME", "NAME"],
+      2,
+    );
+    const violationIndex = idrColumn(
+      ["ARTICLE VIOLATION", "VIOLATION", "INFRACTIONS"],
+      10,
+    );
+    const incidentDateIndex = idrColumn(
+      ["OFFENSE/INCIDENT DATE", "OFFENSE DATE", "INCIDENT DATE", "DATE OF INCIDENT"],
+      5,
+    );
+    const mikaEmpIndex = mikaEmpCodeColumn >= 0 ? mikaEmpCodeColumn : 0;
+    const mikaStatusIndex = mikaStatusColumn >= 0 ? mikaStatusColumn : 4;
+
+    const mikaStatusByCode = new Map();
+    mikaValues.slice(mikaHeaderRow ? mikaHeaderRow : 0).forEach((row) => {
+      const empCode = String(row[mikaEmpIndex] ?? "").trim().toUpperCase();
+      if (!empCode || mikaStatusByCode.has(empCode)) return;
+      mikaStatusByCode.set(
+        empCode,
+        String(row[mikaStatusIndex] ?? "").trim().toUpperCase(),
+      );
+    });
+
+    const offenseCounts = new Map();
+    const records = [];
+    idrValues.slice(idrHeaderRow ? idrHeaderRow : 0).forEach((row, offset) => {
+      const rawRow = idrRawValues[
+        (idrHeaderRow ? idrHeaderRow : 0) + offset
+      ] || row;
+      const empCode = String(row[empCodeIndex] ?? "").trim().toUpperCase();
+      const fullName = String(row[fullNameIndex] ?? "").trim();
+      const violation = String(row[violationIndex] ?? "").trim();
+      if (!empCode || !violation) return;
+
+      const pairKey = `${empCode}\u001f${violation.toUpperCase()}`;
+      const offenseNumber = (offenseCounts.get(pairKey) || 0) + 1;
+      offenseCounts.set(pairKey, offenseNumber);
+
+      const incidentDate = parseDashboardDate(
+        row[incidentDateIndex],
+        rawRow[incidentDateIndex],
+      );
+      const periodDays = offenseNumber === 1
+        ? 60
+        : offenseNumber === 2
+        ? 120
+        : 180;
+      let availmentDate = null;
+      let leftDays = "";
+      let eligibility = "NOT ELIGIBLE";
+      if (incidentDate) {
+        availmentDate = new Date(
+          Date.UTC(
+            incidentDate.getUTCFullYear(),
+            incidentDate.getUTCMonth(),
+            incidentDate.getUTCDate() + periodDays,
+          ),
+        );
+        const today = new Date();
+        const todayUtc = Date.UTC(
+          today.getFullYear(),
+          today.getMonth(),
+          today.getDate(),
+        );
+        leftDays = String(
+          Math.round((availmentDate.getTime() - todayUtc) / 86400000),
+        );
+        eligibility = todayUtc > availmentDate.getTime()
+          ? "ELIGIBLE"
+          : "NOT ELIGIBLE";
+      }
+
+      records.push({
+        empCode,
+        fullName,
+        mikaStatus: mikaStatusByCode.get(empCode) || "",
+        violation,
+        incidentDate,
+        offenseNumber,
+        leftDays,
+        availmentDate,
+        eligibility,
+      });
+    });
+
+    els.qualifyTableBody.replaceChildren();
+    if (!records.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 9;
+      cell.className = "qualify-empty";
+      cell.textContent = "No qualification records.";
+      row.appendChild(cell);
+      els.qualifyTableBody.appendChild(row);
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    records.forEach((record) => {
+      const row = document.createElement("tr");
+      [
+        record.empCode,
+        record.fullName,
+        record.mikaStatus,
+        record.violation,
+        record.incidentDate ? formatDashboardDate(record.incidentDate) : "",
+        String(record.offenseNumber),
+        record.leftDays,
+        record.availmentDate ? formatDashboardDate(record.availmentDate) : "",
+        record.eligibility,
+      ].forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        if (value === "ELIGIBLE") cell.className = "qualify-eligible";
+        if (value === "NOT ELIGIBLE") cell.className = "qualify-not-eligible";
+        row.appendChild(cell);
+      });
+      fragment.appendChild(row);
+    });
+    els.qualifyTableBody.replaceChildren(fragment);
+  } catch (error) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 9;
+    cell.className = "qualify-empty qualify-error";
+    cell.textContent = error.message || "Could not load qualification records.";
+    row.appendChild(cell);
+    els.qualifyTableBody.replaceChildren(row);
   }
 }
 

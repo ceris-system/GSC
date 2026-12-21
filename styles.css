@@ -1658,6 +1658,19 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   color: var(--muted);
   font-weight: 600;
 }
+.qualify-eligible {
+  color: #15803d;
+  font-weight: 800;
+  background: #edf8ef;
+}
+.qualify-not-eligible {
+  color: #b42318;
+  font-weight: 800;
+  background: #fff1f2;
+}
+.qualify-error {
+  color: #b42318;
+}
 .summary-report-dialog-header {
   min-height: 64px;
   display: flex;

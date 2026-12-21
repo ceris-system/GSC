@@ -4583,6 +4583,7 @@ Deno.serve(async (request: Request) => {
         "masterlistRowUpdate",
         "masterlistInactiveRowUpdate",
         "mikaDataReplace",
+        "qualifyRecords",
       ]
         .includes(action)
     ) {
@@ -5317,6 +5318,71 @@ Deno.serve(async (request: Request) => {
         "Row editing is only available on an assigned ATTENDANCE RELIEVER tab.",
       );
     }
+    if (action === "qualifyRecords") {
+      if (
+        normalizeHeader(sheetName) !== "idr" &&
+        !normalizeHeader(sheetName).includes("idr")
+      ) {
+        throw new HttpError(
+          403,
+          "Qualification records are only available from an assigned IDR tab.",
+        );
+      }
+      const idrPath = sheetRange(
+        sheetName,
+        "A1:Z10000",
+      );
+      const idrRawQuery = new URLSearchParams({
+        valueRenderOption: "UNFORMATTED_VALUE",
+      });
+      const [idrValuesResult, idrRawValuesResult] = await Promise.all([
+        googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${idrPath}`,
+        ),
+        googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${idrPath}?${idrRawQuery}`,
+        ),
+      ]);
+      const mikaMetadata = await getDashboardSpreadsheet(
+        mikaUploadSpreadsheetId,
+      );
+      const mikaSheet = (mikaMetadata.sheets || []).find((item) =>
+        ["mika", "mikasheet"].includes(
+          normalizeHeader(item.properties?.title),
+        )
+      );
+      const mikaSheetName = mikaSheet?.properties?.title;
+      if (!mikaSheetName) {
+        throw new HttpError(404, 'The "MIKA" tab could not be found.');
+      }
+      const mikaPath = sheetRange(mikaSheetName, "A1:F10000");
+      const mikaRawQuery = new URLSearchParams({
+        valueRenderOption: "UNFORMATTED_VALUE",
+      });
+      const [mikaValuesResult, mikaRawValuesResult] = await Promise.all([
+        googleApi(
+          `spreadsheets/${encodeURIComponent(mikaUploadSpreadsheetId)}/values/${mikaPath}`,
+        ),
+        googleApi(
+          `spreadsheets/${encodeURIComponent(mikaUploadSpreadsheetId)}/values/${mikaPath}?${mikaRawQuery}`,
+        ),
+      ]);
+      return jsonResponse({
+        idrValues: Array.isArray(idrValuesResult.values)
+          ? idrValuesResult.values
+          : [],
+        idrRawValues: Array.isArray(idrRawValuesResult.values)
+          ? idrRawValuesResult.values
+          : [],
+        mikaValues: Array.isArray(mikaValuesResult.values)
+          ? mikaValuesResult.values
+          : [],
+        mikaRawValues: Array.isArray(mikaRawValuesResult.values)
+          ? mikaRawValuesResult.values
+          : [],
+      });
+    }
+
     if (action === "mikaDataReplace") {
       const uploadRows = validateMikaUploadRows(body.rows);
       const targetMetadata = await getDashboardSpreadsheet(
