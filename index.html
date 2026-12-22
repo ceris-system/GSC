@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v461" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v462" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -587,32 +587,36 @@
         </header>
         <section class="summary-report-panel leave-summary-panel" aria-label="Leave summaries by area">
           <p id="leaveSummaryNotice" class="summary-report-notice hidden" role="status"></p>
-          <section class="leave-summary-section">
-            <h3>LEAVE TYPE BY AREA</h3>
-            <div class="leave-summary-table-scroll">
-              <table class="leave-summary-table">
-                <thead id="leaveTypeSummaryHead"></thead>
-                <tbody id="leaveTypeSummaryBody"></tbody>
-              </table>
+          <div class="leave-summary-layout">
+            <section class="leave-summary-section attendance-summary-chart-panel leave-summary-chart-panel" aria-labelledby="leaveSummaryChartTitle">
+              <h3 id="leaveSummaryChartTitle">LEAVE STATUS BREAKDOWN</h3>
+              <p class="attendance-summary-chart-subtitle">3D pie | totals across all recorded requests</p>
+              <div class="attendance-summary-chart-scroll">
+                <svg id="leaveSummaryChart" class="summary-3d-pie-chart" role="img" aria-label="Three-dimensional leave status chart"></svg>
+              </div>
+              <ul id="leaveSummaryChartLegend" class="attendance-summary-chart-legend"></ul>
+            </section>
+            <div class="leave-summary-tables">
+              <section class="leave-summary-section">
+                <h3>LEAVE TYPE BY AREA</h3>
+                <div class="leave-summary-table-scroll">
+                  <table class="leave-summary-table">
+                    <thead id="leaveTypeSummaryHead"></thead>
+                    <tbody id="leaveTypeSummaryBody"></tbody>
+                  </table>
+                </div>
+              </section>
+              <section class="leave-summary-section">
+                <h3>STATUS BY AREA</h3>
+                <div class="leave-summary-table-scroll">
+                  <table class="leave-summary-table leave-status-summary-table">
+                    <thead id="leaveStatusSummaryHead"></thead>
+                    <tbody id="leaveStatusSummaryBody"></tbody>
+                  </table>
+                </div>
+              </section>
             </div>
-          </section>
-          <section class="leave-summary-section">
-            <h3>STATUS BY AREA</h3>
-            <div class="leave-summary-table-scroll">
-              <table class="leave-summary-table leave-status-summary-table">
-                <thead id="leaveStatusSummaryHead"></thead>
-                <tbody id="leaveStatusSummaryBody"></tbody>
-              </table>
-            </div>
-          </section>
-          <section class="leave-summary-section attendance-summary-chart-panel leave-summary-chart-panel" aria-labelledby="leaveSummaryChartTitle">
-            <h3 id="leaveSummaryChartTitle">LEAVE STATUS BREAKDOWN</h3>
-            <p class="attendance-summary-chart-subtitle">3D pie | totals across all recorded requests</p>
-            <div class="attendance-summary-chart-scroll">
-              <svg id="leaveSummaryChart" class="summary-3d-pie-chart" role="img" aria-label="Three-dimensional leave status chart"></svg>
-            </div>
-            <ul id="leaveSummaryChartLegend" class="attendance-summary-chart-legend"></ul>
-          </section>
+          </div>
         </section>
       </dialog>
       <dialog id="qualifyManualEntryDialog" class="qualify-manual-entry-dialog" aria-labelledby="qualifyManualEntryTitle">

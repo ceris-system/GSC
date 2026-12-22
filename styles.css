@@ -2703,12 +2703,41 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   font-weight: 700;
 }
 .leave-summary-panel {
-  gap: 18px;
-  overflow: auto;
+  gap: 14px;
+  overflow: hidden;
   background: #f3f5f8;
 }
 .leave-summary-chart-panel {
-  min-height: 430px;
+  min-height: 0;
+}
+.leave-summary-layout {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr);
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.leave-summary-tables {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+}
+.leave-summary-tables .leave-summary-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.leave-summary-panel > .summary-report-notice {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.leave-summary-tables .leave-summary-table-scroll {
+  min-height: 0;
+  flex: 1 1 auto;
 }
 .leave-summary-chart-panel .summary-3d-pie-chart {
   width: auto;
@@ -2763,6 +2792,19 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   min-width: 280px;
   text-align: left;
   white-space: normal;
+}
+@media (max-width: 900px) {
+  .leave-summary-panel {
+    overflow: auto;
+  }
+  .leave-summary-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(430px, auto) auto;
+    flex: 0 0 auto;
+  }
+  .leave-summary-tables {
+    grid-template-rows: repeat(2, minmax(260px, auto));
+  }
 }
 .tardiness-summary-table-scroll { flex: 0 1 auto; max-height: 32vh; }
 .tardiness-area-detail {
