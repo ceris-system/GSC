@@ -15041,7 +15041,7 @@ async function loadMfrAttendanceData() {
   try {
     let completedRequests = 0;
     const resultGroups = [];
-    const requestBatchSize = 2;
+    const requestBatchSize = 4;
     for (
       let startIndex = 0;
       startIndex < sourceRequests.length;
