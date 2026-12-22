@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v453",
+  "./app.js?v=pwa-v454",
   "./styles.css?v=pwa-v451",
   "./login-background.svg",
   "./login.html",
@@ -1088,7 +1088,6 @@ const state = {
   mfrTardinessSourceCount: 0,
   mfrRequiredTotal: 0,
   mfrRequiredLoaded: false,
-  mfrRequirementNotice: "",
   mfrAvailableDates: [],
   mfrLoadToken: 0,
   mfrLoading: false,
@@ -14962,48 +14961,6 @@ function parseMfrTardinessSheet(sheetName, payload) {
   return dailyTotals;
 }
 
-function parseMfrPlantillaData(request, payload) {
-  const sectionCounts = new Map();
-  addManningSectionCounts(request, payload, sectionCounts);
-  return { sectionCounts };
-}
-
-async function loadMfrManningSummaryEdits() {
-  const localSummary = readLocalManningSummaryEdits();
-  try {
-    const result = await api("manningSummaryLoad");
-    const saved = result?.summary;
-    const serverEdits = saved && typeof saved === "object" &&
-        !Array.isArray(saved)
-      ? saved
-      : {};
-    if (localSummary.unsynced && localSummary.edits) {
-      return {
-        edits: localSummary.edits,
-        notice: "Using locally saved seasonal requirements awaiting cloud sync.",
-      };
-    }
-    if (Object.keys(serverEdits).length) {
-      return { edits: serverEdits, notice: "" };
-    }
-    return {
-      edits: localSummary.edits || state.manningSummaryEdits || {},
-      notice: "",
-    };
-  } catch (error) {
-    console.error("Could not load shared Plantilla summary edits:", error);
-    if (localSummary.edits) {
-      return {
-        edits: localSummary.edits,
-        notice: `Using local seasonal requirements because shared edits could not load. ${error.message || ""}`.trim(),
-      };
-    }
-    throw new Error(
-      `Could not load shared Plantilla summary edits. ${error.message || ""}`.trim(),
-    );
-  }
-}
-
 async function loadMfrValuesBatch(source, requests) {
   try {
     return await api("mfrValuesBatch", {
@@ -15052,7 +15009,6 @@ async function loadMfrValuesBatch(source, requests) {
 async function loadMfrAttendanceData() {
   const loadToken = ++state.mfrLoadToken;
   const attendanceRequests = getMfrAttendanceRequests();
-  const plantillaRequests = getMfrPlantillaRequests();
   const tardinessRequests = getMfrTardinessRequests();
   state.mfrLoading = true;
   state.mfrAttendanceSheets = [];
@@ -15060,7 +15016,6 @@ async function loadMfrAttendanceData() {
   state.mfrTardinessSourceCount = 0;
   state.mfrRequiredTotal = 0;
   state.mfrRequiredLoaded = false;
-  state.mfrRequirementNotice = "";
   state.mfrAvailableDates = [];
   updateMfrWeeklyHeadcount();
   setMfrNotice("");
@@ -15072,9 +15027,7 @@ async function loadMfrAttendanceData() {
 
   const loadedSheets = [];
   const tardinessByDate = new Map();
-  const plantillaSectionCounts = new Map();
   let loadedTardinessSheets = 0;
-  let loadedPlantillaSheets = 0;
   const loadErrors = [];
   const attendanceGroups = new Map();
   attendanceRequests.forEach((request) => {
@@ -15096,15 +15049,13 @@ async function loadMfrAttendanceData() {
     return batches;
   });
   const mfrGroups = new Map();
-  [
-    ...plantillaRequests.map((request) => ({ ...request, kind: "plantilla" })),
-    ...tardinessRequests.map((request) => ({ ...request, kind: "tardiness" })),
-  ].forEach((request) => {
+  tardinessRequests.forEach((request) => {
+    const requestWithKind = { ...request, kind: "tardiness" };
     const key = `${request.source.category}\u0000${request.source.spreadsheetId}`;
     if (!mfrGroups.has(key)) {
       mfrGroups.set(key, { source: request.source, requests: [] });
     }
-    mfrGroups.get(key).requests.push(request);
+    mfrGroups.get(key).requests.push(requestWithKind);
   });
   const mfrValueBatches = [...mfrGroups.values()].flatMap((group) => {
     const batches = [];
@@ -15118,15 +15069,9 @@ async function loadMfrAttendanceData() {
     return batches;
   });
   const totalTabRequests = attendanceRequests.length +
-    plantillaRequests.length + tardinessRequests.length;
+    tardinessRequests.length;
   setMfrLoadingProgress(0, totalTabRequests, true);
   const sourceRequests = [...attendanceBatches, ...mfrValueBatches];
-  const mfrSummaryPromise = plantillaRequests.length
-    ? loadMfrManningSummaryEdits().then(
-      (summary) => ({ summary }),
-      (error) => ({ error }),
-    )
-    : Promise.resolve(null);
   try {
     let completedRequests = 0;
     const resultGroups = [];
@@ -15210,9 +15155,10 @@ async function loadMfrAttendanceData() {
                       `The batch response did not include "${item.sheetName}".`,
                   );
                 }
-                const data = item.kind === "plantilla"
-                  ? parseMfrPlantillaData(item, sheetPayload)
-                  : parseMfrTardinessSheet(item.sheetName, sheetPayload);
+                const data = parseMfrTardinessSheet(
+                  item.sheetName,
+                  sheetPayload,
+                );
                 return { ...item, data };
               } catch (error) {
                 return {
@@ -15273,18 +15219,6 @@ async function loadMfrAttendanceData() {
         loadedSheets.push(result.data);
         return;
       }
-      if (result.kind === "plantilla") {
-        result.data.sectionCounts.forEach((item, key) => {
-          const existing = plantillaSectionCounts.get(key);
-          plantillaSectionCounts.set(key, {
-            section: existing?.section || item.section,
-            count: (existing?.count || 0) + item.count,
-          });
-        });
-        loadedPlantillaSheets += 1;
-        return;
-      }
-
       result.data.forEach((dayTotals, date) => {
         const totals = tardinessByDate.get(date) || {
           manpowerLate: 0,
@@ -15300,13 +15234,24 @@ async function loadMfrAttendanceData() {
     state.mfrAttendanceSheets = loadedSheets;
     state.mfrTardinessByDate = tardinessByDate;
     state.mfrTardinessSourceCount = loadedTardinessSheets;
-    const allPlantillaSheetsLoaded = plantillaRequests.length > 0 &&
-      loadedPlantillaSheets === plantillaRequests.length;
-    state.mfrRequirementNotice = allPlantillaSheetsLoaded
-      ? "Required totals are loading."
-      : plantillaRequests.length
-      ? `Required totals unavailable because only ${loadedPlantillaSheets} of ${plantillaRequests.length} assigned MANNING tabs loaded.`
-      : "Required totals unavailable because no assigned MANNING tabs were found.";
+    const rosterSheets = loadedSheets.filter((sheet) => sheet.kind === "roster");
+    const requestedRosterSheetCount = attendanceRequests.filter(
+      ({ sheetName }) => {
+        const normalizedName = normalizeHeader(sheetName);
+        return !normalizedName.includes("crosstraining") &&
+          !normalizedName.includes("reliever");
+      },
+    ).length;
+    const uniqueEmployeeCodes = new Set();
+    rosterSheets.forEach((sheet) => {
+      sheet.rows.forEach((employee) => {
+        const employeeKey = getMfrEmployeeCodeKey(employee);
+        if (employeeKey) uniqueEmployeeCodes.add(employeeKey);
+      });
+    });
+    state.mfrRequiredTotal = uniqueEmployeeCodes.size;
+    state.mfrRequiredLoaded = requestedRosterSheetCount > 0 &&
+      rosterSheets.length === requestedRosterSheetCount;
     updateMfrWeeklyHeadcount();
     state.mfrAvailableDates = [...new Set(
       loadedSheets.flatMap((sheet) => sheet.dates),
@@ -15322,40 +15267,6 @@ async function loadMfrAttendanceData() {
     populateMfrDateRangeOptions();
     updateMfrLoadSummary();
     renderMfrReport();
-
-    if (allPlantillaSheetsLoaded) {
-      void (async () => {
-        try {
-          const summaryResult = await mfrSummaryPromise;
-          if (!summaryResult || summaryResult.error) {
-            throw summaryResult?.error ||
-              new Error("Could not load shared Plantilla summary edits.");
-          }
-          if (loadToken !== state.mfrLoadToken) return;
-          const { summary } = summaryResult;
-          state.mfrRequiredTotal = getManningSummaryTotalRequired(
-            plantillaSectionCounts,
-            summary.edits,
-          );
-          state.mfrRequiredLoaded = true;
-          state.mfrRequirementNotice = summary.notice;
-        } catch (error) {
-          if (loadToken !== state.mfrLoadToken) return;
-          state.mfrRequirementNotice = (
-            `Required totals unavailable: ${error.message || ""}`
-          ).trim();
-        }
-        if (loadToken !== state.mfrLoadToken) return;
-        updateMfrWeeklyHeadcount();
-        updateMfrLoadSummary();
-        renderMfrReport();
-        if (dashboardKey(state.activeDashboard) === "mfr dashboard") {
-          els.mfrWeeklyNotice.textContent = els.mfrNotice.textContent;
-          renderMfrWeeklyReport();
-          renderMfrMonthlyReport();
-        }
-      })();
-    }
   } catch (error) {
     if (loadToken !== state.mfrLoadToken) return;
     setMfrNotice(error.message || "Could not load Attendance data.");
@@ -15687,7 +15598,7 @@ function getMfrAttendanceShiftHeadcount(date) {
       const attendance = employee.byDate.get(date);
       const shift = normalizeMfrShift(attendance?.shift || employee.shift);
       if (!shift) return;
-      const employeeKey = getMfrEmployeeKey(employee);
+      const employeeKey = getMfrEmployeeCodeKey(employee);
       if (employeeKey) employees.add(employeeKey);
     });
   });
