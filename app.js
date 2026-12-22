@@ -3989,13 +3989,13 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
     state.rowIndexByReference = new Map(
       state.rows.map((row, index) => [row, index]),
     );
-    await loadManningReferenceEmployees(dataLoadId);
-    if (dataLoadId !== state.dataLoadId) return false;
     updateMomWeekOptions();
     updateMonitoringWeekOptions();
-    await loadMemberReportSeparatedSheet(dataLoadId);
-    if (dataLoadId !== state.dataLoadId) return false;
-    await loadReportsClientRequiredByArea(dataLoadId);
+    await Promise.all([
+      loadManningReferenceEmployees(dataLoadId),
+      loadMemberReportSeparatedSheet(dataLoadId),
+      loadReportsClientRequiredByArea(dataLoadId),
+    ]);
     if (dataLoadId !== state.dataLoadId) return false;
     updateSectionFilterOptions();
     updateSilYearOptions();
