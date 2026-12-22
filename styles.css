@@ -1238,8 +1238,8 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   max-width: 150px;
   flex: 0 0 150px;
 }
-.qualify-table th:last-child,
-.qualify-table td:last-child {
+#qualifyManualDialog .qualify-table th:last-child,
+#qualifyManualDialog .qualify-table td:last-child {
   width: 56px;
   min-width: 56px;
   text-align: center;
