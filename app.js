@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v450",
+  "./app.js?v=pwa-v451",
   "./styles.css?v=pwa-v450",
   "./login-background.svg",
   "./login.html",
@@ -15277,64 +15277,78 @@ async function loadMfrAttendanceData() {
     state.mfrAttendanceSheets = loadedSheets;
     state.mfrTardinessByDate = tardinessByDate;
     state.mfrTardinessSourceCount = loadedTardinessSheets;
-    if (
-      plantillaRequests.length > 0 &&
-      loadedPlantillaSheets === plantillaRequests.length
-    ) {
-      try {
-        const summaryResult = await mfrSummaryPromise;
-        if (!summaryResult || summaryResult.error) {
-          throw summaryResult?.error ||
-            new Error("Could not load shared Plantilla summary edits.");
-        }
-        const { summary } = summaryResult;
-        if (loadToken !== state.mfrLoadToken) return;
-        state.mfrRequiredTotal = getManningSummaryTotalRequired(
-          plantillaSectionCounts,
-          summary.edits,
-        );
-        state.mfrRequiredLoaded = true;
-        state.mfrRequirementNotice = summary.notice;
-      } catch (error) {
-        state.mfrRequirementNotice = (
-          `Required totals unavailable: ${error.message || ""}`
-        ).trim();
-      }
-    } else {
-      state.mfrRequirementNotice = plantillaRequests.length
-        ? `Required totals unavailable because only ${loadedPlantillaSheets} of ${plantillaRequests.length} assigned MANNING tabs loaded.`
-        : "Required totals unavailable because no assigned MANNING tabs were found.";
-    }
+    const allPlantillaSheetsLoaded = plantillaRequests.length > 0 &&
+      loadedPlantillaSheets === plantillaRequests.length;
+    state.mfrRequirementNotice = allPlantillaSheetsLoaded
+      ? "Required totals are loading."
+      : plantillaRequests.length
+      ? `Required totals unavailable because only ${loadedPlantillaSheets} of ${plantillaRequests.length} assigned MANNING tabs loaded.`
+      : "Required totals unavailable because no assigned MANNING tabs were found.";
     updateMfrWeeklyHeadcount();
     state.mfrAvailableDates = [...new Set(
       loadedSheets.flatMap((sheet) => sheet.dates),
     )].sort();
-    const loadSummary = [
-      `${loadedSheets.length} Attendance tab(s) loaded.`,
-      tardinessRequests.length
-        ? `${loadedTardinessSheets} Tardiness tab(s) loaded.`
-        : "No Tardiness Monitoring tabs are assigned; tardiness metrics are unavailable.",
-      plantillaRequests.length
-        ? `${loadedPlantillaSheets} Plantilla tab(s) loaded.`
-        : "No Plantilla tabs are assigned; required metrics are unavailable.",
-      loadedSheets.some((sheet) => !sheet.aStatDates.length)
-        ? "Attendance tabs without an A.STAT column are excluded from regular-post, reliever, and cross-trainee totals."
-        : "",
-      state.mfrRequirementNotice,
-    ].filter(Boolean);
-    if (loadErrors.length) {
-      loadSummary.push(
-        `${loadErrors.length} tab(s) failed to load. Expand failed tab details below.`,
-      );
-    }
+    const updateMfrLoadSummary = () => {
+      const loadSummary = [
+        `${loadedSheets.length} Attendance tab(s) loaded.`,
+        tardinessRequests.length
+          ? `${loadedTardinessSheets} Tardiness tab(s) loaded.`
+          : "No Tardiness Monitoring tabs are assigned; tardiness metrics are unavailable.",
+        plantillaRequests.length
+          ? `${loadedPlantillaSheets} Plantilla tab(s) loaded.`
+          : "No Plantilla tabs are assigned; required metrics are unavailable.",
+        loadedSheets.some((sheet) => !sheet.aStatDates.length)
+          ? "Attendance tabs without an A.STAT column are excluded from regular-post, reliever, and cross-trainee totals."
+          : "",
+        state.mfrRequirementNotice,
+      ].filter(Boolean);
+      if (loadErrors.length) {
+        loadSummary.push(
+          `${loadErrors.length} tab(s) failed to load. Expand failed tab details below.`,
+        );
+      }
+      if (!state.mfrAvailableDates.length) {
+        loadSummary.unshift("No Attendance dates were found.");
+      }
+      setMfrNotice(loadSummary.join(" "), loadErrors);
+    };
     populateMfrDateRangeOptions();
-    if (state.mfrAvailableDates.length) {
-      setMfrNotice(loadSummary.join(" "), loadErrors);
-    } else {
-      loadSummary.unshift("No Attendance dates were found.");
-      setMfrNotice(loadSummary.join(" "), loadErrors);
-    }
+    updateMfrLoadSummary();
     renderMfrReport();
+
+    if (allPlantillaSheetsLoaded) {
+      void (async () => {
+        try {
+          const summaryResult = await mfrSummaryPromise;
+          if (!summaryResult || summaryResult.error) {
+            throw summaryResult?.error ||
+              new Error("Could not load shared Plantilla summary edits.");
+          }
+          if (loadToken !== state.mfrLoadToken) return;
+          const { summary } = summaryResult;
+          state.mfrRequiredTotal = getManningSummaryTotalRequired(
+            plantillaSectionCounts,
+            summary.edits,
+          );
+          state.mfrRequiredLoaded = true;
+          state.mfrRequirementNotice = summary.notice;
+        } catch (error) {
+          if (loadToken !== state.mfrLoadToken) return;
+          state.mfrRequirementNotice = (
+            `Required totals unavailable: ${error.message || ""}`
+          ).trim();
+        }
+        if (loadToken !== state.mfrLoadToken) return;
+        updateMfrWeeklyHeadcount();
+        updateMfrLoadSummary();
+        renderMfrReport();
+        if (dashboardKey(state.activeDashboard) === "mfr dashboard") {
+          els.mfrWeeklyNotice.textContent = els.mfrNotice.textContent;
+          renderMfrWeeklyReport();
+          renderMfrMonthlyReport();
+        }
+      })();
+    }
   } catch (error) {
     if (loadToken !== state.mfrLoadToken) return;
     setMfrNotice(error.message || "Could not load Attendance data.");
