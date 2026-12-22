@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v478",
+  "./app.js?v=pwa-v479",
   "./styles.css?v=pwa-v460",
   "./login-background.svg",
   "./login.html",
@@ -12334,6 +12334,7 @@ async function lookupLeaveMonitoringEmployee(employeeCodeControl, controls) {
   els.saveRowButton.disabled = true;
   try {
     const result = await api("leaveEmployeeLookup", {
+      category: "leave monitoring",
       sheetName: state.sheetName,
       empCode,
     });
