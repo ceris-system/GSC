@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v455",
+  "./app.js?v=pwa-v456",
   "./styles.css?v=pwa-v452",
   "./login-background.svg",
   "./login.html",
@@ -2649,11 +2649,34 @@ function selectDashboardView(dashboard) {
       normalizeHeader(item.spreadsheetName) === normalizeHeader(SIL_SPREADSHEET_NAME)
     )
     : null;
-  const source = requestedSilSource || (activeSource &&
+  if (dashboard === "sil" && !requestedSilSource) {
+    state.activeCategory = "";
+    state.spreadsheetId = "";
+    state.sheetName = "";
+    setSelectPlaceholder(els.sourceSelect, "SIL spreadsheet not assigned");
+    els.sourceSelect.disabled = true;
+    setSelectPlaceholder(els.sheetSelect, "SIL sheet not assigned");
+    clearTableData();
+    showEmptyState(
+      "SIL source not assigned",
+      `Assign "${SIL_SPREADSHEET_NAME}" with the "${SIL_SHEET_NAME}" tab to the SIL dashboard.`,
+    );
+    return;
+  }
+  const source = dashboard === "sil"
+    ? requestedSilSource
+    : (activeSource &&
       dashboardKey(activeSource.category) === dashboard
     ? activeSource
     : dashboardSources[0]);
-  if (source !== activeSource) selectSource(sourceOptionValue(source));
+  const needsSilSheetReload = dashboard === "sil" &&
+    (
+      normalizeHeader(state.sheetName) !== normalizeHeader(SIL_SHEET_NAME) ||
+      !state.headers.length
+    );
+  if (source !== activeSource || needsSilSheetReload) {
+    selectSource(sourceOptionValue(source));
+  }
   else renderSourceOptions();
 }
 
@@ -2672,6 +2695,7 @@ function updateDashboardView(dashboard) {
   const isMfrWeekly = dashboardKey(dashboard) === "mfr dashboard";
   els.dashboardTitle.textContent = title;
   const isAttendance = dashboard === "attendance";
+  const isSilDashboard = dashboardKey(dashboard) === "sil";
   const isAbsentDashboard = dashboardKey(dashboard) === "dashboard 3";
   const isMomDashboard = dashboardKey(dashboard) === "dashboard 1";
   const isMonitoringDashboard = ["dashboard 2", "dashboard 3"].includes(
@@ -4634,8 +4658,8 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
   const isTardinessDashboard = isTardinessSummaryDashboard();
   const hasDashboardHeadcount = isDataDashboard(state.activeDashboard);
-  const showHeadcountOnly = isSilReport || isAttendance || isMomDashboard ||
-    isTardinessDashboard;
+  const showHeadcountOnly = isSilDashboard || isSilReport || isAttendance ||
+    isMomDashboard || isTardinessDashboard;
   const hasInlineHeadcount = showHeadcountOnly;
   els.tableToolbar.classList.toggle(
     "tardiness-table-toolbar",
