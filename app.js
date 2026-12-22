@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v475",
-  "./styles.css?v=pwa-v458",
+  "./app.js?v=pwa-v476",
+  "./styles.css?v=pwa-v459",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -5650,20 +5650,25 @@ function renderManningSectionSummaryChart(rows) {
     ["VACANT", "#f07836"],
   ]);
   const renderStatusPie = (groupMetrics, chart, legend, label) => {
-    const completeCount = groupMetrics.filter(({ status }) =>
-      status === "COMPLETE"
-    ).length;
-    const pendingCount = groupMetrics.length - completeCount;
+    const activeCount = groupMetrics.reduce(
+      (total, item) => total + item.active,
+      0,
+    );
+    const vacantCount = groupMetrics.reduce(
+      (total, item) => total + item.lacking,
+      0,
+    );
     render3dPieChart(
       chart,
       legend,
       [
-        { label: "ACTIVE", value: completeCount },
-        { label: "VACANT", value: pendingCount },
+        { label: "ACTIVE", value: activeCount },
+        { label: "VACANT", value: vacantCount },
       ],
       statusColors,
       "NO STAFFING DATA",
       label,
+      (sliceLabel, value) => `TOTAL ${sliceLabel}: ${format(value)}`,
     );
   };
   renderStatusPie(
@@ -16772,6 +16777,8 @@ function render3dPieChart(
   colorByLabel,
   emptyMessage,
   ariaLabel,
+  formatHoverLabel = (label, value, percentage) =>
+    `${label} ${value} (${percentage}%)`,
 ) {
   chart.replaceChildren();
   legend.replaceChildren();
@@ -16990,7 +16997,7 @@ function render3dPieChart(
         ? "start"
         : "middle",
       "dominant-baseline": "middle",
-    }, `${label} ${percentage}%`));
+    }, formatHoverLabel(label, value, percentage)));
     group.appendChild(callout);
   });
   sliceGroups.forEach(({ group, startAngle, endAngle }) => {
