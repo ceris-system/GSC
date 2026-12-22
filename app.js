@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v452",
-  "./styles.css?v=pwa-v450",
+  "./app.js?v=pwa-v453",
+  "./styles.css?v=pwa-v451",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1217,6 +1217,9 @@ const els = {
   mfrWeeklyWeekFilter: document.querySelector("#mfrWeeklyWeekFilter"),
   mfrWeeklyRefreshButton: document.querySelector("#mfrWeeklyRefreshButton"),
   mfrWeeklyNotice: document.querySelector("#mfrWeeklyNotice"),
+  mfrWeeklyLoadingProgress: document.querySelector("#mfrWeeklyLoadingProgress"),
+  mfrWeeklyLoadingProgressBar: document.querySelector("#mfrWeeklyLoadingProgressBar"),
+  mfrWeeklyLoadingProgressPercent: document.querySelector("#mfrWeeklyLoadingProgressPercent"),
   mfrWeeklyTitle: document.querySelector("#mfrWeeklyTitle"),
   mfrWeeklyHead: document.querySelector("#mfrWeeklyHead"),
   mfrWeeklyBody: document.querySelector("#mfrWeeklyBody"),
@@ -1227,6 +1230,9 @@ const els = {
   mfrToDateFilter: document.querySelector("#mfrToDateFilter"),
   mfrRefreshButton: document.querySelector("#mfrRefreshButton"),
   mfrNotice: document.querySelector("#mfrNotice"),
+  mfrLoadingProgress: document.querySelector("#mfrLoadingProgress"),
+  mfrLoadingProgressBar: document.querySelector("#mfrLoadingProgressBar"),
+  mfrLoadingProgressPercent: document.querySelector("#mfrLoadingProgressPercent"),
   mfrLoadErrorsPanel: document.querySelector("#mfrLoadErrorsPanel"),
   mfrLoadErrorsSummary: document.querySelector("#mfrLoadErrorsSummary"),
   mfrLoadErrorsList: document.querySelector("#mfrLoadErrorsList"),
@@ -15057,12 +15063,8 @@ async function loadMfrAttendanceData() {
   state.mfrRequirementNotice = "";
   state.mfrAvailableDates = [];
   updateMfrWeeklyHeadcount();
-  setMfrNotice(
-    attendanceRequests.length || plantillaRequests.length ||
-        tardinessRequests.length
-      ? "Loading assigned Attendance, Plantilla, and Tardiness tabs..."
-      : "No assigned Attendance, Plantilla, or Tardiness tabs were found.",
-  );
+  setMfrNotice("");
+  setMfrLoadingProgress(0, 0, true);
   els.mfrFromDateFilter.disabled = true;
   els.mfrToDateFilter.disabled = true;
   els.mfrRefreshButton.disabled = true;
@@ -15117,6 +15119,7 @@ async function loadMfrAttendanceData() {
   });
   const totalTabRequests = attendanceRequests.length +
     plantillaRequests.length + tardinessRequests.length;
+  setMfrLoadingProgress(0, totalTabRequests, true);
   const sourceRequests = [...attendanceBatches, ...mfrValueBatches];
   const mfrSummaryPromise = plantillaRequests.length
     ? loadMfrManningSummaryEdits().then(
@@ -15240,8 +15243,11 @@ async function loadMfrAttendanceData() {
           clearTimeout(timeoutId);
           completedRequests += requestCount;
           if (loadToken === state.mfrLoadToken) {
-            els.mfrNotice.textContent =
-              `LOADING ASSIGNED ATTENDANCE, PLANTILLA, AND TARDINESS TABS (${completedRequests}/${totalTabRequests})...`;
+            setMfrLoadingProgress(
+              completedRequests,
+              totalTabRequests,
+              true,
+            );
           }
         }
       }));
@@ -15306,28 +15312,12 @@ async function loadMfrAttendanceData() {
       loadedSheets.flatMap((sheet) => sheet.dates),
     )].sort();
     const updateMfrLoadSummary = () => {
-      const loadSummary = [
-        `${loadedSheets.length} Attendance tab(s) loaded.`,
-        tardinessRequests.length
-          ? `${loadedTardinessSheets} Tardiness tab(s) loaded.`
-          : "No Tardiness Monitoring tabs are assigned; tardiness metrics are unavailable.",
-        plantillaRequests.length
-          ? `${loadedPlantillaSheets} Plantilla tab(s) loaded.`
-          : "No Plantilla tabs are assigned; required metrics are unavailable.",
-        loadedSheets.some((sheet) => !sheet.aStatDates.length)
-          ? "Attendance tabs without an A.STAT column are excluded from regular-post, reliever, and cross-trainee totals."
-          : "",
-        state.mfrRequirementNotice,
-      ].filter(Boolean);
-      if (loadErrors.length) {
-        loadSummary.push(
-          `${loadErrors.length} tab(s) failed to load. Expand failed tab details below.`,
-        );
-      }
-      if (!state.mfrAvailableDates.length) {
-        loadSummary.unshift("No Attendance dates were found.");
-      }
-      setMfrNotice(loadSummary.join(" "), loadErrors);
+      setMfrNotice(
+        state.mfrAvailableDates.length
+          ? ""
+          : "No Attendance dates were found.",
+        loadErrors,
+      );
     };
     populateMfrDateRangeOptions();
     updateMfrLoadSummary();
@@ -15372,6 +15362,11 @@ async function loadMfrAttendanceData() {
     console.error("MFR attendance load failed:", error);
   } finally {
     if (loadToken === state.mfrLoadToken) {
+      setMfrLoadingProgress(
+        totalTabRequests || 1,
+        totalTabRequests || 1,
+        true,
+      );
       state.mfrLoading = false;
       els.mfrFromDateFilter.disabled = !state.mfrAvailableDates.length;
       els.mfrToDateFilter.disabled = !state.mfrAvailableDates.length;
@@ -15416,8 +15411,7 @@ function setMfrReportSlide(index) {
 
 async function loadMfrWeeklyDashboard(forceRefresh = false) {
   const loadToken = ++state.mfrWeeklyLoadToken;
-  els.mfrWeeklyNotice.textContent =
-    "LOADING ATTENDANCE, PLANTILLA, AND TARDINESS DATA...";
+  els.mfrWeeklyNotice.textContent = "";
   els.mfrWeeklyMonthFilter.replaceChildren(
     new Option("LOADING MONTHS...", ""),
   );
@@ -16189,6 +16183,31 @@ function renderMfrMonthlyReport() {
       row.appendChild(averageCell);
     }
     els.mfrMonthlyBody.appendChild(row);
+  });
+}
+
+function setMfrLoadingProgress(completed, total, visible) {
+  const percent = total > 0
+    ? Math.max(0, Math.min(100, Math.round(completed / total * 100)))
+    : visible
+    ? 0
+    : 100;
+  [
+    [
+      els.mfrLoadingProgress,
+      els.mfrLoadingProgressBar,
+      els.mfrLoadingProgressPercent,
+    ],
+    [
+      els.mfrWeeklyLoadingProgress,
+      els.mfrWeeklyLoadingProgressBar,
+      els.mfrWeeklyLoadingProgressPercent,
+    ],
+  ].forEach(([container, bar, label]) => {
+    container.classList.toggle("hidden", !visible);
+    container.setAttribute("aria-valuenow", String(percent));
+    bar.style.width = `${percent}%`;
+    label.textContent = `${percent}%`;
   });
 }
 

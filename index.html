@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v450" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v451" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -1457,7 +1457,11 @@
             <button id="mfrRefreshButton" class="secondary-button" type="button">REFRESH</button>
           </div>
         </header>
-        <p id="mfrNotice" class="mfr-notice" role="status" aria-live="polite">LOADING ATTENDANCE DATA...</p>
+        <div id="mfrLoadingProgress" class="mfr-loading-progress hidden" role="progressbar" aria-label="Daily Manning data loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="mfr-loading-progress-track" aria-hidden="true"><span id="mfrLoadingProgressBar"></span></div>
+          <strong id="mfrLoadingProgressPercent">0%</strong>
+        </div>
+        <p id="mfrNotice" class="mfr-notice" role="status" aria-live="polite"></p>
         <details id="mfrLoadErrorsPanel" class="mfr-load-errors hidden">
           <summary id="mfrLoadErrorsSummary">FAILED ATTENDANCE TABS</summary>
           <ul id="mfrLoadErrorsList"></ul>
@@ -1519,7 +1523,11 @@
             <button id="mfrWeeklyRefreshButton" class="secondary-button" type="button">REFRESH</button>
           </div>
         </header>
-        <p id="mfrWeeklyNotice" class="mfr-notice" role="status" aria-live="polite">LOADING ATTENDANCE DATA...</p>
+        <div id="mfrWeeklyLoadingProgress" class="mfr-loading-progress hidden" role="progressbar" aria-label="MFR report data loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="mfr-loading-progress-track" aria-hidden="true"><span id="mfrWeeklyLoadingProgressBar"></span></div>
+          <strong id="mfrWeeklyLoadingProgressPercent">0%</strong>
+        </div>
+        <p id="mfrWeeklyNotice" class="mfr-notice" role="status" aria-live="polite"></p>
         <section class="mfr-overview-grid mfr-weekly-overview-grid" aria-label="MFR weekly headcount">
           <article class="mfr-overview-card">
             <span>TOTAL HEADCOUNT</span>
@@ -1762,6 +1770,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v452"></script>
+    <script src="app.js?v=pwa-v453"></script>
   </body>
 </html>
