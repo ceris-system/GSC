@@ -12335,7 +12335,6 @@ async function lookupLeaveMonitoringEmployee(employeeCodeControl, controls) {
   els.saveRowButton.disabled = true;
   try {
     const result = await api("leaveEmployeeLookup", {
-      category: "leave monitoring",
       sheetName: state.sheetName,
       empCode,
     });
