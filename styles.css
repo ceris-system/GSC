@@ -2736,8 +2736,11 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   margin: 0;
 }
 .leave-summary-tables .leave-summary-table-scroll {
+  max-width: 100%;
   min-height: 0;
   flex: 1 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .leave-summary-chart-panel .summary-3d-pie-chart {
   width: auto;
@@ -2760,18 +2763,25 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
 }
 .leave-summary-table-scroll { max-width: 100%; overflow: auto; }
 .leave-summary-table {
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
+  min-width: 0;
   border-collapse: collapse;
+  table-layout: fixed;
 }
 .leave-summary-table th,
 .leave-summary-table td {
   border: 1px solid #8a969f;
-  padding: 8px 10px;
+  padding: 6px;
   text-align: center;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: 11px;
 }
+.leave-type-summary-table th:first-child { width: 18%; }
+.leave-type-summary-table th:last-child { width: 7%; }
+.leave-status-summary-table th:first-child { width: 18%; }
+.leave-status-summary-table th:nth-last-child(2) { width: 8%; }
+.leave-status-summary-table th:last-child { width: 29%; }
 .leave-summary-table th {
   background: #bd202e;
   color: #fff;
@@ -2789,7 +2799,7 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   font-weight: 700;
 }
 .leave-status-summary-table td:last-child {
-  min-width: 280px;
+  min-width: 0;
   text-align: left;
   white-space: normal;
 }
