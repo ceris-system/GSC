@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v470",
+  "./app.js?v=pwa-v471",
   "./styles.css?v=pwa-v456",
   "./login-background.svg",
   "./login.html",
@@ -4971,13 +4971,27 @@ function addManningSectionCounts(request, payload, counts) {
       ? [index]
       : []
   );
+  const empCodeAliases = new Set(
+    ATTENDANCE_MASTERLIST_COLUMNS.find((column) =>
+      column.label === "EMPCODE"
+    ).aliases.map(normalizeHeader),
+  );
+  const empCodeIndexes = headers.flatMap((header, index) =>
+    empCodeAliases.has(normalizeHeader(header)) ? [index] : []
+  );
   if (!employeeIndexes.length) {
     throw new Error(
       `"${request.sheetName}" must have an employee code, name, or position column.`,
     );
   }
+  if (empCodeIndexes.length !== 1) {
+    throw new Error(
+      `"${request.sheetName}" must have exactly one EMPCODE column to calculate ACTIVE counts.`,
+    );
+  }
 
   const sectionIndex = sectionIndexes[0];
+  const activeEmployeeCodesBySection = new Map();
   for (let rowIndex = headerRowNumber; rowIndex < values.length; rowIndex += 1) {
     const row = values[rowIndex] || [];
     const section = String(row[sectionIndex] ?? "").trim();
@@ -4990,8 +5004,19 @@ function addManningSectionCounts(request, payload, counts) {
     counts.set(key, {
       section: existing?.section || section,
       count: (existing?.count || 0) + 1,
+      active: existing?.active || 0,
     });
+    const empCode = String(row[empCodeIndexes[0]] ?? "").trim().toUpperCase();
+    if (!empCode) continue;
+    if (!activeEmployeeCodesBySection.has(key)) {
+      activeEmployeeCodesBySection.set(key, new Set());
+    }
+    activeEmployeeCodesBySection.get(key).add(empCode);
   }
+  activeEmployeeCodesBySection.forEach((employeeCodes, key) => {
+    const sectionCount = counts.get(key);
+    if (sectionCount) sectionCount.active = employeeCodes.size;
+  });
 }
 
 function getManningSummaryTotalRequired(counts, edits) {
@@ -5012,10 +5037,23 @@ async function loadManningSectionSummarySource(loadToken) {
   if (!source) {
     throw new Error("The MANNING dashboard is not assigned to this account.");
   }
-  const payload = await api("manningSectionSummaryValues", {
-    category: source.category,
-    spreadsheetId: source.spreadsheetId,
-  });
+  let payload;
+  try {
+    payload = await api("manningSectionSummaryValues", {
+      category: source.category,
+      spreadsheetId: source.spreadsheetId,
+    });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.includes("Unsupported spreadsheet action")
+    ) {
+      throw new Error(
+        "The deployed user-sheets function does not support Manning summary reads yet. Deploy the updated function, then reload.",
+      );
+    }
+    throw error;
+  }
   if (loadToken !== state.manningSummaryLoadToken) return null;
   return { source, payload };
 }
@@ -5049,7 +5087,6 @@ function getManningSpecialAttendanceCounts(attendanceSheets) {
     );
   const areaAliases = aliasesFor("AREA");
   const empCodeAliases = aliasesFor("EMPCODE");
-  const nameAliases = aliasesFor("FULL NAME");
 
   attendanceSheets.forEach((sheet) => {
     const headerRowNumber = detectHeaderRow(sheet.values);
@@ -5065,15 +5102,12 @@ function getManningSpecialAttendanceCounts(attendanceSheets) {
         `"${sheet.sheetName}" must have exactly one AREA ASSIGNMENT/SECTION column.`,
       );
     }
-    const empCodeIndex = headers.findIndex((header) =>
-      empCodeAliases.has(normalizeHeader(header))
+    const empCodeIndexes = headers.flatMap((header, index) =>
+      empCodeAliases.has(normalizeHeader(header)) ? [index] : []
     );
-    const nameIndex = headers.findIndex((header) =>
-      nameAliases.has(normalizeHeader(header))
-    );
-    if (empCodeIndex < 0 && nameIndex < 0) {
+    if (empCodeIndexes.length !== 1) {
       throw new Error(
-        `"${sheet.sheetName}" must have an employee code or name column.`,
+        `"${sheet.sheetName}" must have exactly one EMPCODE column to calculate ACTIVE counts.`,
       );
     }
 
@@ -5082,10 +5116,9 @@ function getManningSpecialAttendanceCounts(attendanceSheets) {
       const section = String(row[areaIndexes[0]] ?? "").trim();
       const sectionKey = normalizeHeader(section);
       if (!sectionKey) continue;
-      const employeeKey = getMfrEmployeeKey({
-        empCode: empCodeIndex >= 0 ? row[empCodeIndex] : "",
-        name: nameIndex >= 0 ? row[nameIndex] : "",
-      });
+      const employeeKey = String(row[empCodeIndexes[0]] ?? "")
+        .trim()
+        .toUpperCase();
       if (!employeeKey) continue;
       if (!employeesBySection.has(sectionKey)) {
         employeesBySection.set(sectionKey, {
@@ -5139,7 +5172,7 @@ async function loadManningSpecialAttendanceCounts(loadToken, payload) {
     }]);
   if (!sectionCounts.size) {
     state.manningSpecialCountsError =
-      `No employees with AREA ASSIGNMENT/SECTION values were found in "${MANNING_SECTION_SUMMARY_SPECIAL_SHEET}".`;
+      `No employees with EMPCODE and AREA ASSIGNMENT/SECTION values were found in "${MANNING_SECTION_SUMMARY_SPECIAL_SHEET}".`;
   }
   state.manningSpecialCountsBySection = sectionCounts;
   state.manningSpecialCountsLoaded = true;
@@ -5162,13 +5195,13 @@ function renderManningSectionSummary() {
   const rows = [...requirementsBySection.values()]
     .filter(({ section }) => !isManningSpecialSection(section))
     .sort((first, second) => first.section.localeCompare(second.section))
-    .map(({ section, count }) => [
+    .map(({ section, count, active }) => [
       section,
       "",
       "",
       "",
       String(count),
-      String(count),
+      String(active),
       "",
     ]);
   [...state.manningSpecialCountsBySection.values()]
@@ -5930,13 +5963,12 @@ async function openManningSectionSummaryPage() {
         !sharedLoaded,
       );
       renderManningSectionSummary();
-      const specialCountsActionUnsupported =
-        state.manningSpecialCountsError.includes(
-          "Unsupported spreadsheet action",
-        );
+      const specialCountsErrorAlreadyShown =
+        state.manningSpecialCountsError &&
+        state.manningSpecialCountsError === state.manningRequirementsError;
       const notices = [
         sharedLoadNotice,
-        specialCountsActionUnsupported
+        specialCountsErrorAlreadyShown
           ? ""
           : state.manningSpecialCountsError
           ? `${state.manningSpecialCountsLoaded ? "Special section data warning." : "Special section counts are unavailable."} ${state.manningSpecialCountsError}`
