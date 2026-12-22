@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v456",
+  "./app.js?v=pwa-v457",
   "./styles.css?v=pwa-v452",
   "./login-background.svg",
   "./login.html",
@@ -8445,11 +8445,21 @@ async function saveMomDraftRows() {
   }
 }
 
-function getIdrSummaryDisplayValue(sourceRow, column, offenseDateIndex) {
+function getIdrSummaryDisplayValue(
+  sourceRow,
+  column,
+  offenseDateIndex,
+  suspensionDateIndex,
+  remarksIndex,
+) {
   if (column.key === "aging") {
     return offenseDateIndex < 0
       ? "N/A"
-      : getIdrAgingValue(sourceRow[offenseDateIndex]);
+      : getIdrAgingValue(
+        sourceRow[offenseDateIndex],
+        sourceRow[remarksIndex],
+        sourceRow[suspensionDateIndex],
+      );
   }
   if (column.index < 0) return "";
   const value = sourceRow[column.index];
@@ -8482,6 +8492,12 @@ function renderIdrSummary(rows) {
   const offenseDateIndex = columns.find(({ key }) =>
     key === "offenseDate"
   )?.index ?? -1;
+  const suspensionDateIndex = columns.find(({ key }) =>
+    key === "sectionHeadApprovedDate"
+  )?.index ?? -1;
+  const remarksIndex = columns.find(({ key }) =>
+    key === "remarks"
+  )?.index ?? -1;
   const agingColumn = columns.find(({ key }) => key === "aging");
   const filterColumns = columns.filter((column) =>
     column.derived || column.index >= 0
@@ -8506,6 +8522,8 @@ function renderIdrSummary(rows) {
         sourceRow,
         filterColumn,
         offenseDateIndex,
+        suspensionDateIndex,
+        remarksIndex,
       ).trim();
       const key = getIdrSummaryFilterKey(value);
       if (!filterValues.has(key)) {
@@ -8539,6 +8557,8 @@ function renderIdrSummary(rows) {
         sourceRow,
         filterColumn,
         offenseDateIndex,
+        suspensionDateIndex,
+        remarksIndex,
       ),
     ) === selectedFilterValue
   );
@@ -8550,6 +8570,8 @@ function renderIdrSummary(rows) {
         sourceRow,
         agingColumn,
         offenseDateIndex,
+        suspensionDateIndex,
+        remarksIndex,
       ).trim();
       const key = getIdrSummaryFilterKey(value);
       if (!agingValues.has(key)) agingValues.set(key, value || "(BLANK)");
@@ -8581,6 +8603,8 @@ function renderIdrSummary(rows) {
         sourceRow,
         agingColumn,
         offenseDateIndex,
+        suspensionDateIndex,
+        remarksIndex,
       ),
     ) === selectedAgingFilter
   );
@@ -8645,6 +8669,8 @@ function renderIdrSummary(rows) {
         sourceRow,
         column,
         offenseDateIndex,
+        suspensionDateIndex,
+        remarksIndex,
       );
       row.appendChild(cell);
     });
@@ -8653,15 +8679,26 @@ function renderIdrSummary(rows) {
   els.idrSummaryBody.replaceChildren(body);
 }
 
-function getIdrAgingValue(rawDate) {
+function getIdrAgingValue(rawDate, remarks, suspensionDateValue) {
   const offenseDate = parseDashboardDate(rawDate, rawDate);
   if (!offenseDate) return "N/A";
-  const today = new Date();
-  const todaySerial = Date.UTC(
-    today.getFullYear(),
-    today.getMonth(),
-    today.getDate(),
-  );
+  const isServedClosed = normalizeIdrSummaryText(remarks)
+    .replace(/\s*\/\s*/g, "/") === "SERVED/CLOSED";
+  const agingEndDate = isServedClosed
+    ? parseIdrSuspensionEndDate(suspensionDateValue)
+    : new Date();
+  if (!agingEndDate) return "N/A";
+  const agingEndDateSerial = isServedClosed
+    ? Date.UTC(
+      agingEndDate.getUTCFullYear(),
+      agingEndDate.getUTCMonth(),
+      agingEndDate.getUTCDate(),
+    )
+    : Date.UTC(
+      agingEndDate.getFullYear(),
+      agingEndDate.getMonth(),
+      agingEndDate.getDate(),
+    );
   const offenseDateSerial = Date.UTC(
     offenseDate.getUTCFullYear(),
     offenseDate.getUTCMonth(),
@@ -8669,9 +8706,41 @@ function getIdrAgingValue(rawDate) {
   );
   const days = Math.max(
     0,
-    Math.floor((todaySerial - offenseDateSerial) / 86_400_000),
+    Math.floor((agingEndDateSerial - offenseDateSerial) / 86_400_000),
   );
   return `${days} days`;
+}
+
+function parseIdrSuspensionEndDate(value) {
+  const text = String(value ?? "").trim().replace(/[–—]/g, "-");
+  if (!text) return null;
+
+  const sharedMonthRange =
+    /^([a-z]+)\s+\d{1,2}\s*-\s*(\d{1,2}),?\s*(\d{4})$/i.exec(text);
+  if (sharedMonthRange) {
+    const monthIndex = DASHBOARD_MONTH_NAMES.findIndex((month) =>
+      month.startsWith(sharedMonthRange[1].slice(0, 3).toLowerCase())
+    );
+    if (monthIndex >= 0) {
+      return createUtcDate(
+        Number(sharedMonthRange[3]),
+        monthIndex + 1,
+        Number(sharedMonthRange[2]),
+      );
+    }
+  }
+
+  const isoDates = text.match(/\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/g) || [];
+  if (isoDates.length > 1) {
+    const lastDate = isoDates[isoDates.length - 1];
+    return parseDashboardDate(lastDate, lastDate);
+  }
+  const namedDates = text.match(/\b[a-z]+\s+\d{1,2},?\s+\d{4}\b/gi) || [];
+  if (namedDates.length > 1) {
+    const lastDate = namedDates[namedDates.length - 1];
+    return parseDashboardDate(lastDate, lastDate);
+  }
+  return parseDashboardDate(value, value);
 }
 
 function renderIdrDashboardSummaries() {
