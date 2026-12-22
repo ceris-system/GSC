@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v467",
+  "./app.js?v=pwa-v468",
   "./styles.css?v=pwa-v456",
   "./login-background.svg",
   "./login.html",
@@ -5049,54 +5049,77 @@ async function loadManningSectionCounts(loadToken) {
 }
 
 function getManningSpecialAttendanceCounts(attendanceSheets) {
-  const employeeCounts = new Map(
-    [...MANNING_SPECIAL_SECTION_KEYS].map((key) => [
-      key,
-      { requiredEmployees: new Set(), activeEmployees: new Set() },
-    ]),
+  const employeesBySection = new Map(
+    [...MANNING_SPECIAL_SECTION_KEYS].map((key) => [key, new Set()]),
   );
-  const sectionsBySheet = new Map([
-    ["attendancereliever", new Set([
-      "compliancereliever",
-      "relievergenworker",
+  const sectionKeysBySheet = new Map([
+    ["attendancereliever", new Map([
+      ["compliancereliever", "compliancereliever"],
+      ["relievergenworker", "relievergenworker"],
+    ])],
+    ["attendancecrosstraining", new Map([
+      ["crosstraineepm", "crosstraineepm"],
     ])],
   ]);
+  const aliasesFor = (label) =>
+    new Set(
+      (ATTENDANCE_MASTERLIST_COLUMNS.find((column) =>
+        column.label === label
+      )?.aliases || []).map(normalizeHeader),
+    );
+  const areaAliases = aliasesFor("AREA");
+  const empCodeAliases = aliasesFor("EMPCODE");
+  const nameAliases = aliasesFor("FULL NAME");
+
   attendanceSheets.forEach((sheet) => {
     const sheetKey = normalizeHeader(sheet.sheetName);
-    const sheetSections = sectionsBySheet.get(sheetKey);
-    sheet.rows.forEach((employee) => {
-      const areaKey = normalizeHeader(employee.area);
-      let sectionKey = "";
-      if (sheetKey === "attendancecrosstraining") {
-        if (areaKey) sectionKey = "crosstraineepm";
-      } else if (sheetSections?.has(areaKey)) {
-        sectionKey = areaKey;
-      }
-      if (!sectionKey) return;
-      const sectionCounts = employeeCounts.get(sectionKey);
-      const employeeKey = getMfrEmployeeKey(employee);
-      if (!sectionCounts || !employeeKey) return;
-      sectionCounts.requiredEmployees.add(employeeKey);
-      const shifts = [
-        normalizeMfrShift(employee.shift),
-        [...(employee.byDate?.values() || [])].map((attendance) =>
-          normalizeMfrShift(attendance.shift)
-        ),
-      ].flat().filter(Boolean);
-      const hasShift = sectionKey === "crosstraineepm"
-        ? shifts.includes("PM")
-        : shifts.length > 0;
-      if (hasShift) {
-        sectionCounts.activeEmployees.add(employeeKey);
-      }
-    });
+    const sectionKeys = sectionKeysBySheet.get(sheetKey);
+    if (!sectionKeys) return;
+    const headerRowNumber = detectHeaderRow(sheet.values);
+    if (!headerRowNumber) {
+      throw new Error(`Could not find a header row in "${sheet.sheetName}".`);
+    }
+    const headers = sheet.values[headerRowNumber - 1] || [];
+    const areaIndexes = headers.flatMap((header, index) =>
+      areaAliases.has(normalizeHeader(header)) ? [index] : []
+    );
+    if (areaIndexes.length !== 1) {
+      throw new Error(
+        `"${sheet.sheetName}" must have exactly one AREA ASSIGNMENT/SECTION column.`,
+      );
+    }
+    const empCodeIndex = headers.findIndex((header) =>
+      empCodeAliases.has(normalizeHeader(header))
+    );
+    const nameIndex = headers.findIndex((header) =>
+      nameAliases.has(normalizeHeader(header))
+    );
+    if (empCodeIndex < 0 && nameIndex < 0) {
+      throw new Error(
+        `"${sheet.sheetName}" must have an employee code or name column.`,
+      );
+    }
+
+    for (let rowIndex = headerRowNumber; rowIndex < sheet.values.length; rowIndex += 1) {
+      const row = sheet.values[rowIndex] || [];
+      const sectionKey = sectionKeys.get(
+        normalizeHeader(row[areaIndexes[0]]),
+      );
+      if (!sectionKey) continue;
+      const employeeKey = getMfrEmployeeKey({
+        empCode: empCodeIndex >= 0 ? row[empCodeIndex] : "",
+        name: nameIndex >= 0 ? row[nameIndex] : "",
+      });
+      if (!employeeKey) continue;
+      employeesBySection.get(sectionKey)?.add(employeeKey);
+    }
   });
   return new Map(
-    [...employeeCounts].map(([key, counts]) => [
+    [...employeesBySection].map(([key, employees]) => [
       key,
       {
-        required: counts.requiredEmployees.size,
-        active: counts.activeEmployees.size,
+        required: employees.size,
+        active: employees.size,
       },
     ]),
   );
@@ -5128,35 +5151,12 @@ async function loadManningSpecialAttendanceCounts(loadToken) {
     spreadsheetId: source.spreadsheetId,
   });
   if (loadToken !== state.manningSummaryLoadToken) return false;
-  const areaColumn = ATTENDANCE_MASTERLIST_COLUMNS.find((column) =>
-    column.label === "AREA"
-  );
-  const areaAliases = new Set(
-    (areaColumn?.aliases || []).map(normalizeHeader),
-  );
   const attendanceSheets = sheetNames.map((sheetName) => {
     const sheetData = payload?.sheets?.[sheetName];
     if (!sheetData || !Array.isArray(sheetData.values)) {
       throw new Error(`No Attendance data was returned for "${sheetName}".`);
     }
-    const headerRowNumber = detectHeaderRow(sheetData.values);
-    if (!headerRowNumber) {
-      throw new Error(`Could not find a header row in "${sheetName}".`);
-    }
-    const headers = sheetData.values[headerRowNumber - 1] || [];
-    const subheaders = sheetData.values[headerRowNumber] || [];
-    if (!headers.some((header) => areaAliases.has(normalizeHeader(header)))) {
-      throw new Error(
-        `"${sheetName}" is missing the AREA ASSIGNMENT/SECTION column.`,
-      );
-    }
-    const hasShiftHeader = [headers, subheaders].some((row) =>
-      row.some((header) => normalizeHeader(header) === "shift")
-    );
-    if (!hasShiftHeader) {
-      throw new Error(`"${sheetName}" is missing the SHIFT column.`);
-    }
-    return parseMfrAttendanceSheet(source, sheetName, sheetData);
+    return { sheetName, values: sheetData.values };
   });
   if (loadToken !== state.manningSummaryLoadToken) return false;
   const sectionCounts =
