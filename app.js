@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v472",
-  "./styles.css?v=pwa-v457",
+  "./app.js?v=pwa-v475",
+  "./styles.css?v=pwa-v458",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -5253,6 +5253,12 @@ function renderManningSectionSummary() {
         : "INCOMPLETE",
     };
   };
+  const getStatusLabel = (status) =>
+    status === "COMPLETE"
+        ? "ACTIVE"
+        : status === "INCOMPLETE"
+        ? "VACANT"
+        : status;
   const header = document.createElement("tr");
   [
     "SECTION",
@@ -5405,7 +5411,7 @@ function renderManningSectionSummary() {
         }
         const { lacking, status } = getRequirementStatus(item);
         row.children[6].textContent = String(lacking);
-        row.children[7].textContent = status;
+        row.children[7].textContent = getStatusLabel(status);
         row.children[7].className = status === "COMPLETE"
           ? "manning-section-summary-completed"
           : "manning-section-summary-pending";
@@ -5427,7 +5433,7 @@ function renderManningSectionSummary() {
       row,
       areManningSummaryCountsLoaded(item[0]) ? lacking : "—",
     );
-    const statusCell = appendCell(row, status);
+    const statusCell = appendCell(row, getStatusLabel(status));
     statusCell.className = status === "COMPLETE"
       ? "manning-section-summary-completed"
       : "manning-section-summary-pending";
@@ -5640,8 +5646,8 @@ function renderManningSectionSummaryChart(rows) {
   );
 
   const statusColors = new Map([
-    ["COMPLETE", "#1d9a72"],
-    ["INCOMPLETE", "#f07836"],
+    ["ACTIVE", "#1d9a72"],
+    ["VACANT", "#f07836"],
   ]);
   const renderStatusPie = (groupMetrics, chart, legend, label) => {
     const completeCount = groupMetrics.filter(({ status }) =>
@@ -5652,18 +5658,13 @@ function renderManningSectionSummaryChart(rows) {
       chart,
       legend,
       [
-        { label: "COMPLETE", value: completeCount },
-        { label: "INCOMPLETE", value: pendingCount },
+        { label: "ACTIVE", value: completeCount },
+        { label: "VACANT", value: pendingCount },
       ],
       statusColors,
       "NO STAFFING DATA",
       label,
     );
-    const completeLegendItem = [...legend.children].find((item) =>
-      item.querySelector(".attendance-summary-chart-legend-label")
-        ?.textContent === "COMPLETE"
-    );
-    completeLegendItem?.remove();
   };
   renderStatusPie(
     mainMetrics,
@@ -16953,6 +16954,7 @@ function render3dPieChart(
     const side = horizontal
       ? Math.cos(radians) >= 0 ? "right" : "left"
       : Math.sin(radians) >= 0 ? "bottom" : "top";
+    const labelY = Math.max(46, Math.min(height - 54, anchor.y));
     const endPoint = {
       x: side === "right"
         ? width - 12
@@ -16960,10 +16962,10 @@ function render3dPieChart(
         ? 12
         : anchor.x,
       y: side === "bottom"
-        ? height - 18
+        ? height - 54
         : side === "top"
-        ? 18
-        : anchor.y,
+        ? 46
+        : labelY,
     };
     const callout = createSvgElement("g", {
       class: "attendance-summary-pie-callout",

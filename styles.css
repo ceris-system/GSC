@@ -2588,7 +2588,7 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
 .manning-summary-pie-chart svg { display: block; width: 100%; height: auto; }
 .manning-summary-pie-chart .attendance-summary-pie-label { font-size: 32px; }
 .manning-summary-pie-chart .attendance-summary-pie-callout text {
-  font-size: 23px;
+  font-size: 30px;
 }
 .manning-summary-pie-legend {
   display: grid;
