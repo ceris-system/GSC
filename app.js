@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v476",
+  "./app.js?v=pwa-v478",
   "./styles.css?v=pwa-v459",
   "./login-background.svg",
   "./login.html",
@@ -16962,12 +16962,21 @@ function render3dPieChart(
       ? Math.cos(radians) >= 0 ? "right" : "left"
       : Math.sin(radians) >= 0 ? "bottom" : "top";
     const labelY = Math.max(46, Math.min(height - 54, anchor.y));
+    const textAnchor = side === "right"
+      ? "end"
+      : side === "left"
+      ? "start"
+      : anchor.x < width * 0.35
+      ? "start"
+      : anchor.x > width * 0.65
+      ? "end"
+      : "middle";
     const endPoint = {
-      x: side === "right"
-        ? width - 12
-        : side === "left"
-        ? 12
-        : anchor.x,
+      x: side === "right" || textAnchor === "end"
+        ? width - 32
+        : side === "left" || textAnchor === "start"
+        ? 32
+        : centerX,
       y: side === "bottom"
         ? height - 54
         : side === "top"
@@ -16991,11 +17000,7 @@ function render3dPieChart(
     callout.appendChild(createSvgElement("text", {
       x: endPoint.x,
       y: endPoint.y,
-      "text-anchor": side === "right"
-        ? "end"
-        : side === "left"
-        ? "start"
-        : "middle",
+      "text-anchor": textAnchor,
       "dominant-baseline": "middle",
     }, formatHoverLabel(label, value, percentage)));
     group.appendChild(callout);
