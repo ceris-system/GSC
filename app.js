@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v465",
+  "./app.js?v=pwa-v467",
   "./styles.css?v=pwa-v456",
   "./login-background.svg",
   "./login.html",
@@ -5961,9 +5961,15 @@ async function openManningSectionSummaryPage() {
         !sharedLoaded,
       );
       renderManningSectionSummary();
+      const specialCountsActionUnsupported =
+        state.manningSpecialCountsError.includes(
+          "Unsupported spreadsheet action",
+        );
       const notices = [
         sharedLoadNotice,
-        state.manningSpecialCountsError
+        specialCountsActionUnsupported
+          ? ""
+          : state.manningSpecialCountsError
           ? `${state.manningSpecialCountsLoaded ? "Special section data warning." : "Special section counts are unavailable."} ${state.manningSpecialCountsError}`
           : "",
         cacheError
