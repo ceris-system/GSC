@@ -14981,6 +14981,51 @@ async function loadMfrManningSummaryEdits() {
   }
 }
 
+async function loadMfrValuesBatch(source, requests) {
+  try {
+    return await api("mfrValuesBatch", {
+      category: source.category,
+      spreadsheetId: source.spreadsheetId,
+      sheetNames: requests.map((request) => request.sheetName),
+    });
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      error.message !== "Unsupported spreadsheet action."
+    ) {
+      throw error;
+    }
+
+    const results = await Promise.all(requests.map(async (request) => {
+      try {
+        const payload = await api("values", {
+          category: source.category,
+          spreadsheetId: source.spreadsheetId,
+          sheetName: request.sheetName,
+        });
+        return { sheetName: request.sheetName, payload };
+      } catch (fallbackError) {
+        return {
+          sheetName: request.sheetName,
+          error: fallbackError instanceof Error
+            ? fallbackError.message
+            : String(fallbackError),
+        };
+      }
+    }));
+    const sheets = {};
+    const errors = {};
+    results.forEach((result) => {
+      if (result.error) {
+        errors[result.sheetName] = result.error;
+      } else {
+        sheets[result.sheetName] = result.payload;
+      }
+    });
+    return { sheets, errors };
+  }
+}
+
 async function loadMfrAttendanceData() {
   const loadToken = ++state.mfrLoadToken;
   const attendanceRequests = getMfrAttendanceRequests();
@@ -15091,11 +15136,7 @@ async function loadMfrAttendanceData() {
                 sheetNames: request.requests.map((item) => item.sheetName),
               })
               : kind === "mfrValuesBatch"
-              ? api("mfrValuesBatch", {
-                category: source.category,
-                spreadsheetId: source.spreadsheetId,
-                sheetNames: request.requests.map((item) => item.sheetName),
-              })
+              ? loadMfrValuesBatch(source, request.requests)
               : api("values", {
                 category: source.category,
                 spreadsheetId: source.spreadsheetId,
