@@ -4539,6 +4539,7 @@ Deno.serve(async (request: Request) => {
         "metadata",
         "values",
         "attendanceValuesBatch",
+        "mfrValuesBatch",
         "options",
         "dropdownOptions",
         "dropdownOptionAdd",
@@ -4664,6 +4665,17 @@ Deno.serve(async (request: Request) => {
       throw new HttpError(
         403,
         "Attendance data can only be loaded from an assigned ATTENDANCE dashboard.",
+      );
+    }
+    if (
+      action === "mfrValuesBatch" &&
+      !["manning", "dashboard2"].includes(
+        normalizeHeader(assignment.category),
+      )
+    ) {
+      throw new HttpError(
+        403,
+        "Daily Manning batch reads are only available for assigned Plantilla and Tardiness dashboards.",
       );
     }
     if (
@@ -5099,6 +5111,70 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(sheetName) !== "separated"
       )
       : assignedSheetNames;
+
+    if (action === "mfrValuesBatch") {
+      if (
+        !Array.isArray(body.sheetNames) ||
+        body.sheetNames.length < 1 ||
+        body.sheetNames.length > 8
+      ) {
+        throw new HttpError(
+          400,
+          "Request between 1 and 8 assigned Plantilla or Tardiness tabs at a time.",
+        );
+      }
+      const sheetNames = body.sheetNames.map((value) => {
+        if (typeof value !== "string" || !allowedSheetNames.includes(value)) {
+          throw new HttpError(
+            403,
+            "A requested tab is not included in your dashboard assignment.",
+          );
+        }
+        return value;
+      });
+      if (new Set(sheetNames).size !== sheetNames.length) {
+        throw new HttpError(400, "Dashboard tab names must be unique.");
+      }
+
+      const metadata = await getDashboardSpreadsheet(spreadsheetId);
+      const sheetNamesWithRanges: string[] = [];
+      const ranges: string[] = [];
+      const errors: Record<string, string> = {};
+      sheetNames.forEach((name) => {
+        const sheet = metadata.sheets?.find((item) =>
+          item.properties?.title === name
+        )?.properties;
+        if (!sheet || typeof sheet.sheetId !== "number") {
+          errors[name] = "That sheet tab is not part of your assigned spreadsheet.";
+          return;
+        }
+        const rowCount = sheet.gridProperties?.rowCount;
+        const lastRow = typeof rowCount === "number" && rowCount > 0
+          ? rowCount
+          : 10_000;
+        sheetNamesWithRanges.push(name);
+        ranges.push(sheetRange(name, `A1:Z${lastRow}`));
+      });
+      let valueRanges: Array<{ values?: unknown[][] }> = [];
+      if (ranges.length) {
+        const query = new URLSearchParams({ majorDimension: "ROWS" });
+        ranges.forEach((range) => query.append("ranges", range));
+        const result = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchGet?${query}`,
+        );
+        valueRanges = Array.isArray(result.valueRanges)
+          ? result.valueRanges as Array<{ values?: unknown[][] }>
+          : [];
+      }
+      const sheets: Record<string, { values: unknown[][] }> = {};
+      sheetNamesWithRanges.forEach((name, index) => {
+        sheets[name] = { values: valueRanges[index]?.values || [] };
+      });
+      return jsonResponse({
+        sheets,
+        errors,
+      });
+    }
 
     if (action === "attendanceValuesBatch") {
       if (

@@ -15031,13 +15031,37 @@ async function loadMfrAttendanceData() {
     }
     return batches;
   });
-  const totalTabRequests = attendanceRequests.length +
-    plantillaRequests.length + tardinessRequests.length;
-  const sourceRequests = [
-    ...attendanceBatches,
+  const mfrGroups = new Map();
+  [
     ...plantillaRequests.map((request) => ({ ...request, kind: "plantilla" })),
     ...tardinessRequests.map((request) => ({ ...request, kind: "tardiness" })),
-  ];
+  ].forEach((request) => {
+    const key = `${request.source.category}\u0000${request.source.spreadsheetId}`;
+    if (!mfrGroups.has(key)) {
+      mfrGroups.set(key, { source: request.source, requests: [] });
+    }
+    mfrGroups.get(key).requests.push(request);
+  });
+  const mfrValueBatches = [...mfrGroups.values()].flatMap((group) => {
+    const batches = [];
+    for (let index = 0; index < group.requests.length; index += 8) {
+      batches.push({
+        source: group.source,
+        requests: group.requests.slice(index, index + 8),
+        kind: "mfrValuesBatch",
+      });
+    }
+    return batches;
+  });
+  const totalTabRequests = attendanceRequests.length +
+    plantillaRequests.length + tardinessRequests.length;
+  const sourceRequests = [...attendanceBatches, ...mfrValueBatches];
+  const mfrSummaryPromise = plantillaRequests.length
+    ? loadMfrManningSummaryEdits().then(
+      (summary) => ({ summary }),
+      (error) => ({ error }),
+    )
+    : Promise.resolve(null);
   try {
     let completedRequests = 0;
     const resultGroups = [];
@@ -15053,7 +15077,8 @@ async function loadMfrAttendanceData() {
       );
       const batchResults = await Promise.all(requestBatch.map(async (request) => {
         const { source, sheetName, kind } = request;
-        const requestCount = kind === "attendanceBatch"
+        const requestCount = kind === "attendanceBatch" ||
+            kind === "mfrValuesBatch"
           ? request.requests.length
           : 1;
         let timeoutId;
@@ -15061,6 +15086,12 @@ async function loadMfrAttendanceData() {
           const payload = await Promise.race([
             kind === "attendanceBatch"
               ? api("attendanceValuesBatch", {
+                category: source.category,
+                spreadsheetId: source.spreadsheetId,
+                sheetNames: request.requests.map((item) => item.sheetName),
+              })
+              : kind === "mfrValuesBatch"
+              ? api("mfrValuesBatch", {
                 category: source.category,
                 spreadsheetId: source.spreadsheetId,
                 sheetNames: request.requests.map((item) => item.sheetName),
@@ -15083,7 +15114,8 @@ async function loadMfrAttendanceData() {
                 const sheetPayload = payload?.sheets?.[item.sheetName];
                 if (!sheetPayload) {
                   throw new Error(
-                    `The batch response did not include "${item.sheetName}".`,
+                    payload?.errors?.[item.sheetName] ||
+                      `The batch response did not include "${item.sheetName}".`,
                   );
                 }
                 return {
@@ -15107,23 +15139,44 @@ async function loadMfrAttendanceData() {
               }
             });
           }
-          const data = kind === "attendance"
-            ? parseMfrAttendanceSheet(source, sheetName, payload)
-            : kind === "plantilla"
-            ? parseMfrPlantillaData(request, payload)
-            : parseMfrTardinessSheet(sheetName, payload);
+          if (kind === "mfrValuesBatch") {
+            return request.requests.map((item) => {
+              try {
+                const sheetPayload = payload?.sheets?.[item.sheetName];
+                if (!sheetPayload) {
+                  throw new Error(
+                    payload?.errors?.[item.sheetName] ||
+                      `The batch response did not include "${item.sheetName}".`,
+                  );
+                }
+                const data = item.kind === "plantilla"
+                  ? parseMfrPlantillaData(item, sheetPayload)
+                  : parseMfrTardinessSheet(item.sheetName, sheetPayload);
+                return { ...item, data };
+              } catch (error) {
+                return {
+                  ...item,
+                  error,
+                  errorMessage: error instanceof Error
+                    ? error.message
+                    : String(error),
+                };
+              }
+            });
+          }
+          const data = parseMfrAttendanceSheet(source, sheetName, payload);
           return [{ ...request, data }];
         } catch (error) {
           const errorMessage = error instanceof Error
             ? error.message
             : String(error);
-          return kind === "attendanceBatch"
+          return kind === "attendanceBatch" || kind === "mfrValuesBatch"
             ? request.requests.map((item) => ({
-              ...item,
-              kind: "attendance",
-              error,
-              errorMessage,
-            }))
+                ...item,
+                ...(kind === "attendanceBatch" ? { kind: "attendance" } : {}),
+                error,
+                errorMessage,
+              }))
             : [{ ...request, error, errorMessage }];
         } finally {
           clearTimeout(timeoutId);
@@ -15188,7 +15241,12 @@ async function loadMfrAttendanceData() {
       loadedPlantillaSheets === plantillaRequests.length
     ) {
       try {
-        const summary = await loadMfrManningSummaryEdits();
+        const summaryResult = await mfrSummaryPromise;
+        if (!summaryResult || summaryResult.error) {
+          throw summaryResult?.error ||
+            new Error("Could not load shared Plantilla summary edits.");
+        }
+        const { summary } = summaryResult;
         if (loadToken !== state.mfrLoadToken) return;
         state.mfrRequiredTotal = getManningSummaryTotalRequired(
           plantillaSectionCounts,
