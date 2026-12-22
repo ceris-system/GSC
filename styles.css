@@ -1677,13 +1677,14 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   filter: drop-shadow(0 8px 8px rgba(23, 35, 60, .1));
 }
 .attendance-summary-pie-slice {
-  cursor: zoom-in;
-  transform-box: fill-box;
-  transform-origin: center;
+  cursor: pointer;
   transition: transform 180ms ease, filter 180ms ease;
 }
 .attendance-summary-pie-slice:hover {
-  transform: scale(1.12);
+  transform: translate(
+    var(--attendance-summary-pie-lift-x, 0px),
+    var(--attendance-summary-pie-lift-y, 0px)
+  );
   filter: drop-shadow(0 8px 8px rgba(23, 35, 60, .28));
 }
 @media (prefers-reduced-motion: reduce) {

@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v459",
-  "./styles.css?v=pwa-v455",
+  "./app.js?v=pwa-v460",
+  "./styles.css?v=pwa-v456",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -16944,11 +16944,23 @@ function render3dPieChart(
     }, `${percentage}%`));
   });
   const originalSliceOrder = sliceGroups.map(({ group }) => group);
-  sliceGroups.forEach(({ group }) => {
-    group.addEventListener("pointerenter", () => chart.appendChild(group));
-    group.addEventListener("pointerleave", () => {
-      originalSliceOrder.forEach((sliceGroup) => chart.appendChild(sliceGroup));
-    });
+  sliceGroups.forEach(({ group, startAngle, endAngle }) => {
+    if (sliceGroups.length > 1) {
+      const middleAngle = ((startAngle + endAngle) / 2) * Math.PI / 180;
+      const liftDistance = 14;
+      group.style.setProperty(
+        "--attendance-summary-pie-lift-x",
+        `${Math.cos(middleAngle) * liftDistance}px`,
+      );
+      group.style.setProperty(
+        "--attendance-summary-pie-lift-y",
+        `${Math.sin(middleAngle) * liftDistance}px`,
+      );
+      group.addEventListener("pointerenter", () => chart.appendChild(group));
+      group.addEventListener("pointerleave", () => {
+        originalSliceOrder.forEach((sliceGroup) => chart.appendChild(sliceGroup));
+      });
+    }
     chart.appendChild(group);
   });
 }
