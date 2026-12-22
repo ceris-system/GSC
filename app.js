@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v456",
+  "./app.js?v=pwa-v457",
   "./styles.css?v=pwa-v452",
   "./login-background.svg",
   "./login.html",
@@ -2221,7 +2221,26 @@ window.MADAM_AUTH_READY.then(async (auth) => {
   if (auth.profile.role === "master_admin") {
     els.manageUsersLink.classList.remove("hidden");
   }
-  await loadAssignedDashboard();
+  try {
+    await loadAssignedDashboard();
+  } catch (error) {
+    const message = error instanceof Error
+      ? error.message
+      : String(error);
+    console.error("Could not load dashboard assignments:", error);
+    state.sources = [];
+    state.activeCategory = "";
+    state.spreadsheetId = "";
+    state.sheetName = "";
+    setSelectPlaceholder(els.sourceSelect, "Could not load spreadsheets");
+    setSelectPlaceholder(els.sheetSelect, "Could not load sheets");
+    els.connectionLabel.textContent = "Dashboard unavailable";
+    clearTableData();
+    showEmptyState("Could not load dashboard assignments", message);
+    updateRefreshButton();
+    toast(`Could not load dashboard assignments. ${message}`);
+    return;
+  }
   if (auth.profile.role === "master_admin") {
     await refreshLeaveApprovalNotifications(true);
     state.leaveApprovalNotificationTimer = window.setInterval(() => {
