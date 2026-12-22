@@ -1,9 +1,33 @@
+const AUTH_REQUEST_TIMEOUT_MS = 30_000;
+
+function waitForAuthRequest(request, timeoutMessage) {
+  return new Promise((resolve, reject) => {
+    const timeoutId = window.setTimeout(
+      () => reject(new Error(timeoutMessage)),
+      AUTH_REQUEST_TIMEOUT_MS,
+    );
+    Promise.resolve(request).then(
+      (value) => {
+        window.clearTimeout(timeoutId);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timeoutId);
+        reject(error);
+      },
+    );
+  });
+}
+
 window.MADAM_AUTH_READY = (async function checkDashboardSession() {
   if (window.MADAM_SUPABASE_ERROR) throw new Error(window.MADAM_SUPABASE_ERROR);
   const client = window.madamSupabase;
   if (!client) throw new Error("Supabase is not configured.");
 
-  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  const { data: sessionData, error: sessionError } = await waitForAuthRequest(
+    client.auth.getSession(),
+    "Sign-in check timed out. Check your connection, then reload this page.",
+  );
   if (sessionError) throw sessionError;
   const session = sessionData.session;
   if (!session) {
@@ -11,11 +35,14 @@ window.MADAM_AUTH_READY = (async function checkDashboardSession() {
     return null;
   }
 
-  const { data: profile, error: profileError } = await client
-    .from("profiles")
-    .select("id, username, role, must_change_password")
-    .eq("id", session.user.id)
-    .single();
+  const { data: profile, error: profileError } = await waitForAuthRequest(
+    client
+      .from("profiles")
+      .select("id, username, role, must_change_password")
+      .eq("id", session.user.id)
+      .single(),
+    "Account profile check timed out. Check your connection, then reload this page.",
+  );
   if (profileError || !profile) throw profileError || new Error("Your account profile could not be loaded.");
   if (profile.must_change_password) {
     window.location.replace("./login.html?change=1");
