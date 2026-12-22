@@ -5133,12 +5133,14 @@ Deno.serve(async (request: Request) => {
         const sheet = metadata.sheets?.find((item) =>
           item.properties?.title === sheetName
         )?.properties;
+        const rowCount = sheet?.gridProperties?.rowCount;
+        const columnCount = sheet?.gridProperties?.columnCount;
         if (
           !sheet ||
-          typeof sheet.gridProperties?.rowCount !== "number" ||
-          sheet.gridProperties.rowCount < 1 ||
-          typeof sheet.gridProperties.columnCount !== "number" ||
-          sheet.gridProperties.columnCount < 1
+          typeof rowCount !== "number" ||
+          rowCount < 1 ||
+          typeof columnCount !== "number" ||
+          columnCount < 1
         ) {
           throw new HttpError(
             404,
@@ -5146,14 +5148,14 @@ Deno.serve(async (request: Request) => {
           );
         }
         const endColumnIndex = Math.min(
-          sheet.gridProperties.columnCount - 1,
+          columnCount - 1,
           attendanceMaxColumnIndex,
           googleSheetsMaxColumnIndex,
         );
         const escapedSheetName = sheetName.replace(/'/g, "''");
         return `'${escapedSheetName}'!A1:${
           spreadsheetColumnName(endColumnIndex)
-        }${sheet.gridProperties.rowCount}`;
+        }${rowCount}`;
       });
       const query = new URLSearchParams({ majorDimension: "ROWS" });
       ranges.forEach((range) => query.append("ranges", range));

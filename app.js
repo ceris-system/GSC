@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v462",
+  "./app.js?v=pwa-v464",
   "./styles.css?v=pwa-v456",
   "./login-background.svg",
   "./login.html",
@@ -5019,24 +5019,56 @@ async function loadManningSectionCounts(loadToken) {
   if (!requests.length) {
     throw new Error("No assigned MANNING tabs were found.");
   }
-  const counts = new Map();
-  for (const request of requests) {
-    if (loadToken !== state.manningSummaryLoadToken) return false;
-    try {
-      const payload = await api("values", {
-        category: request.source.category,
-        spreadsheetId: request.source.spreadsheetId,
-        sheetName: request.sheetName,
+  const requestsBySource = new Map();
+  requests.forEach((request) => {
+    const key = `${request.source.category}\u0000${request.source.spreadsheetId}`;
+    if (!requestsBySource.has(key)) {
+      requestsBySource.set(key, {
+        source: request.source,
+        requests: [],
       });
-      addManningSectionCounts(request, payload, counts);
+    }
+    requestsBySource.get(key).requests.push(request);
+  });
+  const batches = [];
+  requestsBySource.forEach(({ source, requests: sourceRequests }) => {
+    for (let index = 0; index < sourceRequests.length; index += 8) {
+      batches.push({
+        source,
+        requests: sourceRequests.slice(index, index + 8),
+      });
+    }
+  });
+  const batchResults = await Promise.all(batches.map(async (batch) => {
+    try {
+      return await api("mfrValuesBatch", {
+        category: batch.source.category,
+        spreadsheetId: batch.source.spreadsheetId,
+        sheetNames: batch.requests.map((request) => request.sheetName),
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(
-        `Could not count "${request.sheetName}" in "${request.source.spreadsheetName || request.source.spreadsheetId}". ${message}`,
+        `Could not load MANNING tabs from "${batch.source.spreadsheetName || batch.source.spreadsheetId}". ${message}`,
       );
     }
-  }
+  }));
   if (loadToken !== state.manningSummaryLoadToken) return false;
+  const counts = new Map();
+  batches.forEach((batch, index) => {
+    const payload = batchResults[index];
+    batch.requests.forEach((request) => {
+      const sheetData = payload?.sheets?.[request.sheetName];
+      if (!sheetData) {
+        const error = payload?.errors?.[request.sheetName];
+        throw new Error(
+          error ||
+            `No data was returned for "${request.sheetName}" in "${batch.source.spreadsheetName || batch.source.spreadsheetId}".`,
+        );
+      }
+      addManningSectionCounts(request, sheetData, counts);
+    });
+  });
   state.manningRequirementsBySection = counts;
   state.manningRequirementsLoaded = true;
   return true;
@@ -5155,11 +5187,6 @@ async function loadManningSpecialAttendanceCounts(loadToken) {
   if (loadToken !== state.manningSummaryLoadToken) return false;
   const sectionCounts =
     getManningSpecialAttendanceCounts(attendanceSheets);
-  if ([...sectionCounts.values()].every(({ required }) => required === 0)) {
-    throw new Error(
-      "No employees matched the special section names in AREA ASSIGNMENT/SECTION on the linked Attendance tabs.",
-    );
-  }
   const sectionsWithoutEmployees = [
     ["compliancereliever", "COMPLIANCE - RELIEVER"],
     ["relievergenworker", "RELIEVER - GEN WORKER"],
@@ -5204,7 +5231,7 @@ function renderManningSectionSummary() {
     ]);
   MANNING_SPECIAL_SECTION_ORDER.forEach((sectionKey) => {
     const sectionCounts = state.manningSpecialCountsBySection.get(sectionKey);
-    if (!state.manningSpecialCountsLoaded || !sectionCounts?.required) return;
+    if (!state.manningSpecialCountsLoaded || !sectionCounts) return;
     rows.push([
       MANNING_SPECIAL_SECTION_LABELS.get(sectionKey),
       "",
@@ -5924,30 +5951,35 @@ async function openManningSectionSummaryPage() {
   }
   if (loadToken !== state.manningSummaryLoadToken) return;
   els.manningSectionSummaryNotice.textContent =
-    "Loading CLIENT REQ and ACTIVE counts from all assigned MANNING tabs...";
+    "Loading MANNING and Special Sections attendance counts...";
   els.manningSectionSummaryNotice.classList.remove("hidden");
   try {
-    const loaded = await loadManningSectionCounts(loadToken);
-    if (!loaded || loadToken !== state.manningSummaryLoadToken) return;
-  } catch (error) {
-    console.error("Could not calculate CLIENT REQ and ACTIVE counts from MANNING tabs:", error);
-    if (loadToken !== state.manningSummaryLoadToken) return;
-    state.manningRequirementsError = error instanceof Error
-      ? error.message
-      : String(error);
-  }
-  if (loadToken !== state.manningSummaryLoadToken) return;
-  els.manningSectionSummaryNotice.textContent =
-    "Loading Special Sections AREA ASSIGNMENT/SECTION and SHIFT counts from Attendance...";
-  try {
-    const loaded = await loadManningSpecialAttendanceCounts(loadToken);
-    if (!loaded || loadToken !== state.manningSummaryLoadToken) return;
-  } catch (error) {
-    console.error("Could not calculate Special Sections counts from Attendance:", error);
-    if (loadToken !== state.manningSummaryLoadToken) return;
-    state.manningSpecialCountsError = error instanceof Error
-      ? error.message
-      : String(error);
+    const mainCountsLoad = loadManningSectionCounts(loadToken).catch(
+      (error) => {
+        console.error(
+          "Could not calculate CLIENT REQ and ACTIVE counts from MANNING tabs:",
+          error,
+        );
+        if (loadToken === state.manningSummaryLoadToken) {
+          state.manningRequirementsError = error instanceof Error
+            ? error.message
+            : String(error);
+        }
+      },
+    );
+    const specialCountsLoad = loadManningSpecialAttendanceCounts(loadToken)
+      .catch((error) => {
+        console.error(
+          "Could not calculate Special Sections counts from Attendance:",
+          error,
+        );
+        if (loadToken === state.manningSummaryLoadToken) {
+          state.manningSpecialCountsError = error instanceof Error
+            ? error.message
+            : String(error);
+        }
+      });
+    await Promise.all([mainCountsLoad, specialCountsLoad]);
   } finally {
     if (loadToken === state.manningSummaryLoadToken) {
       const cacheError = saveLocalManningSummaryEdits(
