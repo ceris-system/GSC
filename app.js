@@ -5108,35 +5108,21 @@ async function loadManningSpecialAttendanceCounts(loadToken) {
   state.manningSpecialCountsLoaded = false;
   state.manningSpecialCountsError = "";
   const source = state.sources.find((item) =>
-    dashboardKey(item.category) === "attendance" &&
-    item.spreadsheetId === MANNING_SPECIAL_ATTENDANCE_SPREADSHEET_ID
+    dashboardKey(item.category) === "manning"
   );
   if (!source) {
     throw new Error(
-      "The linked Special Sections Attendance spreadsheet is not assigned to this account.",
+      "The MANNING dashboard is not assigned to this account.",
     );
   }
   const requiredTabs = [
     { key: "attendancereliever", label: "ATTENDANCE RELIEVER" },
     { key: "attendancecrosstraining", label: "ATTENDANCE CROSS TRAINING" },
   ];
-  const sheetNames = requiredTabs.map((tab) =>
-    (source.allowedSheets || []).find((name) =>
-      normalizeHeader(name) === tab.key
-    )
-  );
-  const missingTabs = requiredTabs.flatMap((tab, index) =>
-    sheetNames[index] ? [] : [tab.label]
-  );
-  if (missingTabs.length) {
-    throw new Error(
-      `The linked Attendance assignment is missing ${missingTabs.join(" and ")}.`,
-    );
-  }
-  const payload = await api("attendanceValuesBatch", {
+  const sheetNames = requiredTabs.map(({ label }) => label);
+  const payload = await api("manningSpecialAttendanceValues", {
     category: source.category,
     spreadsheetId: source.spreadsheetId,
-    sheetNames,
   });
   if (loadToken !== state.manningSummaryLoadToken) return false;
   const areaColumn = ATTENDANCE_MASTERLIST_COLUMNS.find((column) =>

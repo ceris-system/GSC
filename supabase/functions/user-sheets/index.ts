@@ -60,6 +60,12 @@ const maxTardinessImportRows = 500;
 const maxAbsentArchiveRows = 10_000;
 const attendanceMaxColumnIndex = 701;
 const googleSheetsMaxColumnIndex = 18277;
+const manningSpecialAttendanceSpreadsheetId =
+  "1yeQDQvGy0yapeologFclg9qg2WWbBOmOZ8XnMVm8PkU";
+const manningSpecialAttendanceSheetNames = [
+  "ATTENDANCE RELIEVER",
+  "ATTENDANCE CROSS TRAINING",
+];
 const attendanceCrossTrainingFields = [
   { field: "shift", label: "SHIFT", offset: 0 },
   { field: "astat", label: "A.STAT", offset: 1 },
@@ -4539,6 +4545,7 @@ Deno.serve(async (request: Request) => {
         "metadata",
         "values",
         "attendanceValuesBatch",
+        "manningSpecialAttendanceValues",
         "mfrValuesBatch",
         "options",
         "dropdownOptions",
@@ -5111,6 +5118,62 @@ Deno.serve(async (request: Request) => {
         normalizeHeader(sheetName) !== "separated"
       )
       : assignedSheetNames;
+
+    if (action === "manningSpecialAttendanceValues") {
+      if (normalizeHeader(assignment.category) !== "manning") {
+        throw new HttpError(
+          403,
+          "Special section Attendance data is only available to assigned MANNING dashboards.",
+        );
+      }
+      const metadata = await getDashboardSpreadsheet(
+        manningSpecialAttendanceSpreadsheetId,
+      );
+      const ranges = manningSpecialAttendanceSheetNames.map((sheetName) => {
+        const sheet = metadata.sheets?.find((item) =>
+          item.properties?.title === sheetName
+        )?.properties;
+        if (
+          !sheet ||
+          typeof sheet.gridProperties?.rowCount !== "number" ||
+          sheet.gridProperties.rowCount < 1 ||
+          typeof sheet.gridProperties.columnCount !== "number" ||
+          sheet.gridProperties.columnCount < 1
+        ) {
+          throw new HttpError(
+            404,
+            `The configured Special Sections spreadsheet is missing the "${sheetName}" tab or its dimensions.`,
+          );
+        }
+        const endColumnIndex = Math.min(
+          sheet.gridProperties.columnCount - 1,
+          attendanceMaxColumnIndex,
+          googleSheetsMaxColumnIndex,
+        );
+        const escapedSheetName = sheetName.replace(/'/g, "''");
+        return `'${escapedSheetName}'!A1:${
+          spreadsheetColumnName(endColumnIndex)
+        }${sheet.gridProperties.rowCount}`;
+      });
+      const query = new URLSearchParams({ majorDimension: "ROWS" });
+      ranges.forEach((range) => query.append("ranges", range));
+      const result = await googleApi(
+        `spreadsheets/${
+          encodeURIComponent(manningSpecialAttendanceSpreadsheetId)
+        }/values:batchGet?${query}`,
+      );
+      const valueRanges = Array.isArray(result.valueRanges)
+        ? result.valueRanges as Array<{ values?: unknown[][] }>
+        : [];
+      return jsonResponse({
+        sheets: Object.fromEntries(
+          manningSpecialAttendanceSheetNames.map((sheetName, index) => [
+            sheetName,
+            { values: valueRanges[index]?.values || [] },
+          ]),
+        ),
+      });
+    }
 
     if (action === "mfrValuesBatch") {
       if (
