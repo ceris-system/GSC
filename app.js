@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v461",
+  "./app.js?v=pwa-v462",
   "./styles.css?v=pwa-v456",
   "./login-background.svg",
   "./login.html",
@@ -475,8 +475,6 @@ const MANNING_SPECIAL_SECTION_LABELS = new Map([
   ["relievergenworker", "RELIEVER - GEN WORKER"],
   ["crosstraineepm", "CROSS TRAINEE - PM"],
 ]);
-const MANNING_SPECIAL_ATTENDANCE_SPREADSHEET_ID =
-  "1yeQDQvGy0yapeologFclg9qg2WWbBOmOZ8XnMVm8PkU";
 const ATTENDANCE_CROSS_TRAINING_LEGACY_FIELDS = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
@@ -5115,11 +5113,10 @@ async function loadManningSpecialAttendanceCounts(loadToken) {
       "The MANNING dashboard is not assigned to this account.",
     );
   }
-  const requiredTabs = [
-    { key: "attendancereliever", label: "ATTENDANCE RELIEVER" },
-    { key: "attendancecrosstraining", label: "ATTENDANCE CROSS TRAINING" },
+  const sheetNames = [
+    "ATTENDANCE RELIEVER",
+    "ATTENDANCE CROSS TRAINING",
   ];
-  const sheetNames = requiredTabs.map(({ label }) => label);
   const payload = await api("manningSpecialAttendanceValues", {
     category: source.category,
     spreadsheetId: source.spreadsheetId,
