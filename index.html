@@ -15,11 +15,16 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v452" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v453" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
-    <div id="authLoading" class="auth-loading" role="status">Checking your sign-in...</div>
+    <div id="authLoading" class="auth-loading" aria-live="polite">
+      <div class="auth-loading-content">
+        <p id="authLoadingMessage" role="status">Checking your sign-in...</p>
+        <button id="authLoadingSignOutButton" class="secondary-button" type="button">Sign out</button>
+      </div>
+    </div>
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark">
@@ -1792,6 +1797,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v457"></script>
+    <script src="app.js?v=pwa-v458"></script>
   </body>
 </html>

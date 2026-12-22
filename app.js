@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v457",
-  "./styles.css?v=pwa-v452",
+  "./app.js?v=pwa-v458",
+  "./styles.css?v=pwa-v453",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1845,9 +1845,13 @@ els.mfrWeeklyRefreshButton.addEventListener("click", () => {
     loadMfrWeeklyDashboard(true);
   }
 });
-els.mfrEmployeeCodeAudit.addEventListener("toggle", () => {
-  if (els.mfrEmployeeCodeAudit.open) renderMfrEmployeeCodeAudit();
-});
+if (els.mfrEmployeeCodeAudit) {
+  els.mfrEmployeeCodeAudit.addEventListener("toggle", () => {
+    if (els.mfrEmployeeCodeAudit.open) renderMfrEmployeeCodeAudit();
+  });
+} else {
+  console.warn("MFR EMPCODE audit markup is unavailable; refresh to update it.");
+}
 els.mfrReportPreviousButton.addEventListener("click", () => {
   setMfrReportSlide(0);
   els.mfrReportNextButton.focus();
@@ -15323,9 +15327,13 @@ async function loadMfrAttendanceData() {
   } catch (error) {
     if (loadToken !== state.mfrLoadToken) return;
     setMfrNotice(error.message || "Could not load Attendance data.");
-    els.mfrEmployeeCodeAuditSummary.textContent = "EMPCODE AUDIT UNAVAILABLE";
-    els.mfrEmployeeCodeAuditMessage.textContent =
-      error.message || "Could not load Attendance data for this audit.";
+    if (els.mfrEmployeeCodeAuditSummary) {
+      els.mfrEmployeeCodeAuditSummary.textContent = "EMPCODE AUDIT UNAVAILABLE";
+    }
+    if (els.mfrEmployeeCodeAuditMessage) {
+      els.mfrEmployeeCodeAuditMessage.textContent =
+        error.message || "Could not load Attendance data for this audit.";
+    }
     console.error("MFR attendance load failed:", error);
   } finally {
     if (loadToken === state.mfrLoadToken) {
@@ -15415,6 +15423,13 @@ function buildMfrEmployeeCodeAudit(rosterSheets) {
 }
 
 function resetMfrEmployeeCodeAudit() {
+  if (
+    !els.mfrEmployeeCodeAudit ||
+    !els.mfrEmployeeCodeAuditSummary ||
+    !els.mfrEmployeeCodeAuditMessage ||
+    !els.mfrEmployeeCodeAuditSources ||
+    !els.mfrEmployeeCodeAuditCodes
+  ) return;
   els.mfrEmployeeCodeAudit.open = false;
   els.mfrEmployeeCodeAuditSummary.textContent = "EMPCODE AUDIT (LOADING)";
   els.mfrEmployeeCodeAuditMessage.textContent =
@@ -15425,7 +15440,11 @@ function resetMfrEmployeeCodeAudit() {
 
 function updateMfrEmployeeCodeAuditSummary() {
   const audit = state.mfrEmployeeCodeAudit;
-  if (!audit) return;
+  if (
+    !audit ||
+    !els.mfrEmployeeCodeAuditSummary ||
+    !els.mfrEmployeeCodeAuditMessage
+  ) return;
 
   const duplicateSummary = audit.duplicateCodes.length
     ? `${audit.duplicateCodes.length} DUPLICATE CODES, ${audit.extraDuplicateRows} EXTRA ROWS`
@@ -15440,6 +15459,12 @@ function updateMfrEmployeeCodeAuditSummary() {
 
 function renderMfrEmployeeCodeAudit() {
   const audit = state.mfrEmployeeCodeAudit;
+  if (
+    !els.mfrEmployeeCodeAuditSummary ||
+    !els.mfrEmployeeCodeAuditMessage ||
+    !els.mfrEmployeeCodeAuditSources ||
+    !els.mfrEmployeeCodeAuditCodes
+  ) return;
   els.mfrEmployeeCodeAuditSources.replaceChildren();
   els.mfrEmployeeCodeAuditCodes.replaceChildren();
   if (!audit) {

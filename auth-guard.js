@@ -1,10 +1,14 @@
 const AUTH_REQUEST_TIMEOUT_MS = 30_000;
 
-function waitForAuthRequest(request, timeoutMessage) {
+function waitForAuthRequest(
+  request,
+  timeoutMessage,
+  timeoutMs = AUTH_REQUEST_TIMEOUT_MS,
+) {
   return new Promise((resolve, reject) => {
     const timeoutId = window.setTimeout(
       () => reject(new Error(timeoutMessage)),
-      AUTH_REQUEST_TIMEOUT_MS,
+      timeoutMs,
     );
     Promise.resolve(request).then(
       (value) => {
@@ -18,6 +22,60 @@ function waitForAuthRequest(request, timeoutMessage) {
     );
   });
 }
+
+const authLoadingMessage = document.querySelector("#authLoadingMessage");
+const authLoadingSignOutButton = document.querySelector(
+  "#authLoadingSignOutButton",
+);
+
+authLoadingSignOutButton?.addEventListener("click", async () => {
+  authLoadingSignOutButton.disabled = true;
+  authLoadingMessage.textContent = "Signing out...";
+  const client = window.madamSupabase;
+  let signOutCompleted = false;
+
+  if (client?.auth?.signOut) {
+    try {
+      const { error } = await waitForAuthRequest(
+        client.auth.signOut({ scope: "local" }),
+        "Sign-out request timed out.",
+        5_000,
+      );
+      if (error) throw error;
+      signOutCompleted = true;
+    } catch (error) {
+      console.warn(
+        "Supabase sign-out did not complete; clearing the local session.",
+        error,
+      );
+    }
+  }
+
+  if (!signOutCompleted) {
+    try {
+      let storageKey = client?.auth?.storageKey || "";
+      if (!storageKey) {
+        const configUrl = window.MADAM_SUPABASE_CONFIG?.url;
+        const projectRef = configUrl
+          ? new URL(configUrl).hostname.split(".")[0]
+          : "";
+        storageKey = projectRef ? `sb-${projectRef}-auth-token` : "";
+      }
+      if (!storageKey) {
+        throw new Error("The local sign-in session key is unavailable.");
+      }
+      window.localStorage.removeItem(storageKey);
+    } catch (storageError) {
+      authLoadingMessage.textContent = storageError instanceof Error
+        ? storageError.message
+        : String(storageError);
+      authLoadingSignOutButton.disabled = false;
+      return;
+    }
+  }
+
+  window.location.replace("./login.html");
+});
 
 window.MADAM_AUTH_READY = (async function checkDashboardSession() {
   if (window.MADAM_SUPABASE_ERROR) throw new Error(window.MADAM_SUPABASE_ERROR);
@@ -60,7 +118,11 @@ window.MADAM_AUTH_READY = (async function checkDashboardSession() {
   .catch((error) => {
     const loading = document.querySelector("#authLoading");
     if (loading) {
-      loading.textContent = error.message || "Could not verify your sign-in. Please refresh and try again.";
+      const message = document.querySelector("#authLoadingMessage");
+      if (message) {
+        message.textContent =
+          error.message || "Could not verify your sign-in. Please refresh and try again.";
+      }
       loading.classList.add("auth-error");
     }
     throw error;

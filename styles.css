@@ -3534,6 +3534,12 @@ dialog.side-drawer {
   font-size: 13px;
   text-align: center;
 }
+.auth-loading-content {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+.auth-loading-content p { margin: 0; }
 .auth-pending .auth-loading { display: grid; }
 .auth-loading.auth-error { color: #ad3f3f; }
 
