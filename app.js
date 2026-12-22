@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v460",
+  "./app.js?v=pwa-v461",
   "./styles.css?v=pwa-v456",
   "./login-background.svg",
   "./login.html",
@@ -16943,7 +16943,6 @@ function render3dPieChart(
       class: "attendance-summary-pie-label",
     }, `${percentage}%`));
   });
-  const originalSliceOrder = sliceGroups.map(({ group }) => group);
   sliceGroups.forEach(({ group, startAngle, endAngle }) => {
     if (sliceGroups.length > 1) {
       const middleAngle = ((startAngle + endAngle) / 2) * Math.PI / 180;
@@ -16956,10 +16955,6 @@ function render3dPieChart(
         "--attendance-summary-pie-lift-y",
         `${Math.sin(middleAngle) * liftDistance}px`,
       );
-      group.addEventListener("pointerenter", () => chart.appendChild(group));
-      group.addEventListener("pointerleave", () => {
-        originalSliceOrder.forEach((sliceGroup) => chart.appendChild(sliceGroup));
-      });
     }
     chart.appendChild(group);
   });
