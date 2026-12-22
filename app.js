@@ -2095,6 +2095,7 @@ els.rowForm.addEventListener("submit", saveRow);
 els.rowFields.addEventListener("input", (event) => {
   if (
     event.target instanceof HTMLInputElement &&
+    !isLeaveMonitoringSheet() &&
     (
       event.target.dataset.field === "empcode" ||
       (isIdrSheet() && event.target.dataset.field === "emploc")
