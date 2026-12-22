@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v451",
+  "./app.js?v=pwa-v452",
   "./styles.css?v=pwa-v450",
   "./login-background.svg",
   "./login.html",
@@ -3919,15 +3919,17 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
       await api("momAdvance", { sheetName: state.sheetName, today });
       if (dataLoadId !== state.dataLoadId) return false;
     }
-    const [data, dropdownData] = await Promise.all([
-      api("values", { sheetName: state.sheetName }),
-      api("dropdownOptions", { sheetName: state.sheetName }),
-    ]);
+    const dropdownOptionsPromise = api("dropdownOptions", {
+      sheetName: state.sheetName,
+    }).then(
+      (dropdownData) => ({ dropdownData }),
+      (error) => ({ error }),
+    );
+    const data = await api("values", { sheetName: state.sheetName });
     if (dataLoadId !== state.dataLoadId) return false;
     state.selectedLeaveRows.clear();
-    state.dashboardDropdownOptions = dropdownData.options || {};
-    state.dashboardHiddenDropdownOptions = dropdownData.hiddenOptions || {};
-    syncDashboardDropdownControls();
+    state.dashboardDropdownOptions = {};
+    state.dashboardHiddenDropdownOptions = {};
     const values = data.values || [];
     state.displayRows = values;
     state.rawRows = Array.isArray(data.rawValues) ? data.rawValues : values;
@@ -4043,6 +4045,21 @@ async function loadSheetData(dataLoadId = state.dataLoadId) {
       els.dashboardLoadNotice.textContent = dashboardLoadWarning;
       els.dashboardLoadNotice.classList.remove("hidden");
     }
+    void dropdownOptionsPromise.then((result) => {
+      if (dataLoadId !== state.dataLoadId) return;
+      if (result.error) {
+        console.error("Could not load dashboard dropdown options:", result.error);
+        const detail = result.error instanceof Error
+          ? result.error.message
+          : String(result.error);
+        toast(`Dashboard data loaded, but custom dropdown options could not be loaded. ${detail}`);
+        return;
+      }
+      state.dashboardDropdownOptions = result.dropdownData.options || {};
+      state.dashboardHiddenDropdownOptions =
+        result.dropdownData.hiddenOptions || {};
+      syncDashboardDropdownControls();
+    });
     els.connectionLabel.textContent = `Connected: ${state.profile.username}`;
     document.querySelector(".status-dot").classList.add("online");
     els.lastUpdated.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
