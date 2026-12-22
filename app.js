@@ -13228,6 +13228,17 @@ function createUtcDate(year, month, day) {
   return date;
 }
 
+function isLeaveEntryLoaded(rowNumber, empCode) {
+  const empCodeIndex = state.headers.findIndex((header) =>
+    normalizeHeader(header) === "empcode"
+  );
+  const rowIndex = state.rowNumbers.indexOf(rowNumber);
+  return empCodeIndex >= 0 &&
+    rowIndex >= 0 &&
+    String(state.rows[rowIndex]?.[empCodeIndex] ?? "").trim().toUpperCase() ===
+      empCode.trim().toUpperCase();
+}
+
 async function saveRow(event) {
   event.preventDefault();
   const isMasterlist = isMasterlistTemplateSheet();
@@ -13443,7 +13454,24 @@ async function saveRow(event) {
     els.saveRowButton.textContent = "Saved...";
     els.rowMessage.textContent =
       "The spreadsheet confirmed the save. Refreshing this dashboard...";
-    const refreshed = await loadSheetData();
+    let refreshed = await loadSheetData();
+    if (
+      isLeaveMonitoring &&
+      !isEditing &&
+      Number.isInteger(result?.rowNumber)
+    ) {
+      for (
+        let attempt = 0;
+        refreshed && attempt < 3 &&
+        !isLeaveEntryLoaded(result.rowNumber, empCodeControl.value);
+        attempt += 1
+      ) {
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+        refreshed = await loadSheetData();
+      }
+      refreshed = refreshed &&
+        isLeaveEntryLoaded(result.rowNumber, empCodeControl.value);
+    }
     if (isLeaveMonitoring && state.profile?.role === "master_admin") {
       void refreshLeaveApprovalNotifications();
     }
