@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v471",
-  "./styles.css?v=pwa-v456",
+  "./app.js?v=pwa-v472",
+  "./styles.css?v=pwa-v457",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -5504,10 +5504,10 @@ function renderManningSectionSummaryChart(rows) {
   const allCountsLoaded = state.manningRequirementsLoaded &&
     state.manningSpecialCountsLoaded;
   els.manningSummaryTotalRequired.textContent = allCountsLoaded
-    ? format(metrics.reduce((total, item) => total + item.required, 0))
+    ? format(mainMetrics.reduce((total, item) => total + item.required, 0))
     : "—";
   els.manningSummaryTotalActive.textContent = allCountsLoaded
-    ? format(metrics.reduce((total, item) => total + item.active, 0))
+    ? format(mainMetrics.reduce((total, item) => total + item.active, 0))
     : "—";
   els.manningSummarySpecialTotalRequired.textContent =
     state.manningSpecialCountsLoaded
@@ -5666,10 +5666,10 @@ function renderManningSectionSummaryChart(rows) {
     completeLegendItem?.remove();
   };
   renderStatusPie(
-    metrics,
+    mainMetrics,
     els.manningSummaryPieChart,
     els.manningSummaryPieLegend,
-    "Three-dimensional section status chart for all sections",
+    "Three-dimensional section status chart for main sections",
   );
   renderStatusPie(
     specialMetrics,
@@ -16869,12 +16869,19 @@ function render3dPieChart(
     angle = endAngle;
   });
 
-  const sliceGroups = segments.map((segment) => ({
-    ...segment,
-    group: createSvgElement("g", {
-      class: "attendance-summary-pie-slice",
-    }),
-  }));
+  const sliceGroups = segments.map((segment) => {
+    const percentage = Math.round((segment.value / total) * 100);
+    return {
+      ...segment,
+      group: createSvgElement("g", {
+        class: "attendance-summary-pie-slice",
+        tabindex: "0",
+        focusable: "true",
+        role: "img",
+        "aria-label": `${segment.label}: ${segment.value} (${percentage}%)`,
+      }),
+    };
+  });
   sliceGroups.forEach(({ startAngle, endAngle, label, value, group }) => {
     const frontStart = Math.max(startAngle, 0);
     const frontEnd = Math.min(endAngle, 180);
@@ -16924,25 +16931,70 @@ function render3dPieChart(
 
   sliceGroups.forEach(({ label, value, startAngle, endAngle, group }) => {
     const percentage = Math.round((value / total) * 100);
-    if (percentage < 8) return;
     const middleAngle = (startAngle + endAngle) / 2;
     const radians = (middleAngle * Math.PI) / 180;
-    const labelPoint = {
-      x: centerX + radiusX * 0.62 * Math.cos(radians),
-      y: centerY + radiusY * 0.62 * Math.sin(radians),
+    if (percentage >= 8) {
+      const labelPoint = {
+        x: centerX + radiusX * 0.62 * Math.cos(radians),
+        y: centerY + radiusY * 0.62 * Math.sin(radians),
+      };
+      group.appendChild(createSvgElement("text", {
+        x: labelPoint.x,
+        y: labelPoint.y,
+        "text-anchor": "middle",
+        "dominant-baseline": "middle",
+        class: "attendance-summary-pie-label",
+      }, `${percentage}%`));
+    }
+
+    const anchor = pointAt(middleAngle);
+    const horizontal = Math.abs(Math.cos(radians)) >=
+      Math.abs(Math.sin(radians));
+    const side = horizontal
+      ? Math.cos(radians) >= 0 ? "right" : "left"
+      : Math.sin(radians) >= 0 ? "bottom" : "top";
+    const endPoint = {
+      x: side === "right"
+        ? width - 12
+        : side === "left"
+        ? 12
+        : anchor.x,
+      y: side === "bottom"
+        ? height - 18
+        : side === "top"
+        ? 18
+        : anchor.y,
     };
-    group.appendChild(createSvgElement("text", {
-      x: labelPoint.x,
-      y: labelPoint.y,
-      "text-anchor": "middle",
+    const callout = createSvgElement("g", {
+      class: "attendance-summary-pie-callout",
+      "aria-hidden": "true",
+    });
+    callout.appendChild(createSvgElement("path", {
+      d: `M ${anchor.x} ${anchor.y} L ${endPoint.x} ${endPoint.y}`,
+      stroke: colorByLabel.get(label) || "#64748b",
+    }));
+    callout.appendChild(createSvgElement("circle", {
+      cx: anchor.x,
+      cy: anchor.y,
+      r: 4,
+      fill: colorByLabel.get(label) || "#64748b",
+    }));
+    callout.appendChild(createSvgElement("text", {
+      x: endPoint.x,
+      y: endPoint.y,
+      "text-anchor": side === "right"
+        ? "end"
+        : side === "left"
+        ? "start"
+        : "middle",
       "dominant-baseline": "middle",
-      class: "attendance-summary-pie-label",
-    }, `${percentage}%`));
+    }, `${label} ${percentage}%`));
+    group.appendChild(callout);
   });
   sliceGroups.forEach(({ group, startAngle, endAngle }) => {
     if (sliceGroups.length > 1) {
       const middleAngle = ((startAngle + endAngle) / 2) * Math.PI / 180;
-      const liftDistance = 14;
+      const liftDistance = 20;
       group.style.setProperty(
         "--attendance-summary-pie-lift-x",
         `${Math.cos(middleAngle) * liftDistance}px`,
