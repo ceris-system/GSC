@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v464",
+  "./app.js?v=pwa-v465",
   "./styles.css?v=pwa-v456",
   "./login-background.svg",
   "./login.html",
@@ -5019,56 +5019,30 @@ async function loadManningSectionCounts(loadToken) {
   if (!requests.length) {
     throw new Error("No assigned MANNING tabs were found.");
   }
-  const requestsBySource = new Map();
-  requests.forEach((request) => {
-    const key = `${request.source.category}\u0000${request.source.spreadsheetId}`;
-    if (!requestsBySource.has(key)) {
-      requestsBySource.set(key, {
-        source: request.source,
-        requests: [],
-      });
-    }
-    requestsBySource.get(key).requests.push(request);
-  });
-  const batches = [];
-  requestsBySource.forEach(({ source, requests: sourceRequests }) => {
-    for (let index = 0; index < sourceRequests.length; index += 8) {
-      batches.push({
-        source,
-        requests: sourceRequests.slice(index, index + 8),
-      });
-    }
-  });
-  const batchResults = await Promise.all(batches.map(async (batch) => {
-    try {
-      return await api("mfrValuesBatch", {
-        category: batch.source.category,
-        spreadsheetId: batch.source.spreadsheetId,
-        sheetNames: batch.requests.map((request) => request.sheetName),
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(
-        `Could not load MANNING tabs from "${batch.source.spreadsheetName || batch.source.spreadsheetId}". ${message}`,
-      );
-    }
-  }));
-  if (loadToken !== state.manningSummaryLoadToken) return false;
   const counts = new Map();
-  batches.forEach((batch, index) => {
-    const payload = batchResults[index];
-    batch.requests.forEach((request) => {
-      const sheetData = payload?.sheets?.[request.sheetName];
-      if (!sheetData) {
-        const error = payload?.errors?.[request.sheetName];
+  for (let index = 0; index < requests.length; index += 4) {
+    if (loadToken !== state.manningSummaryLoadToken) return false;
+    const batch = requests.slice(index, index + 4);
+    const results = await Promise.all(batch.map(async (request) => {
+      try {
+        const payload = await api("values", {
+          category: request.source.category,
+          spreadsheetId: request.source.spreadsheetId,
+          sheetName: request.sheetName,
+        });
+        return { request, payload };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
         throw new Error(
-          error ||
-            `No data was returned for "${request.sheetName}" in "${batch.source.spreadsheetName || batch.source.spreadsheetId}".`,
+          `Could not count "${request.sheetName}" in "${request.source.spreadsheetName || request.source.spreadsheetId}". ${message}`,
         );
       }
-      addManningSectionCounts(request, sheetData, counts);
-    });
-  });
+    }));
+    results.forEach(({ request, payload }) =>
+      addManningSectionCounts(request, payload, counts)
+    );
+  }
+  if (loadToken !== state.manningSummaryLoadToken) return false;
   state.manningRequirementsBySection = counts;
   state.manningRequirementsLoaded = true;
   return true;
