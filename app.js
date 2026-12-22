@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v458",
-  "./styles.css?v=pwa-v454",
+  "./app.js?v=pwa-v459",
+  "./styles.css?v=pwa-v455",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -16873,7 +16873,13 @@ function render3dPieChart(
     angle = endAngle;
   });
 
-  segments.forEach(({ startAngle, endAngle, label, value }) => {
+  const sliceGroups = segments.map((segment) => ({
+    ...segment,
+    group: createSvgElement("g", {
+      class: "attendance-summary-pie-slice",
+    }),
+  }));
+  sliceGroups.forEach(({ startAngle, endAngle, label, value, group }) => {
     const frontStart = Math.max(startAngle, 0);
     const frontEnd = Math.min(endAngle, 180);
     if (frontEnd <= frontStart) return;
@@ -16886,11 +16892,12 @@ function render3dPieChart(
       stroke: shadeColor(color, 45),
     });
     sideSlice.appendChild(createSvgElement("title", {}, `${label}: ${value}`));
-    chart.appendChild(sideSlice);
+    group.appendChild(sideSlice);
   });
 
-  if (segments.length === 1) {
-    const color = colorByLabel.get(segments[0].label);
+  if (sliceGroups.length === 1) {
+    const { label, value, group } = sliceGroups[0];
+    const color = colorByLabel.get(label);
     const slice = createSvgElement("path", {
       d: `M ${centerX - radiusX} ${centerY} A ${radiusX} ${radiusY} 0 1 0 ${centerX + radiusX} ${centerY} A ${radiusX} ${radiusY} 0 1 0 ${centerX - radiusX} ${centerY} Z`,
       fill: color,
@@ -16900,11 +16907,11 @@ function render3dPieChart(
     slice.appendChild(createSvgElement(
       "title",
       {},
-      `${segments[0].label}: ${segments[0].value}`,
+      `${label}: ${value}`,
     ));
-    chart.appendChild(slice);
+    group.appendChild(slice);
   } else {
-    segments.forEach(({ startAngle, endAngle, label, value }) => {
+    sliceGroups.forEach(({ startAngle, endAngle, label, value, group }) => {
       const start = pointAt(startAngle);
       const end = pointAt(endAngle);
       const largeArc = endAngle - startAngle > 180 ? 1 : 0;
@@ -16915,11 +16922,11 @@ function render3dPieChart(
         "stroke-width": 1.5,
       });
       slice.appendChild(createSvgElement("title", {}, `${label}: ${value}`));
-      chart.appendChild(slice);
+      group.appendChild(slice);
     });
   }
 
-  segments.forEach(({ label, value, startAngle, endAngle }) => {
+  sliceGroups.forEach(({ label, value, startAngle, endAngle, group }) => {
     const percentage = Math.round((value / total) * 100);
     if (percentage < 8) return;
     const middleAngle = (startAngle + endAngle) / 2;
@@ -16928,13 +16935,21 @@ function render3dPieChart(
       x: centerX + radiusX * 0.62 * Math.cos(radians),
       y: centerY + radiusY * 0.62 * Math.sin(radians),
     };
-    chart.appendChild(createSvgElement("text", {
-    x: labelPoint.x,
-    y: labelPoint.y,
-    "text-anchor": "middle",
-    "dominant-baseline": "middle",
-    class: "attendance-summary-pie-label",
+    group.appendChild(createSvgElement("text", {
+      x: labelPoint.x,
+      y: labelPoint.y,
+      "text-anchor": "middle",
+      "dominant-baseline": "middle",
+      class: "attendance-summary-pie-label",
     }, `${percentage}%`));
+  });
+  const originalSliceOrder = sliceGroups.map(({ group }) => group);
+  sliceGroups.forEach(({ group }) => {
+    group.addEventListener("pointerenter", () => chart.appendChild(group));
+    group.addEventListener("pointerleave", () => {
+      originalSliceOrder.forEach((sliceGroup) => chart.appendChild(sliceGroup));
+    });
+    chart.appendChild(group);
   });
 }
 
