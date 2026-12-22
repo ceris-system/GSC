@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v454",
-  "./styles.css?v=pwa-v451",
+  "./app.js?v=pwa-v455",
+  "./styles.css?v=pwa-v452",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1084,6 +1084,8 @@ const state = {
   absentEditRowIndex: null,
   savingAbsentDetails: false,
   mfrAttendanceSheets: [],
+  mfrEmployeeCodeAudit: null,
+  mfrRequestedRosterSheetCount: 0,
   mfrTardinessByDate: new Map(),
   mfrTardinessSourceCount: 0,
   mfrRequiredTotal: 0,
@@ -1235,6 +1237,11 @@ const els = {
   mfrLoadErrorsPanel: document.querySelector("#mfrLoadErrorsPanel"),
   mfrLoadErrorsSummary: document.querySelector("#mfrLoadErrorsSummary"),
   mfrLoadErrorsList: document.querySelector("#mfrLoadErrorsList"),
+  mfrEmployeeCodeAudit: document.querySelector("#mfrEmployeeCodeAudit"),
+  mfrEmployeeCodeAuditSummary: document.querySelector("#mfrEmployeeCodeAuditSummary"),
+  mfrEmployeeCodeAuditMessage: document.querySelector("#mfrEmployeeCodeAuditMessage"),
+  mfrEmployeeCodeAuditSources: document.querySelector("#mfrEmployeeCodeAuditSources"),
+  mfrEmployeeCodeAuditCodes: document.querySelector("#mfrEmployeeCodeAuditCodes"),
   mfrWeeklyHeadcount: document.querySelector("#mfrWeeklyHeadcount"),
   mfrOverallRequirement: document.querySelector("#mfrOverallRequirement"),
   mfrOverallActual: document.querySelector("#mfrOverallActual"),
@@ -1837,6 +1844,9 @@ els.mfrWeeklyRefreshButton.addEventListener("click", () => {
   if (dashboardKey(state.activeDashboard) === "mfr dashboard") {
     loadMfrWeeklyDashboard(true);
   }
+});
+els.mfrEmployeeCodeAudit.addEventListener("toggle", () => {
+  if (els.mfrEmployeeCodeAudit.open) renderMfrEmployeeCodeAudit();
 });
 els.mfrReportPreviousButton.addEventListener("click", () => {
   setMfrReportSlide(0);
@@ -14812,6 +14822,7 @@ function parseMfrAttendanceSheet(source, sheetName, payload) {
     return {
       category: source.category,
       sourceName: source.spreadsheetName || source.category,
+      spreadsheetId: source.spreadsheetId,
       sheetName,
       kind,
       aStatDates: [...new Set(aStatDates)],
@@ -15012,6 +15023,9 @@ async function loadMfrAttendanceData() {
   const tardinessRequests = getMfrTardinessRequests();
   state.mfrLoading = true;
   state.mfrAttendanceSheets = [];
+  state.mfrEmployeeCodeAudit = null;
+  state.mfrRequestedRosterSheetCount = 0;
+  resetMfrEmployeeCodeAudit();
   state.mfrTardinessByDate = new Map();
   state.mfrTardinessSourceCount = 0;
   state.mfrRequiredTotal = 0;
@@ -15242,16 +15256,12 @@ async function loadMfrAttendanceData() {
           !normalizedName.includes("reliever");
       },
     ).length;
-    const uniqueEmployeeCodes = new Set();
-    rosterSheets.forEach((sheet) => {
-      sheet.rows.forEach((employee) => {
-        const employeeKey = getMfrEmployeeCodeKey(employee);
-        if (employeeKey) uniqueEmployeeCodes.add(employeeKey);
-      });
-    });
-    state.mfrRequiredTotal = uniqueEmployeeCodes.size;
+    state.mfrRequestedRosterSheetCount = requestedRosterSheetCount;
+    state.mfrEmployeeCodeAudit = buildMfrEmployeeCodeAudit(rosterSheets);
+    state.mfrRequiredTotal = state.mfrEmployeeCodeAudit.codes.length;
     state.mfrRequiredLoaded = requestedRosterSheetCount > 0 &&
       rosterSheets.length === requestedRosterSheetCount;
+    updateMfrEmployeeCodeAuditSummary();
     updateMfrWeeklyHeadcount();
     state.mfrAvailableDates = [...new Set(
       loadedSheets.flatMap((sheet) => sheet.dates),
@@ -15270,6 +15280,9 @@ async function loadMfrAttendanceData() {
   } catch (error) {
     if (loadToken !== state.mfrLoadToken) return;
     setMfrNotice(error.message || "Could not load Attendance data.");
+    els.mfrEmployeeCodeAuditSummary.textContent = "EMPCODE AUDIT UNAVAILABLE";
+    els.mfrEmployeeCodeAuditMessage.textContent =
+      error.message || "Could not load Attendance data for this audit.";
     console.error("MFR attendance load failed:", error);
   } finally {
     if (loadToken === state.mfrLoadToken) {
@@ -15301,6 +15314,140 @@ function getMfrEmployeeKey(employee) {
 function getMfrEmployeeCodeKey(employee) {
   const code = String(employee.empCode ?? "").trim().toUpperCase();
   return code ? `CODE:${code}` : "";
+}
+
+function buildMfrEmployeeCodeAudit(rosterSheets) {
+  const codesByKey = new Map();
+  const sheets = rosterSheets.map((sheet) => {
+    const sheetCodes = new Set();
+    let rowsWithCode = 0;
+    const locationKey =
+      `${sheet.spreadsheetId || sheet.sourceName}\u0000${sheet.sheetName}`;
+
+    sheet.rows.forEach((employee) => {
+      const codeKey = getMfrEmployeeCodeKey(employee);
+      if (!codeKey) return;
+      const code = codeKey.slice(5);
+      rowsWithCode += 1;
+      sheetCodes.add(code);
+
+      let entry = codesByKey.get(code);
+      if (!entry) {
+        entry = { code, occurrences: 0, locations: new Map() };
+        codesByKey.set(code, entry);
+      }
+      entry.occurrences += 1;
+      let location = entry.locations.get(locationKey);
+      if (!location) {
+        location = {
+          sourceName: sheet.sourceName,
+          sheetName: sheet.sheetName,
+          occurrences: 0,
+        };
+        entry.locations.set(locationKey, location);
+      }
+      location.occurrences += 1;
+    });
+
+    return {
+      sourceName: sheet.sourceName,
+      sheetName: sheet.sheetName,
+      rowsWithCode,
+      uniqueCodes: sheetCodes.size,
+    };
+  });
+  const codes = [...codesByKey.values()]
+    .map((entry) => ({
+      ...entry,
+      locations: [...entry.locations.values()],
+    }))
+    .sort((left, right) => left.code.localeCompare(right.code));
+  const duplicateCodes = codes.filter((entry) => entry.occurrences > 1);
+  const extraDuplicateRows = duplicateCodes.reduce(
+    (total, entry) => total + entry.occurrences - 1,
+    0,
+  );
+
+  return { codes, sheets, duplicateCodes, extraDuplicateRows };
+}
+
+function resetMfrEmployeeCodeAudit() {
+  els.mfrEmployeeCodeAudit.open = false;
+  els.mfrEmployeeCodeAuditSummary.textContent = "EMPCODE AUDIT (LOADING)";
+  els.mfrEmployeeCodeAuditMessage.textContent =
+    "The audit is generated locally from loaded regular Attendance tabs.";
+  els.mfrEmployeeCodeAuditSources.replaceChildren();
+  els.mfrEmployeeCodeAuditCodes.replaceChildren();
+}
+
+function updateMfrEmployeeCodeAuditSummary() {
+  const audit = state.mfrEmployeeCodeAudit;
+  if (!audit) return;
+
+  const duplicateSummary = audit.duplicateCodes.length
+    ? `${audit.duplicateCodes.length} DUPLICATE CODES, ${audit.extraDuplicateRows} EXTRA ROWS`
+    : "NO DUPLICATE CODES";
+  const coverage =
+    `${audit.sheets.length} OF ${state.mfrRequestedRosterSheetCount} ROSTER TABS LOADED`;
+  els.mfrEmployeeCodeAuditSummary.textContent =
+    `EMPCODE AUDIT — ${audit.codes.length} UNIQUE; ${duplicateSummary}`;
+  els.mfrEmployeeCodeAuditMessage.textContent =
+    `${coverage}. TOTAL REQUIRED counts each normalized code once; only case and outer spaces are normalized. Leading zeros and punctuation remain distinct.`;
+}
+
+function renderMfrEmployeeCodeAudit() {
+  const audit = state.mfrEmployeeCodeAudit;
+  els.mfrEmployeeCodeAuditSources.replaceChildren();
+  els.mfrEmployeeCodeAuditCodes.replaceChildren();
+  if (!audit) {
+    els.mfrEmployeeCodeAuditSummary.textContent = "EMPCODE AUDIT (LOAD DATA FIRST)";
+    els.mfrEmployeeCodeAuditMessage.textContent =
+      "Refresh the MFR dashboard to load Attendance tabs for this local audit.";
+    return;
+  }
+  updateMfrEmployeeCodeAuditSummary();
+
+  const sourceRows = document.createDocumentFragment();
+  audit.sheets
+    .slice()
+    .sort((left, right) =>
+      `${left.sourceName} ${left.sheetName}`.localeCompare(
+        `${right.sourceName} ${right.sheetName}`,
+      )
+    )
+    .forEach((sheet) => {
+      const row = document.createElement("tr");
+      [
+        `${sheet.sourceName} / ${sheet.sheetName}`,
+        String(sheet.rowsWithCode),
+        String(sheet.uniqueCodes),
+      ].forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      sourceRows.appendChild(row);
+    });
+  els.mfrEmployeeCodeAuditSources.appendChild(sourceRows);
+
+  const codeRows = document.createDocumentFragment();
+  audit.codes.forEach((entry) => {
+    const row = document.createElement("tr");
+    if (entry.occurrences > 1) {
+      row.classList.add("mfr-empcode-audit-duplicate");
+    }
+    const sourceList = entry.locations.map((location) =>
+      `${location.sourceName} / ${location.sheetName}` +
+      (location.occurrences > 1 ? ` (${location.occurrences} rows)` : "")
+    ).join("; ");
+    [entry.code, String(entry.occurrences), sourceList].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.appendChild(cell);
+    });
+    codeRows.appendChild(row);
+  });
+  els.mfrEmployeeCodeAuditCodes.appendChild(codeRows);
 }
 
 function setMfrReportSlide(index) {

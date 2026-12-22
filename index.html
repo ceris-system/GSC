@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v451" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v452" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-pending">
@@ -1528,6 +1528,28 @@
           <strong id="mfrWeeklyLoadingProgressPercent">0%</strong>
         </div>
         <p id="mfrWeeklyNotice" class="mfr-notice" role="status" aria-live="polite"></p>
+        <details id="mfrEmployeeCodeAudit" class="mfr-empcode-audit">
+          <summary id="mfrEmployeeCodeAuditSummary">EMPCODE AUDIT (LOAD DATA FIRST)</summary>
+          <p id="mfrEmployeeCodeAuditMessage" class="mfr-empcode-audit-message"></p>
+          <h3>ROSTER TAB BREAKDOWN</h3>
+          <div class="mfr-table-scroll mfr-empcode-audit-scroll">
+            <table class="mfr-report-table">
+              <thead>
+                <tr><th>SPREADSHEET / TAB</th><th>ROWS WITH CODE</th><th>UNIQUE CODES</th></tr>
+              </thead>
+              <tbody id="mfrEmployeeCodeAuditSources"></tbody>
+            </table>
+          </div>
+          <h3>EMPCODE SOURCE LOOKUP</h3>
+          <div class="mfr-table-scroll mfr-empcode-audit-scroll">
+            <table class="mfr-report-table">
+              <thead>
+                <tr><th>EMPCODE</th><th>ROW COUNT</th><th>SPREADSHEET / TAB</th></tr>
+              </thead>
+              <tbody id="mfrEmployeeCodeAuditCodes"></tbody>
+            </table>
+          </div>
+        </details>
         <section class="mfr-overview-grid mfr-weekly-overview-grid" aria-label="MFR weekly headcount">
           <article class="mfr-overview-card">
             <span>TOTAL HEADCOUNT</span>
@@ -1770,6 +1792,6 @@
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
     <script src="./auth-guard.js"></script>
-    <script src="app.js?v=pwa-v454"></script>
+    <script src="app.js?v=pwa-v455"></script>
   </body>
 </html>
