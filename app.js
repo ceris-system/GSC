@@ -3140,7 +3140,7 @@ async function buildAbsentAttendanceSnapshot(requests, shouldCancel = () => fals
     }
     return chunks;
   });
-  const batchSize = 2;
+  const batchSize = 4;
   for (let startIndex = 0; startIndex < sourceGroups.length; startIndex += batchSize) {
     const batch = sourceGroups.slice(startIndex, startIndex + batchSize);
     const batchResults = await Promise.all(batch.map(async (request) => {
