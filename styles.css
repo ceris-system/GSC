@@ -227,43 +227,6 @@ body {
   overflow-wrap: anywhere;
 }
 
-.mfr-empcode-audit {
-  color: var(--ink);
-  font-size: 12px;
-}
-.mfr-empcode-audit summary {
-  width: fit-content;
-  cursor: pointer;
-  color: var(--blue-dark);
-  font-weight: 800;
-}
-.mfr-empcode-audit-message {
-  margin: 8px 0;
-  color: var(--muted);
-}
-.mfr-empcode-audit h3 {
-  margin: 12px 0 6px;
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: .06em;
-}
-.mfr-empcode-audit-scroll {
-  max-height: 260px;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.mfr-empcode-audit .mfr-report-table {
-  white-space: normal;
-}
-.mfr-empcode-audit .mfr-report-table td {
-  overflow-wrap: anywhere;
-}
-.mfr-empcode-audit-duplicate {
-  background: #fff3d8;
-  font-weight: 700;
-}
-
 .mfr-overview-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3534,12 +3497,6 @@ dialog.side-drawer {
   font-size: 13px;
   text-align: center;
 }
-.auth-loading-content {
-  display: grid;
-  justify-items: center;
-  gap: 14px;
-}
-.auth-loading-content p { margin: 0; }
 .auth-pending .auth-loading { display: grid; }
 .auth-loading.auth-error { color: #ad3f3f; }
 
