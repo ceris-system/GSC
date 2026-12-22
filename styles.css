@@ -1510,6 +1510,7 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   justify-content: center;
   gap: 3px;
 }
+.table-card.mom-table .attendance-toolbar-group { display: none; }
 .mom-summary-stat span {
   color: var(--muted);
   font-size: 9px;
