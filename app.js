@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v455",
+  "./app.js?v=pwa-v456",
   "./styles.css?v=pwa-v452",
   "./login-background.svg",
   "./login.html",
@@ -5277,7 +5277,7 @@ function renderManningSectionSummary() {
     "ACTIVE",
     "LACKING",
     "STATUS",
-    "NAME OF RELIEVER",
+    "REMARKS",
   ].forEach((label) => appendCell(header, label, true));
   els.manningSectionSummaryHead.appendChild(header.cloneNode(true));
   els.manningSectionSummarySpecialHead.appendChild(header);
