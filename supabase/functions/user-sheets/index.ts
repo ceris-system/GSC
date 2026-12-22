@@ -60,11 +60,11 @@ const maxTardinessImportRows = 500;
 const maxAbsentArchiveRows = 10_000;
 const attendanceMaxColumnIndex = 701;
 const googleSheetsMaxColumnIndex = 18277;
-const manningSpecialAttendanceSpreadsheetId =
-  "1yeQDQvGy0yapeologFclg9qg2WWbBOmOZ8XnMVm8PkU";
-const manningSpecialAttendanceSheetNames = [
-  "ATTENDANCE RELIEVER",
-  "ATTENDANCE CROSS TRAINING",
+const manningSectionSummarySpreadsheetId =
+  "1gV172bVQ99f5GObYjmPsi8sElzPssMdDv0R3Ztm9oNw";
+const manningSectionSummarySheetNames = [
+  "CONSOLIDATED",
+  "CROSSTRAINEE / RELIEVERGENWORKER / RELIEVERFLO",
 ];
 const attendanceCrossTrainingFields = [
   { field: "shift", label: "SHIFT", offset: 0 },
@@ -4545,7 +4545,7 @@ Deno.serve(async (request: Request) => {
         "metadata",
         "values",
         "attendanceValuesBatch",
-        "manningSpecialAttendanceValues",
+        "manningSectionSummaryValues",
         "mfrValuesBatch",
         "options",
         "dropdownOptions",
@@ -5119,17 +5119,17 @@ Deno.serve(async (request: Request) => {
       )
       : assignedSheetNames;
 
-    if (action === "manningSpecialAttendanceValues") {
+    if (action === "manningSectionSummaryValues") {
       if (normalizeHeader(assignment.category) !== "manning") {
         throw new HttpError(
           403,
-          "Special section Attendance data is only available to assigned MANNING dashboards.",
+          "Manning section summary data is only available to assigned MANNING dashboards.",
         );
       }
       const metadata = await getDashboardSpreadsheet(
-        manningSpecialAttendanceSpreadsheetId,
+        manningSectionSummarySpreadsheetId,
       );
-      const ranges = manningSpecialAttendanceSheetNames.map((sheetName) => {
+      const ranges = manningSectionSummarySheetNames.map((sheetName) => {
         const sheet = metadata.sheets?.find((item) =>
           item.properties?.title === sheetName
         )?.properties;
@@ -5144,7 +5144,7 @@ Deno.serve(async (request: Request) => {
         ) {
           throw new HttpError(
             404,
-            `The configured Special Sections spreadsheet is missing the "${sheetName}" tab or its dimensions.`,
+            `The configured Manning summary spreadsheet is missing the "${sheetName}" tab or its dimensions.`,
           );
         }
         const endColumnIndex = Math.min(
@@ -5161,7 +5161,7 @@ Deno.serve(async (request: Request) => {
       ranges.forEach((range) => query.append("ranges", range));
       const result = await googleApi(
         `spreadsheets/${
-          encodeURIComponent(manningSpecialAttendanceSpreadsheetId)
+          encodeURIComponent(manningSectionSummarySpreadsheetId)
         }/values:batchGet?${query}`,
       );
       const valueRanges = Array.isArray(result.valueRanges)
@@ -5169,7 +5169,7 @@ Deno.serve(async (request: Request) => {
         : [];
       return jsonResponse({
         sheets: Object.fromEntries(
-          manningSpecialAttendanceSheetNames.map((sheetName, index) => [
+          manningSectionSummarySheetNames.map((sheetName, index) => [
             sheetName,
             { values: valueRanges[index]?.values || [] },
           ]),

@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v469",
+  "./app.js?v=pwa-v470",
   "./styles.css?v=pwa-v456",
   "./login-background.svg",
   "./login.html",
@@ -465,6 +465,9 @@ const MANNING_SPECIAL_SECTION_KEYS = new Set([
   "relievergenworker",
   "crosstraineepm",
 ]);
+const MANNING_SECTION_SUMMARY_MAIN_SHEET = "CONSOLIDATED";
+const MANNING_SECTION_SUMMARY_SPECIAL_SHEET =
+  "CROSSTRAINEE / RELIEVERGENWORKER / RELIEVERFLO";
 const ATTENDANCE_CROSS_TRAINING_LEGACY_FIELDS = [
   { field: "astat", label: "A.STAT", offset: 0 },
   { field: "areaofcrosstrain", label: "AREA OF CROSS TRAIN", offset: 1 },
@@ -5002,37 +5005,35 @@ function getManningSummaryTotalRequired(counts, edits) {
   }, 0);
 }
 
-async function loadManningSectionCounts(loadToken) {
+async function loadManningSectionSummarySource(loadToken) {
+  const source = state.sources.find((item) =>
+    dashboardKey(item.category) === "manning"
+  );
+  if (!source) {
+    throw new Error("The MANNING dashboard is not assigned to this account.");
+  }
+  const payload = await api("manningSectionSummaryValues", {
+    category: source.category,
+    spreadsheetId: source.spreadsheetId,
+  });
+  if (loadToken !== state.manningSummaryLoadToken) return null;
+  return { source, payload };
+}
+
+async function loadManningSectionCounts(source, payload) {
   state.manningRequirementsLoaded = false;
   state.manningRequirementsError = "";
-  const requests = getMfrPlantillaRequests();
-  if (!requests.length) {
-    throw new Error("No assigned MANNING tabs were found.");
-  }
   const counts = new Map();
-  for (let index = 0; index < requests.length; index += 4) {
-    if (loadToken !== state.manningSummaryLoadToken) return false;
-    const batch = requests.slice(index, index + 4);
-    const results = await Promise.all(batch.map(async (request) => {
-      try {
-        const payload = await api("values", {
-          category: request.source.category,
-          spreadsheetId: request.source.spreadsheetId,
-          sheetName: request.sheetName,
-        });
-        return { request, payload };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(
-          `Could not count "${request.sheetName}" in "${request.source.spreadsheetName || request.source.spreadsheetId}". ${message}`,
-        );
-      }
-    }));
-    results.forEach(({ request, payload }) =>
-      addManningSectionCounts(request, payload, counts)
+  const sheetData = payload?.sheets?.[MANNING_SECTION_SUMMARY_MAIN_SHEET];
+  if (!sheetData || !Array.isArray(sheetData.values)) {
+    throw new Error(
+      `No data was returned for "${MANNING_SECTION_SUMMARY_MAIN_SHEET}".`,
     );
   }
-  if (loadToken !== state.manningSummaryLoadToken) return false;
+  addManningSectionCounts({
+    source,
+    sheetName: MANNING_SECTION_SUMMARY_MAIN_SHEET,
+  }, sheetData, counts);
   state.manningRequirementsBySection = counts;
   state.manningRequirementsLoaded = true;
   return true;
@@ -5120,39 +5121,25 @@ function areManningSummaryCountsLoaded(section) {
     : state.manningRequirementsLoaded;
 }
 
-async function loadManningSpecialAttendanceCounts(loadToken) {
+async function loadManningSpecialAttendanceCounts(loadToken, payload) {
   state.manningSpecialCountsLoaded = false;
   state.manningSpecialCountsError = "";
-  const source = state.sources.find((item) =>
-    dashboardKey(item.category) === "manning"
-  );
-  if (!source) {
+  const sheetData =
+    payload?.sheets?.[MANNING_SECTION_SUMMARY_SPECIAL_SHEET];
+  if (!sheetData || !Array.isArray(sheetData.values)) {
     throw new Error(
-      "The MANNING dashboard is not assigned to this account.",
+      `No data was returned for "${MANNING_SECTION_SUMMARY_SPECIAL_SHEET}".`,
     );
   }
-  const sheetNames = [
-    "ATTENDANCE RELIEVER",
-    "ATTENDANCE CROSS TRAINING",
-  ];
-  const payload = await api("manningSpecialAttendanceValues", {
-    category: source.category,
-    spreadsheetId: source.spreadsheetId,
-  });
-  if (loadToken !== state.manningSummaryLoadToken) return false;
-  const attendanceSheets = sheetNames.map((sheetName) => {
-    const sheetData = payload?.sheets?.[sheetName];
-    if (!sheetData || !Array.isArray(sheetData.values)) {
-      throw new Error(`No Attendance data was returned for "${sheetName}".`);
-    }
-    return { sheetName, values: sheetData.values };
-  });
   if (loadToken !== state.manningSummaryLoadToken) return false;
   const sectionCounts =
-    getManningSpecialAttendanceCounts(attendanceSheets);
+    getManningSpecialAttendanceCounts([{
+      sheetName: MANNING_SECTION_SUMMARY_SPECIAL_SHEET,
+      values: sheetData.values,
+    }]);
   if (!sectionCounts.size) {
     state.manningSpecialCountsError =
-      "No employees with AREA ASSIGNMENT/SECTION values were found in the Attendance tabs.";
+      `No employees with AREA ASSIGNMENT/SECTION values were found in "${MANNING_SECTION_SUMMARY_SPECIAL_SHEET}".`;
   }
   state.manningSpecialCountsBySection = sectionCounts;
   state.manningSpecialCountsLoaded = true;
@@ -5896,35 +5883,46 @@ async function openManningSectionSummaryPage() {
   }
   if (loadToken !== state.manningSummaryLoadToken) return;
   els.manningSectionSummaryNotice.textContent =
-    "Loading MANNING and Special Sections attendance counts...";
+    "Loading CONSOLIDATED and Special Sections counts...";
   els.manningSectionSummaryNotice.classList.remove("hidden");
   try {
-    const mainCountsLoad = loadManningSectionCounts(loadToken).catch(
-      (error) => {
-        console.error(
-          "Could not calculate CLIENT REQ and ACTIVE counts from MANNING tabs:",
-          error,
-        );
-        if (loadToken === state.manningSummaryLoadToken) {
-          state.manningRequirementsError = error instanceof Error
-            ? error.message
-            : String(error);
-        }
-      },
-    );
-    const specialCountsLoad = loadManningSpecialAttendanceCounts(loadToken)
-      .catch((error) => {
-        console.error(
-          "Could not calculate Special Sections counts from Attendance:",
-          error,
-        );
-        if (loadToken === state.manningSummaryLoadToken) {
-          state.manningSpecialCountsError = error instanceof Error
-            ? error.message
-            : String(error);
-        }
-      });
-    await Promise.all([mainCountsLoad, specialCountsLoad]);
+    const summarySource = await loadManningSectionSummarySource(loadToken);
+    if (!summarySource || loadToken !== state.manningSummaryLoadToken) return;
+    const [mainCountsLoad, specialCountsLoad] = await Promise.allSettled([
+      loadManningSectionCounts(
+        summarySource.source,
+        summarySource.payload,
+      ),
+      loadManningSpecialAttendanceCounts(
+        loadToken,
+        summarySource.payload,
+      ),
+    ]);
+    if (mainCountsLoad.status === "rejected") {
+      console.error(
+        "Could not calculate main section counts from CONSOLIDATED:",
+        mainCountsLoad.reason,
+      );
+      state.manningRequirementsError =
+        mainCountsLoad.reason instanceof Error
+          ? mainCountsLoad.reason.message
+          : String(mainCountsLoad.reason);
+    }
+    if (specialCountsLoad.status === "rejected") {
+      console.error(
+        "Could not calculate Special Sections counts:",
+        specialCountsLoad.reason,
+      );
+      state.manningSpecialCountsError =
+        specialCountsLoad.reason instanceof Error
+          ? specialCountsLoad.reason.message
+          : String(specialCountsLoad.reason);
+    }
+  } catch (error) {
+    console.error("Could not load Manning section summary data:", error);
+    const message = error instanceof Error ? error.message : String(error);
+    state.manningRequirementsError = message;
+    state.manningSpecialCountsError = message;
   } finally {
     if (loadToken === state.manningSummaryLoadToken) {
       const cacheError = saveLocalManningSummaryEdits(
