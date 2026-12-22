@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v457",
+  "./app.js?v=pwa-v458",
   "./styles.css?v=pwa-v453",
   "./login-background.svg",
   "./login.html",
@@ -16801,13 +16801,18 @@ function render3dPieChart(
   };
   validSlices.forEach(({ label, value }) => {
     const item = document.createElement("li");
+    const color = colorByLabel.get(label) || "#94a3b8";
+    const percentage = Math.round((value / total) * 100);
+    item.style.borderLeftColor = color;
+    item.style.borderLeftWidth = "3px";
     const swatch = document.createElement("span");
-    swatch.style.backgroundColor = colorByLabel.get(label);
+    swatch.style.backgroundColor = color;
     const statusLabel = document.createElement("span");
     statusLabel.className = "attendance-summary-chart-legend-label";
     statusLabel.textContent = label;
     const statusCount = document.createElement("strong");
-    statusCount.textContent = String(value);
+    statusCount.textContent = `${value} · ${percentage}%`;
+    statusCount.title = `${value} (${percentage}%)`;
     item.append(
       swatch,
       statusLabel,
