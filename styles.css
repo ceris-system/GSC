@@ -3707,7 +3707,15 @@ body.auth-page {
   overflow-x: hidden;
   padding: 32px 24px;
   perspective: 1500px;
-  background: #075b9c url("./login-background.svg") center / cover no-repeat;
+  background-color: #075b9c;
+  background-image:
+    radial-gradient(ellipse at 18% 22%, rgba(166,247,255,.2), transparent 36%),
+    radial-gradient(ellipse at 83% 30%, rgba(194,177,255,.22), transparent 34%),
+    radial-gradient(ellipse at 55% 88%, rgba(69,222,239,.16), transparent 42%),
+    url("./login-background.svg");
+  background-position: center, center, center, center;
+  background-size: cover, cover, cover, cover;
+  background-repeat: no-repeat;
   font-family: "Segoe UI", Arial, sans-serif;
 }
 body.auth-page::before,
@@ -3720,12 +3728,13 @@ body.auth-page::after {
 }
 body.auth-page::before {
   background:
-    radial-gradient(ellipse at 22% 34%, rgba(107,244,255,.34), transparent 34%),
-    radial-gradient(ellipse at 78% 69%, rgba(53,139,255,.34), transparent 38%);
+    radial-gradient(ellipse at 20% 28%, rgba(173,249,255,.3), transparent 34%),
+    radial-gradient(ellipse at 82% 66%, rgba(180,167,255,.26), transparent 38%),
+    radial-gradient(ellipse at 54% 92%, rgba(62,228,222,.2), transparent 36%);
   animation: auth-atmosphere-drift 14s ease-in-out infinite alternate;
 }
 body.auth-page::after {
-  background: radial-gradient(ellipse at center, transparent 35%, rgba(0,20,54,.24) 100%);
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(0,20,54,.2) 100%);
 }
 @keyframes auth-atmosphere-drift {
   from { opacity: .72; }
@@ -3733,27 +3742,27 @@ body.auth-page::after {
 }
 .auth-card {
   position: relative;
-  width: min(440px, 100%);
+  width: min(456px, 100%);
   isolation: isolate;
   overflow: hidden;
-  padding: 30px 40px 32px;
-  border: 1px solid rgba(235,253,255,.78);
-  border-radius: 26px;
+  padding: 32px 40px 34px;
+  border: 1px solid rgba(239,253,255,.62);
+  border-radius: 32px;
   background:
-    radial-gradient(ellipse at var(--glass-pointer-x, 50%) var(--glass-pointer-y, 0%), rgba(255,255,255,.2), transparent 52%),
-    linear-gradient(135deg, rgba(255,255,255,.14), rgba(82,221,255,.035) 40%, rgba(1,32,72,.12)),
-    rgba(5,59,101,.035);
+    radial-gradient(ellipse at var(--glass-pointer-x, 50%) var(--glass-pointer-y, 0%), rgba(255,255,255,.23), transparent 54%),
+    linear-gradient(135deg, rgba(255,255,255,.18), rgba(255,255,255,.045) 34%, rgba(183,225,255,.025) 65%, rgba(220,244,255,.1)),
+    rgba(226,246,255,.025);
   transform: perspective(1300px) rotateX(var(--glass-tilt-x, 0deg)) rotateY(var(--glass-tilt-y, 0deg));
   transform-style: preserve-3d;
   box-shadow:
-    0 38px 100px rgba(1,18,48,.42),
-    0 8px 26px rgba(81,226,255,.13),
-    inset 0 1px 0 rgba(255,255,255,.82),
-    inset 1px 0 0 rgba(255,255,255,.38),
-    inset -1px 0 0 rgba(164,239,255,.22),
-    inset 0 -1px 0 rgba(196,250,255,.42);
-  -webkit-backdrop-filter: blur(24px) saturate(185%) brightness(.96);
-  backdrop-filter: blur(24px) saturate(185%) brightness(.96);
+    0 38px 100px rgba(1,18,48,.38),
+    0 8px 30px rgba(125,225,255,.16),
+    inset 0 1px 0 rgba(255,255,255,.84),
+    inset 1px 0 0 rgba(255,255,255,.34),
+    inset -1px 0 0 rgba(190,226,255,.2),
+    inset 0 -1px 0 rgba(228,248,255,.38);
+  -webkit-backdrop-filter: blur(26px) saturate(180%) brightness(1.04);
+  backdrop-filter: blur(26px) saturate(180%) brightness(1.04);
   transition: transform .18s ease-out, box-shadow .3s ease;
 }
 .auth-card:focus-within {
@@ -3771,9 +3780,9 @@ body.auth-page::after {
   inset: 1px;
   border-radius: inherit;
   background:
-    radial-gradient(340px circle at var(--glass-pointer-x, 50%) var(--glass-pointer-y, 0%), rgba(255,255,255,.2), transparent 68%),
-    linear-gradient(128deg, rgba(255,255,255,.3), rgba(255,255,255,.045) 25%, transparent 48%, rgba(104,235,255,.08) 76%, rgba(255,255,255,.16)),
-    linear-gradient(112deg, transparent 47%, rgba(235,253,255,.1) 49.2%, rgba(255,255,255,.02) 50.2%, transparent 52%);
+    radial-gradient(340px circle at var(--glass-pointer-x, 50%) var(--glass-pointer-y, 0%), rgba(255,255,255,.24), transparent 68%),
+    linear-gradient(128deg, rgba(255,255,255,.32), rgba(255,255,255,.04) 24%, transparent 46%, rgba(153,221,255,.07) 74%, rgba(255,255,255,.2)),
+    linear-gradient(112deg, transparent 47%, rgba(245,253,255,.12) 49.2%, rgba(255,255,255,.025) 50.2%, transparent 52%);
   content: "";
   pointer-events: none;
 }
@@ -3811,9 +3820,9 @@ body.auth-page::after {
 .auth-page .auth-form label { color: rgba(231,248,255,.9); }
 .auth-page .auth-form input {
   height: 46px;
-  border-color: rgba(236,253,255,.82);
+  border-color: rgba(241,253,255,.72);
   border-radius: 999px;
-  background: linear-gradient(120deg, rgba(255,255,255,.2), rgba(255,255,255,.075) 45%, rgba(2,38,78,.12));
+  background: linear-gradient(120deg, rgba(255,255,255,.22), rgba(255,255,255,.09) 45%, rgba(10,55,104,.09));
   color: #fff;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.42), 0 7px 18px rgba(1,21,50,.18), 0 1px 0 rgba(255,255,255,.18);
   -webkit-backdrop-filter: blur(14px) saturate(150%);
@@ -3892,13 +3901,15 @@ body.auth-page::after {
   margin-top: 20px;
   border: 1px solid rgba(255,255,255,.65);
   border-radius: 999px;
-  background: linear-gradient(180deg, #82fff3 0%, #43dfe9 55%, #27c8df 100%);
+  background: linear-gradient(180deg, rgba(255,255,255,.96) 0%, rgba(215,255,255,.86) 48%, rgba(112,232,242,.8) 100%);
   color: #07375c;
   font-size: 15px;
   font-weight: 800;
   letter-spacing: .035em;
   text-transform: uppercase;
-  box-shadow: 0 7px 0 rgba(0,105,143,.42), 0 16px 30px rgba(28,220,239,.32), inset 0 1px 0 rgba(255,255,255,.85);
+  box-shadow: 0 7px 0 rgba(0,105,143,.34), 0 16px 30px rgba(140,242,255,.34), inset 0 1px 0 rgba(255,255,255,.95);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
   transform: translateZ(30px);
   transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
 }
