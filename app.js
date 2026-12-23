@@ -13,11 +13,11 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v492",
-  "./styles.css?v=pwa-v471",
+  "./app.js?v=pwa-v493",
+  "./styles.css?v=pwa-v472",
   "./login-background.svg",
   "./login.html",
-  "./login.js?v=login-v9",
+  "./login.js?v=login-v10",
   "./admin.html",
   "./admin.js?v=admin-v23",
   "./supabase-config.js",

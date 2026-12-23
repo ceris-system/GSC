@@ -13,9 +13,32 @@ const resetPasswordSubmitButton = document.querySelector("#resetPasswordSubmitBu
 const backToSignInButton = document.querySelector("#backToSignInButton");
 const loginButton = document.querySelector("#loginButton");
 const changePasswordButton = document.querySelector("#changePasswordButton");
+const authCard = document.querySelector(".auth-card");
 let authenticatedUser = null;
 const loginTitle = "Login";
 const loginDescription = "Sign in with the username and password provided by your administrator.";
+
+if (
+  authCard &&
+  window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
+  !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+) {
+  authCard.addEventListener("pointermove", (event) => {
+    const bounds = authCard.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) / bounds.width;
+    const y = (event.clientY - bounds.top) / bounds.height;
+    authCard.style.setProperty("--glass-pointer-x", `${x * 100}%`);
+    authCard.style.setProperty("--glass-pointer-y", `${y * 100}%`);
+    authCard.style.setProperty("--glass-tilt-x", `${(0.5 - y) * 7}deg`);
+    authCard.style.setProperty("--glass-tilt-y", `${(x - 0.5) * 8}deg`);
+  });
+  authCard.addEventListener("pointerleave", () => {
+    authCard.style.setProperty("--glass-pointer-x", "50%");
+    authCard.style.setProperty("--glass-pointer-y", "0%");
+    authCard.style.setProperty("--glass-tilt-x", "0deg");
+    authCard.style.setProperty("--glass-tilt-y", "0deg");
+  });
+}
 
 document.querySelectorAll("[data-password-toggle]").forEach((button) => {
   button.addEventListener("click", () => {
