@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v483",
-  "./styles.css?v=pwa-v464",
+  "./app.js?v=pwa-v484",
+  "./styles.css?v=pwa-v465",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1465,6 +1465,7 @@ const els = {
   visibleCountLabel: document.querySelector("#visibleCountLabel"),
   totalCountCard: document.querySelector("#totalCountCard"),
   visibleCountCard: document.querySelector("#visibleCountCard"),
+  areaHeadcountBreakdown: document.querySelector("#areaHeadcountBreakdown"),
   dashboardHeadcount: document.querySelector("#dashboardHeadcount"),
   dashboardHeadcountCard: document.querySelector("#dashboardHeadcountCard"),
   lastUpdatedCard: document.querySelector("#lastUpdatedCard"),
@@ -4581,7 +4582,7 @@ function detectHeaderRow(values) {
   return bestRowNumber;
 }
 
-function countDashboardHeadcount(rows, headers = state.headers) {
+function getDashboardHeadcountColumnIndexes(headers = state.headers) {
   const normalizedHeaders = headers.map(normalizeHeader);
   const employeeCodeIndex = normalizedHeaders.findIndex((header) =>
     ["empcode", "employeecode", "employeeid", "employeeidno", "empid"]
@@ -4600,24 +4601,102 @@ function countDashboardHeadcount(rows, headers = state.headers) {
       "name",
     ].includes(header)
   );
+  return { employeeCodeIndex, employeeNameIndex };
+}
+
+function getDashboardHeadcountIdentity(row, employeeCodeIndex, employeeNameIndex) {
+  const employeeCode = employeeCodeIndex >= 0
+    ? String(row[employeeCodeIndex] ?? "").trim().toUpperCase()
+    : "";
+  const employeeName = employeeNameIndex >= 0
+    ? String(row[employeeNameIndex] ?? "").trim().toUpperCase()
+    : "";
+  return employeeCode
+    ? `CODE:${employeeCode}`
+    : employeeName
+    ? `NAME:${employeeName}`
+    : "";
+}
+
+function countDashboardHeadcount(rows, headers = state.headers) {
+  const { employeeCodeIndex, employeeNameIndex } =
+    getDashboardHeadcountColumnIndexes(headers);
   if (employeeCodeIndex < 0 && employeeNameIndex < 0) return null;
 
   const employees = new Set();
   rows.forEach((row) => {
-    const employeeCode = employeeCodeIndex >= 0
-      ? String(row[employeeCodeIndex] ?? "").trim().toUpperCase()
-      : "";
-    const employeeName = employeeNameIndex >= 0
-      ? String(row[employeeNameIndex] ?? "").trim().toUpperCase()
-      : "";
-    const key = employeeCode
-      ? `CODE:${employeeCode}`
-      : employeeName
-        ? `NAME:${employeeName}`
-        : "";
+    const key = getDashboardHeadcountIdentity(
+      row,
+      employeeCodeIndex,
+      employeeNameIndex,
+    );
     if (key) employees.add(key);
   });
   return employees.size;
+}
+
+function getDashboardHeadcountsByArea(rows, headers = state.headers) {
+  const areaIndex = getAreaAssignmentColumnIndexFor(headers);
+  const { employeeCodeIndex, employeeNameIndex } =
+    getDashboardHeadcountColumnIndexes(headers);
+  if (areaIndex < 0 || (employeeCodeIndex < 0 && employeeNameIndex < 0)) {
+    return null;
+  }
+
+  const areas = new Map();
+  rows.forEach((row) => {
+    const employeeKey = getDashboardHeadcountIdentity(
+      row,
+      employeeCodeIndex,
+      employeeNameIndex,
+    );
+    if (!employeeKey) return;
+
+    const area = String(row[areaIndex] ?? "").trim().replace(/\s+/g, " ");
+    const areaKey = normalizeAreaAssignment(area) || "__unassigned__";
+    if (!areas.has(areaKey)) {
+      areas.set(areaKey, {
+        label: area || "NO AREA/SECTION",
+        employees: new Set(),
+      });
+    }
+    areas.get(areaKey).employees.add(employeeKey);
+  });
+
+  return [...areas.values()]
+    .map(({ label, employees }) => ({ label, count: employees.size }))
+    .sort((left, right) =>
+      left.label.toLocaleLowerCase().localeCompare(
+        right.label.toLocaleLowerCase(),
+      )
+    );
+}
+
+function renderManningAreaHeadcount(rows) {
+  const list = els.areaHeadcountBreakdown;
+  list.replaceChildren();
+  const areaHeadcounts = getDashboardHeadcountsByArea(rows);
+  const entries = areaHeadcounts ?? [{
+    label: "AREA/SECTION OR EMPLOYEE COLUMN NOT FOUND",
+    count: null,
+  }];
+  if (areaHeadcounts && !areaHeadcounts.length) {
+    entries.push({ label: "NO HEADCOUNT DATA", count: null });
+  }
+
+  entries.forEach(({ label, count }) => {
+    const item = document.createElement("li");
+    const areaLabel = document.createElement("span");
+    areaLabel.textContent = label;
+    areaLabel.title = label;
+    item.append(areaLabel);
+    if (count !== null) {
+      const value = document.createElement("strong");
+      value.textContent = String(count);
+      item.append(value);
+    }
+    list.append(item);
+  });
 }
 
 function updateDashboardStats(visibleRows = filteredRows()) {
@@ -4633,9 +4712,20 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
   const isTardinessDashboard = isTardinessSummaryDashboard();
   const hasDashboardHeadcount = isDataDashboard(state.activeDashboard);
+  const isManningMainSheet = isManningSheet();
   const showHeadcountOnly = isSilDashboard || isSilReport || isAttendance ||
     isMomDashboard || isTardinessDashboard;
   const hasInlineHeadcount = showHeadcountOnly;
+  els.visibleCountLabel.textContent = isManningMainSheet
+    ? "TOTAL HC PER AREA/SECTION"
+    : "Visible rows";
+  els.visibleCount.classList.toggle("hidden", isManningMainSheet);
+  els.areaHeadcountBreakdown.classList.toggle("hidden", !isManningMainSheet);
+  els.visibleCountCard.classList.toggle(
+    "area-headcount-card",
+    isManningMainSheet,
+  );
+  if (isManningMainSheet) renderManningAreaHeadcount(visibleRows);
   els.tableToolbar.classList.toggle(
     "tardiness-table-toolbar",
     isTardinessDashboard,
@@ -4710,7 +4800,9 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   }
 
   els.totalCountLabel.textContent = "Total apps";
-  els.visibleCountLabel.textContent = "Visible rows";
+  els.visibleCountLabel.textContent = isManningMainSheet
+    ? "TOTAL HC PER AREA/SECTION"
+    : "Visible rows";
   els.totalCount.textContent = String(state.rows.length);
   els.visibleCount.textContent = String(visibleRows.length);
 }
