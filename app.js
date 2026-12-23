@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v493",
+  "./app.js?v=pwa-v494",
   "./styles.css?v=pwa-v474",
   "./login-background.svg",
   "./login.html",
@@ -17194,6 +17194,31 @@ function render3dPieChart(
       );
     }
     chart.appendChild(group);
+  });
+  let hoveredSlice = null;
+  let focusedSlice = null;
+  const bringActiveSliceForward = () => {
+    sliceGroups.forEach(({ group }) => chart.appendChild(group));
+    const activeSlice = hoveredSlice || focusedSlice;
+    if (activeSlice) chart.appendChild(activeSlice);
+  };
+  sliceGroups.forEach(({ group }) => {
+    group.addEventListener("pointerenter", () => {
+      hoveredSlice = group;
+      bringActiveSliceForward();
+    });
+    group.addEventListener("pointerleave", () => {
+      if (hoveredSlice === group) hoveredSlice = null;
+      bringActiveSliceForward();
+    });
+    group.addEventListener("focus", () => {
+      focusedSlice = group;
+      bringActiveSliceForward();
+    });
+    group.addEventListener("blur", () => {
+      if (focusedSlice === group) focusedSlice = null;
+      bringActiveSliceForward();
+    });
   });
 }
 
