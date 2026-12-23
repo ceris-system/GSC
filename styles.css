@@ -1000,8 +1000,8 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
 .area-headcount-list {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px 10px;
-  max-height: 52px;
+  gap: 3px 8px;
+  max-height: 60px;
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -1013,22 +1013,30 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   justify-content: space-between;
   gap: 5px;
   min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid #d9e1ef;
+  border-radius: 4px;
+  background: #f8faff;
   color: var(--ink);
-  font-size: 9px;
-  line-height: 1.25;
+  font-size: 10px;
+  line-height: 1.2;
 }
 .area-headcount-list li span {
   min-width: 0;
   overflow: hidden;
   color: var(--ink);
-  font-size: 9px;
+  font-size: 10px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .area-headcount-list li strong {
   flex: 0 0 auto;
+  padding-left: 5px;
+  border-left: 1px solid #d9e1ef;
   color: var(--blue-dark);
-  font-size: 9px;
+  font-size: 10px;
+  font-weight: 800;
 }
 body.idr-dashboard-toolbar-active .stats-grid {
   max-width: 900px;
