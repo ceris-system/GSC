@@ -9158,10 +9158,11 @@ Deno.serve(async (request: Request) => {
       rows.forEach((row, rowIndex) => {
         const rowNumber = firstDataRowNumber + rowIndex;
         const valuesForRow = momRowFields.map((field, fieldIndex) => ({
+          fieldIndex,
           columnIndex: momTable.headerColumnIndexes[fieldIndex],
           value: row[field as keyof MomRow],
         }));
-        valuesForRow.forEach(({ columnIndex, value }) => {
+        valuesForRow.forEach(({ fieldIndex, columnIndex, value }) => {
           if (
             columnIndex === momTable.headerColumnIndexes[0] &&
             (hasExistingCurrentRows || rowIndex > 0)
