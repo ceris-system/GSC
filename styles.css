@@ -3798,7 +3798,7 @@ body.auth-page::after {
   to { translate: 7% 8%; opacity: 1; }
 }
 .auth-brand { display: inline-flex; align-items: center; gap: 9px; color: #effcff; font-size: 13px; text-decoration: none; }
-.auth-brand img { width: 34px; height: 34px; border: 1px solid rgba(255,255,255,.55); border-radius: 10px; object-fit: cover; box-shadow: 0 4px 14px rgba(1,18,48,.22); }
+.auth-brand img { width: 34px; height: 34px; border: 0; border-radius: 10px; object-fit: cover; box-shadow: 0 4px 14px rgba(1,18,48,.22); }
 .auth-brand strong { color: #e9fdff; }
 .auth-heading { margin: 20px 0 24px; text-align: center; }
 .auth-heading .eyebrow { margin: 0; color: #b8f5ff; font-size: 11px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
