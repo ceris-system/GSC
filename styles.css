@@ -4126,6 +4126,9 @@ body.idr-dashboard-toolbar-active .search-wrap {
   max-width: 400px;
   max-height: 155px;
 }
+#summaryReportDialog.mom-weekly-summary-dialog .mom-weekly-summary-chart-panel .attendance-summary-pie-label {
+  font-size: 32px;
+}
 #summaryReportDialog.mom-weekly-summary-dialog .mom-weekly-summary-chart-panel .attendance-summary-chart-legend {
   grid-template-columns: minmax(0, 1fr);
   align-content: center;
