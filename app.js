@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v487",
-  "./styles.css?v=pwa-v467",
+  "./app.js?v=pwa-v488",
+  "./styles.css?v=pwa-v468",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -1465,7 +1465,11 @@ const els = {
   visibleCountLabel: document.querySelector("#visibleCountLabel"),
   totalCountCard: document.querySelector("#totalCountCard"),
   visibleCountCard: document.querySelector("#visibleCountCard"),
-  areaHeadcountBreakdown: document.querySelector("#areaHeadcountBreakdown"),
+  areaHeadcountButton: document.querySelector("#areaHeadcountButton"),
+  areaHeadcountDialog: document.querySelector("#areaHeadcountDialog"),
+  closeAreaHeadcountDialogButton: document.querySelector("#closeAreaHeadcountDialogButton"),
+  areaHeadcountChart: document.querySelector("#areaHeadcountChart"),
+  areaHeadcountChartLegend: document.querySelector("#areaHeadcountChartLegend"),
   dashboardHeadcount: document.querySelector("#dashboardHeadcount"),
   dashboardHeadcountCard: document.querySelector("#dashboardHeadcountCard"),
   lastUpdatedCard: document.querySelector("#lastUpdatedCard"),
@@ -1676,6 +1680,7 @@ els.tardinessUploadDuplicateDialog.addEventListener("cancel", (event) => {
   if (state.savingTardinessUpload) event.preventDefault();
 });
 els.summaryReportDialog.addEventListener("close", applyPendingAppUpdate);
+els.areaHeadcountDialog.addEventListener("close", applyPendingAppUpdate);
 els.leaveSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.idrSummaryDialog.addEventListener("close", applyPendingAppUpdate);
 els.attendanceSummaryDialog.addEventListener("close", applyPendingAppUpdate);
@@ -1742,6 +1747,14 @@ els.leaveSummaryButton.addEventListener("click", () => {
 });
 els.closeLeaveSummaryButton.addEventListener("click", () =>
   els.leaveSummaryDialog.close()
+);
+els.areaHeadcountButton.addEventListener("click", () => {
+  if (!hasManningAreaHeadcountColumns()) return;
+  renderManningAreaHeadcountChart(filteredRows());
+  els.areaHeadcountDialog.showModal();
+});
+els.closeAreaHeadcountDialogButton.addEventListener("click", () =>
+  els.areaHeadcountDialog.close()
 );
 els.manningSectionSummaryTopButton.addEventListener("click", () => {
   openManningSectionSummaryPage();
@@ -4505,7 +4518,8 @@ function reloadForAppUpdate() {
     els.rowDialog.open || els.mikaUploadDialog.open ||
     els.tardinessUploadDialog.open || els.tardinessUploadSuccessDialog.open ||
     els.tardinessArchiveDialog.open ||
-    els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
+    els.summaryReportDialog.open || els.areaHeadcountDialog.open ||
+    els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.qualifyDialog.open ||
     els.qualifyManualDialog.open ||
@@ -4548,7 +4562,8 @@ function applyPendingAppUpdate() {
     els.rowDialog.open || els.mikaUploadDialog.open ||
     els.tardinessUploadDialog.open || els.tardinessUploadSuccessDialog.open ||
     els.tardinessArchiveDialog.open ||
-    els.summaryReportDialog.open || els.leaveSummaryDialog.open ||
+    els.summaryReportDialog.open || els.areaHeadcountDialog.open ||
+    els.leaveSummaryDialog.open ||
     els.idrSummaryDialog.open ||
     els.qualifyDialog.open ||
     els.qualifyManualDialog.open ||
@@ -4682,31 +4697,40 @@ function getDashboardHeadcountsByArea(rows, headers = state.headers) {
     );
 }
 
-function renderManningAreaHeadcount(rows) {
-  const list = els.areaHeadcountBreakdown;
-  list.replaceChildren();
+function renderManningAreaHeadcountChart(rows) {
   const areaHeadcounts = getDashboardHeadcountsByArea(rows);
-  const entries = areaHeadcounts ?? [{
-    label: "AREA/SECTION OR EMPLOYEE COLUMN NOT FOUND",
-    count: null,
-  }];
-  if (areaHeadcounts && !areaHeadcounts.length) {
-    entries.push({ label: "NO HEADCOUNT DATA", count: null });
-  }
-
-  entries.forEach(({ label, count }) => {
-    const item = document.createElement("li");
-    const areaLabel = document.createElement("span");
-    areaLabel.textContent = label;
-    areaLabel.title = label;
-    item.append(areaLabel);
-    if (count !== null) {
-      const value = document.createElement("strong");
-      value.textContent = String(count);
-      item.append(value);
-    }
-    list.append(item);
-  });
+  const colors = [
+    "#65a30d",
+    "#10b981",
+    "#0891b2",
+    "#2563eb",
+    "#7c3aed",
+    "#db2777",
+    "#e11d48",
+    "#ea580c",
+    "#ca8a04",
+    "#0f766e",
+  ];
+  const slices = (areaHeadcounts || []).map(({ label, count }) => ({
+    label,
+    value: count,
+  }));
+  const colorByLabel = new Map(
+    slices.map(({ label }, index) => [
+      label,
+      colors[index % colors.length],
+    ]),
+  );
+  render3dPieChart(
+    els.areaHeadcountChart,
+    els.areaHeadcountChartLegend,
+    slices,
+    colorByLabel,
+    areaHeadcounts === null
+      ? "AREA/SECTION OR EMPLOYEE DATA NOT AVAILABLE"
+      : "NO HEADCOUNT DATA",
+    "Interactive three-dimensional headcount by area or section",
+  );
 }
 
 function updateDashboardStats(visibleRows = filteredRows()) {
@@ -4726,11 +4750,10 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   const showHeadcountOnly = isSilDashboard || isSilReport || isAttendance ||
     isMomDashboard || isTardinessDashboard;
   const hasInlineHeadcount = showHeadcountOnly;
-  els.visibleCountLabel.textContent = showManningAreaHeadcount
-    ? "TOTAL HC PER AREA/SECTION"
-    : "Visible rows";
+  els.visibleCountLabel.textContent = "Visible rows";
+  els.visibleCountLabel.classList.toggle("hidden", showManningAreaHeadcount);
   els.visibleCount.classList.toggle("hidden", showManningAreaHeadcount);
-  els.areaHeadcountBreakdown.classList.toggle(
+  els.areaHeadcountButton.classList.toggle(
     "hidden",
     !showManningAreaHeadcount,
   );
@@ -4738,7 +4761,9 @@ function updateDashboardStats(visibleRows = filteredRows()) {
     "area-headcount-card",
     showManningAreaHeadcount,
   );
-  if (showManningAreaHeadcount) renderManningAreaHeadcount(visibleRows);
+  if (showManningAreaHeadcount && els.areaHeadcountDialog.open) {
+    renderManningAreaHeadcountChart(visibleRows);
+  }
   els.tableToolbar.classList.toggle(
     "tardiness-table-toolbar",
     isTardinessDashboard,
@@ -4820,9 +4845,7 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   }
 
   els.totalCountLabel.textContent = "Total apps";
-  els.visibleCountLabel.textContent = showManningAreaHeadcount
-    ? "TOTAL HC PER AREA/SECTION"
-    : "Visible rows";
+  els.visibleCountLabel.textContent = "Visible rows";
   els.totalCount.textContent = String(state.rows.length);
   els.visibleCount.textContent = String(visibleRows.length);
 }

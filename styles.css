@@ -997,46 +997,36 @@ input[readonly] { background: #f7f8fb; color: var(--muted); }
   gap: 5px;
 }
 .stats-grid.manning-area-headcount #visibleCountCard { grid-column: span 2; }
-.area-headcount-list {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px 8px;
-  max-height: 60px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-.area-headcount-list li {
+.area-headcount-button {
   display: flex;
-  align-items: baseline;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 5px;
+  width: 100%;
   min-width: 0;
-  padding: 3px 6px;
-  border: 1px solid #d9e1ef;
-  border-radius: 4px;
-  background: #f8faff;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
   color: var(--ink);
-  font-size: 10px;
-  line-height: 1.2;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.area-headcount-list li span {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ink);
-  font-size: 10px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.area-headcount-list li strong {
-  flex: 0 0 auto;
-  padding-left: 5px;
-  border-left: 1px solid #d9e1ef;
+.area-headcount-button span {
   color: var(--blue-dark);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
+}
+.area-headcount-button strong {
+  color: var(--blue-dark);
+  font-size: 15px;
+}
+.area-headcount-button:hover strong { text-decoration: underline; }
+.area-headcount-button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+  border-radius: 4px;
 }
 body.idr-dashboard-toolbar-active .stats-grid {
   max-width: 900px;
@@ -1634,6 +1624,35 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: 0 24px 70px rgba(23, 35, 60, .22);
+}
+.area-headcount-dialog {
+  inset: 50% auto auto 50%;
+  width: min(1040px, calc(100vw - 32px));
+  height: min(720px, calc(100dvh - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 24px 70px rgba(23, 35, 60, .22);
+}
+.area-headcount-dialog[open] { display: flex; flex-direction: column; }
+.area-headcount-chart-panel { gap: 10px; overflow: hidden; }
+.area-headcount-chart-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(250px, .7fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  gap: 14px;
+  min-height: 0;
+}
+.area-headcount-chart-layout .attendance-summary-chart-scroll { height: 100%; }
+.area-headcount-chart-layout .attendance-summary-chart-legend {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
 }
 #attendanceSummaryDialog .summary-report-dialog-header {
   min-height: 54px;
@@ -3945,7 +3964,6 @@ dialog.admin-confirm-dialog .dialog-actions { margin-top: 18px; }
     min-width: 0;
   }
   .stats-grid { grid-template-columns: 1fr 1fr; }
-  .area-headcount-list { grid-template-columns: minmax(0, 1fr); }
   .table-toolbar.summary-toolbar-layout .summary-toolbar-left .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -4245,6 +4263,26 @@ body.idr-dashboard-toolbar-active .search-wrap {
 }
 
 @media (max-width: 700px) {
+  .area-headcount-dialog {
+    width: calc(100vw - 20px);
+    height: calc(100dvh - 20px);
+    max-width: calc(100vw - 20px);
+    max-height: calc(100dvh - 20px);
+  }
+  .area-headcount-dialog .summary-report-dialog-header {
+    min-height: 56px;
+    padding: 9px 14px;
+  }
+  .area-headcount-dialog .summary-report-panel { padding: 10px 12px; }
+  .area-headcount-chart-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 1fr) minmax(0, 120px);
+    gap: 8px;
+  }
+  .area-headcount-chart-layout .attendance-summary-chart-legend {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .area-headcount-chart-layout .summary-3d-pie-chart { max-height: 100%; }
   #summaryReportDialog.mom-weekly-summary-dialog {
     width: calc(100vw - 20px);
     height: calc(100dvh - 20px);
