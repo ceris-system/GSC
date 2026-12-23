@@ -14,7 +14,7 @@ const backToSignInButton = document.querySelector("#backToSignInButton");
 const loginButton = document.querySelector("#loginButton");
 const changePasswordButton = document.querySelector("#changePasswordButton");
 let authenticatedUser = null;
-const loginTitle = "Welcome back";
+const loginTitle = "Login";
 const loginDescription = "Sign in with the username and password provided by your administrator.";
 
 document.querySelectorAll("[data-password-toggle]").forEach((button) => {
@@ -134,7 +134,7 @@ loginForm.addEventListener("submit", async (event) => {
     showMessage(loginMessage, error.message || "Could not sign in.");
   } finally {
     loginButton.disabled = false;
-    loginButton.textContent = "Sign in";
+    loginButton.textContent = "Login";
   }
 });
 

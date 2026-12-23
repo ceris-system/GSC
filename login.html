@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#17233c" />
+    <meta name="theme-color" content="#087bb7" />
     <title>Sign in | Apps</title>
     <link rel="icon" type="image/png" href="./icons/mama-sita-192.png" />
-    <link rel="stylesheet" href="styles.css?v=pwa-v120" />
+    <link rel="stylesheet" href="styles.css?v=pwa-v469" />
     <script src="./pwa.js" defer></script>
   </head>
   <body class="auth-page">
@@ -16,17 +16,21 @@
         <span><strong>Apps</strong></span>
       </a>
       <div class="auth-heading">
-        <p class="eyebrow">Private workspace</p>
-        <h1>Welcome back</h1>
+        <p class="eyebrow">Access your account</p>
+        <h1>Login</h1>
         <p>Sign in with the username and password provided by your administrator.</p>
       </div>
 
-      <form id="loginForm" class="auth-form">
-        <label for="usernameInput">Username</label>
-        <input id="usernameInput" name="username" type="text" autocomplete="username" autocapitalize="none" required />
-        <label for="passwordInput">Password</label>
-        <div class="password-field">
-          <input id="passwordInput" name="password" type="password" autocomplete="current-password" maxlength="72" required />
+      <form id="loginForm" class="auth-form auth-login-form">
+        <label class="auth-login-label" for="usernameInput">Username</label>
+        <div class="auth-icon-field">
+          <svg class="auth-field-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1.6a7 7 0 0 1 14 0V20z"/></svg>
+          <input id="usernameInput" name="username" type="text" autocomplete="username" autocapitalize="none" placeholder="Username" required />
+        </div>
+        <label class="auth-login-label" for="passwordInput">Password</label>
+        <div class="password-field auth-icon-field">
+          <svg class="auth-field-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/><circle cx="12" cy="15" r="1"/></svg>
+          <input id="passwordInput" name="password" type="password" autocomplete="current-password" maxlength="72" placeholder="Password" required />
           <button class="password-toggle" type="button" data-password-toggle="passwordInput" aria-label="Show password" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c5.5 0 9.5 5.2 9.5 7S17.5 19 12 19 2.5 13.8 2.5 12 6.5 5 12 5Zm0 2.5A4.5 4.5 0 1 0 12 16a4.5 4.5 0 0 0 0-9Zm0 2.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/><path class="eye-slash" d="M4 4l16 16"/></svg>
           </button>
@@ -92,6 +96,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
     <script src="./supabase-config.js"></script>
     <script src="./supabase-client.js"></script>
-    <script src="./login.js?v=login-v8"></script>
+    <script src="./login.js?v=login-v9"></script>
   </body>
 </html>
