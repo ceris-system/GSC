@@ -5218,7 +5218,8 @@ Deno.serve(async (request: Request) => {
           ? rowCount
           : 10_000;
         sheetNamesWithRanges.push(name);
-        ranges.push(sheetRange(name, `A1:Z${lastRow}`));
+        const escapedSheetName = name.replace(/'/g, "''");
+        ranges.push(`'${escapedSheetName}'!A1:Z${lastRow}`);
       });
       let valueRanges: Array<{ values?: unknown[][] }> = [];
       if (ranges.length) {
