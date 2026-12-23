@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v485",
-  "./styles.css?v=pwa-v465",
+  "./app.js?v=pwa-v486",
+  "./styles.css?v=pwa-v466",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v2",
@@ -4760,11 +4760,18 @@ function updateDashboardStats(visibleRows = filteredRows()) {
     isReportsDashboard || !hasDashboardHeadcount || hasInlineHeadcount,
   );
   els.statsGrid.classList.toggle("headcount-only", showHeadcountOnly);
+  els.statsGrid.classList.toggle(
+    "manning-area-headcount",
+    showManningAreaHeadcount,
+  );
   els.dashboardHeadcountCard.classList.toggle(
     "hidden",
     !hasDashboardHeadcount || hasInlineHeadcount,
   );
-  els.totalCountCard.classList.toggle("hidden", showHeadcountOnly);
+  els.totalCountCard.classList.toggle(
+    "hidden",
+    showHeadcountOnly || showManningAreaHeadcount,
+  );
   els.visibleCountCard.classList.toggle("hidden", showHeadcountOnly);
   els.lastUpdatedCard.classList.toggle("hidden", showHeadcountOnly);
   const headcount = countDashboardHeadcount(visibleRows);
