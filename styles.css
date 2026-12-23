@@ -3711,12 +3711,11 @@ body.auth-page {
   perspective: 1500px;
   background-color: #075b9c;
   background-image:
-    radial-gradient(ellipse at 18% 22%, rgba(166,247,255,.2), transparent 36%),
-    radial-gradient(ellipse at 83% 30%, rgba(194,177,255,.22), transparent 34%),
-    radial-gradient(ellipse at 55% 88%, rgba(69,222,239,.16), transparent 42%),
+    linear-gradient(100deg, rgba(9,26,43,.38), rgba(15,37,55,.12) 50%, rgba(9,26,43,.38)),
+    linear-gradient(0deg, rgba(9,24,39,.2), rgba(9,24,39,.04) 58%),
     url("./login-background.svg");
-  background-position: center, center, center, center;
-  background-size: cover, cover, cover, cover;
+  background-position: center, center, center;
+  background-size: cover, cover, cover;
   background-repeat: no-repeat;
   font-family: "Segoe UI", Arial, sans-serif;
 }
@@ -3730,9 +3729,9 @@ body.auth-page::after {
 }
 body.auth-page::before {
   background:
-    radial-gradient(ellipse at 20% 28%, rgba(173,249,255,.3), transparent 34%),
-    radial-gradient(ellipse at 82% 66%, rgba(180,167,255,.26), transparent 38%),
-    radial-gradient(ellipse at 54% 92%, rgba(62,228,222,.2), transparent 36%);
+    radial-gradient(ellipse at 18% 28%, rgba(220,237,247,.16), transparent 34%),
+    radial-gradient(ellipse at 82% 66%, rgba(153,185,208,.16), transparent 38%),
+    radial-gradient(ellipse at 54% 92%, rgba(237,181,99,.12), transparent 36%);
   animation: auth-atmosphere-drift 14s ease-in-out infinite alternate;
 }
 body.auth-page::after {
