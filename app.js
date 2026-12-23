@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v488",
+  "./app.js?v=pwa-v489",
   "./styles.css?v=pwa-v468",
   "./login-background.svg",
   "./login.html",
@@ -4730,6 +4730,8 @@ function renderManningAreaHeadcountChart(rows) {
       ? "AREA/SECTION OR EMPLOYEE DATA NOT AVAILABLE"
       : "NO HEADCOUNT DATA",
     "Interactive three-dimensional headcount by area or section",
+    undefined,
+    false,
   );
 }
 
@@ -16943,6 +16945,7 @@ function render3dPieChart(
   ariaLabel,
   formatHoverLabel = (label, value, percentage) =>
     `${label} ${value} (${percentage}%)`,
+  showPercentages = true,
 ) {
   chart.replaceChildren();
   legend.replaceChildren();
@@ -16979,8 +16982,12 @@ function render3dPieChart(
     statusLabel.className = "attendance-summary-chart-legend-label";
     statusLabel.textContent = label;
     const statusCount = document.createElement("strong");
-    statusCount.textContent = `${value} · ${percentage}%`;
-    statusCount.title = `${value} (${percentage}%)`;
+    statusCount.textContent = showPercentages
+      ? `${value} · ${percentage}%`
+      : `${value} HC`;
+    statusCount.title = showPercentages
+      ? `${value} (${percentage}%)`
+      : `${value} headcount`;
     item.append(
       swatch,
       statusLabel,
@@ -17050,7 +17057,9 @@ function render3dPieChart(
         tabindex: "0",
         focusable: "true",
         role: "img",
-        "aria-label": `${segment.label}: ${segment.value} (${percentage}%)`,
+        "aria-label": showPercentages
+          ? `${segment.label}: ${segment.value} (${percentage}%)`
+          : `${segment.label}: ${segment.value} headcount`,
       }),
     };
   });
@@ -17116,7 +17125,7 @@ function render3dPieChart(
         "text-anchor": "middle",
         "dominant-baseline": "middle",
         class: "attendance-summary-pie-label",
-      }, `${percentage}%`));
+      }, showPercentages ? `${percentage}%` : String(value)));
     }
 
     const anchor = pointAt(middleAngle);
@@ -17166,7 +17175,9 @@ function render3dPieChart(
       y: endPoint.y,
       "text-anchor": textAnchor,
       "dominant-baseline": "middle",
-    }, formatHoverLabel(label, value, percentage)));
+    }, showPercentages
+      ? formatHoverLabel(label, value, percentage)
+      : `${label}: ${value} HC`));
     group.appendChild(callout);
   });
   sliceGroups.forEach(({ group, startAngle, endAngle }) => {
