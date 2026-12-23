@@ -1783,8 +1783,7 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   pointer-events: none;
   transition: opacity 140ms ease;
 }
-.attendance-summary-pie-slice:hover .attendance-summary-pie-callout,
-.attendance-summary-pie-slice:focus-visible .attendance-summary-pie-callout {
+.attendance-summary-pie-callout.is-active {
   visibility: visible;
   opacity: 1;
 }
@@ -1798,13 +1797,16 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   stroke-width: 2;
 }
 .attendance-summary-pie-callout text {
-  fill: #24364b;
+  fill: #fff;
   font-size: 19px;
   font-weight: 700;
   paint-order: stroke;
-  stroke: rgba(255, 255, 255, .95);
-  stroke-width: 4px;
+  stroke: rgba(15, 35, 60, .55);
+  stroke-width: 1px;
   stroke-linejoin: round;
+}
+.attendance-summary-pie-callout rect {
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, .28));
 }
 @media (prefers-reduced-motion: reduce) {
   .attendance-summary-pie-slice,

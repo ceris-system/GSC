@@ -13,8 +13,8 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v494",
-  "./styles.css?v=pwa-v474",
+  "./app.js?v=pwa-v495",
+  "./styles.css?v=pwa-v475",
   "./login-background.svg",
   "./login.html",
   "./login.js?v=login-v10",
@@ -17063,6 +17063,7 @@ function render3dPieChart(
       }),
     };
   });
+  const calloutsBySlice = new Map();
   sliceGroups.forEach(({ startAngle, endAngle, label, value, group }) => {
     const frontStart = Math.max(startAngle, 0);
     const frontEnd = Math.min(endAngle, 180);
@@ -17170,15 +17171,39 @@ function render3dPieChart(
       r: 4,
       fill: colorByLabel.get(label) || "#64748b",
     }));
+    const calloutLabel = showPercentages
+      ? formatHoverLabel(label, value, percentage)
+      : `${label}: ${value} HC`;
+    const calloutFontSize = chart.closest(".manning-summary-pie-chart")
+      ? 30
+      : 19;
+    const calloutBoxWidth = Math.min(
+      width - 20,
+      calloutLabel.length * calloutFontSize * 0.56 + 24,
+    );
+    const calloutBoxHeight = calloutFontSize + 12;
+    const calloutBoxX = textAnchor === "start"
+      ? endPoint.x - 8
+      : textAnchor === "end"
+      ? endPoint.x - calloutBoxWidth + 8
+      : endPoint.x - calloutBoxWidth / 2;
+    callout.appendChild(createSvgElement("rect", {
+      x: Math.max(10, Math.min(width - calloutBoxWidth - 10, calloutBoxX)),
+      y: endPoint.y - calloutBoxHeight / 2,
+      width: calloutBoxWidth,
+      height: calloutBoxHeight,
+      rx: 9,
+      fill: "rgba(15, 35, 60, .96)",
+      stroke: "#ffffff",
+      "stroke-width": 1.5,
+    }));
     callout.appendChild(createSvgElement("text", {
       x: endPoint.x,
       y: endPoint.y,
       "text-anchor": textAnchor,
       "dominant-baseline": "middle",
-    }, showPercentages
-      ? formatHoverLabel(label, value, percentage)
-      : `${label}: ${value} HC`));
-    group.appendChild(callout);
+    }, calloutLabel));
+    calloutsBySlice.set(group, callout);
   });
   sliceGroups.forEach(({ group, startAngle, endAngle }) => {
     if (sliceGroups.length > 1) {
@@ -17197,27 +17222,31 @@ function render3dPieChart(
   });
   let hoveredSlice = null;
   let focusedSlice = null;
-  const bringActiveSliceForward = () => {
-    sliceGroups.forEach(({ group }) => chart.appendChild(group));
+  calloutsBySlice.forEach((callout) => chart.appendChild(callout));
+  const updateActiveCallout = () => {
     const activeSlice = hoveredSlice || focusedSlice;
-    if (activeSlice) chart.appendChild(activeSlice);
+    calloutsBySlice.forEach((callout, group) => {
+      const active = group === activeSlice;
+      callout.classList.toggle("is-active", active);
+      callout.setAttribute("aria-hidden", String(!active));
+    });
   };
   sliceGroups.forEach(({ group }) => {
     group.addEventListener("pointerenter", () => {
       hoveredSlice = group;
-      bringActiveSliceForward();
+      updateActiveCallout();
     });
     group.addEventListener("pointerleave", () => {
       if (hoveredSlice === group) hoveredSlice = null;
-      bringActiveSliceForward();
+      updateActiveCallout();
     });
     group.addEventListener("focus", () => {
       focusedSlice = group;
-      bringActiveSliceForward();
+      updateActiveCallout();
     });
     group.addEventListener("blur", () => {
       if (focusedSlice === group) focusedSlice = null;
-      bringActiveSliceForward();
+      updateActiveCallout();
     });
   });
 }
