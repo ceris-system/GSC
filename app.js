@@ -13,7 +13,7 @@ const attendanceTabSpreadsheetNames = new Set([
 
 const APP_UPDATE_ASSETS = [
   "./index.html",
-  "./app.js?v=pwa-v484",
+  "./app.js?v=pwa-v485",
   "./styles.css?v=pwa-v465",
   "./login-background.svg",
   "./login.html",
@@ -4635,6 +4635,14 @@ function countDashboardHeadcount(rows, headers = state.headers) {
   return employees.size;
 }
 
+function hasManningAreaHeadcountColumns() {
+  const { employeeCodeIndex, employeeNameIndex } =
+    getDashboardHeadcountColumnIndexes();
+  return dashboardKey(state.activeDashboard) === "manning" &&
+    getAreaAssignmentColumnIndexFor(state.headers) >= 0 &&
+    (employeeCodeIndex >= 0 || employeeNameIndex >= 0);
+}
+
 function getDashboardHeadcountsByArea(rows, headers = state.headers) {
   const areaIndex = getAreaAssignmentColumnIndexFor(headers);
   const { employeeCodeIndex, employeeNameIndex } =
@@ -4652,7 +4660,9 @@ function getDashboardHeadcountsByArea(rows, headers = state.headers) {
     );
     if (!employeeKey) return;
 
-    const area = String(row[areaIndex] ?? "").trim().replace(/\s+/g, " ");
+    const area = String(getDisplayedAreaAssignment(row, areaIndex) ?? "")
+      .trim()
+      .replace(/\s+/g, " ");
     const areaKey = normalizeAreaAssignment(area) || "__unassigned__";
     if (!areas.has(areaKey)) {
       areas.set(areaKey, {
@@ -4712,20 +4722,23 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   const isMomDashboard = dashboardKey(state.activeDashboard) === "dashboard 1";
   const isTardinessDashboard = isTardinessSummaryDashboard();
   const hasDashboardHeadcount = isDataDashboard(state.activeDashboard);
-  const isManningMainSheet = isManningSheet();
+  const showManningAreaHeadcount = hasManningAreaHeadcountColumns();
   const showHeadcountOnly = isSilDashboard || isSilReport || isAttendance ||
     isMomDashboard || isTardinessDashboard;
   const hasInlineHeadcount = showHeadcountOnly;
-  els.visibleCountLabel.textContent = isManningMainSheet
+  els.visibleCountLabel.textContent = showManningAreaHeadcount
     ? "TOTAL HC PER AREA/SECTION"
     : "Visible rows";
-  els.visibleCount.classList.toggle("hidden", isManningMainSheet);
-  els.areaHeadcountBreakdown.classList.toggle("hidden", !isManningMainSheet);
+  els.visibleCount.classList.toggle("hidden", showManningAreaHeadcount);
+  els.areaHeadcountBreakdown.classList.toggle(
+    "hidden",
+    !showManningAreaHeadcount,
+  );
   els.visibleCountCard.classList.toggle(
     "area-headcount-card",
-    isManningMainSheet,
+    showManningAreaHeadcount,
   );
-  if (isManningMainSheet) renderManningAreaHeadcount(visibleRows);
+  if (showManningAreaHeadcount) renderManningAreaHeadcount(visibleRows);
   els.tableToolbar.classList.toggle(
     "tardiness-table-toolbar",
     isTardinessDashboard,
@@ -4800,7 +4813,7 @@ function updateDashboardStats(visibleRows = filteredRows()) {
   }
 
   els.totalCountLabel.textContent = "Total apps";
-  els.visibleCountLabel.textContent = isManningMainSheet
+  els.visibleCountLabel.textContent = showManningAreaHeadcount
     ? "TOTAL HC PER AREA/SECTION"
     : "Visible rows";
   els.totalCount.textContent = String(state.rows.length);
