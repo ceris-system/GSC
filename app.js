@@ -198,7 +198,12 @@ const LEAVE_MONITORING_FIELDS = [
   { field: "datefiled", label: "DATE FILED", type: "date", required: true },
   { field: "leavestart", label: "LEAVE START", type: "date", required: true },
   { field: "leaveend", label: "LEAVE END", type: "date", required: true },
-  { field: "approvebyint", label: "APPROVE BY (INT)", type: "select" },
+  {
+    field: "approvebyint",
+    label: "APPROVE BY (INT)",
+    type: "select",
+    required: true,
+  },
   { field: "status", label: "STATUS", type: "select", required: true },
   { field: "remarks", label: "REMARKS", type: "textarea" },
 ];
@@ -12408,7 +12413,10 @@ function renderLeaveMonitoringFields(row, rawRow, isEditing) {
     control.dataset.field = definition.field;
     control.dataset.originalValue = currentValue;
     control.required = Boolean(definition.required) &&
-      (canEditApprovalFields || definition.field !== "status");
+      (
+        canEditApprovalFields ||
+        !LEAVE_MONITORING_ADMIN_FIELDS.has(definition.field)
+      );
     control.autocomplete = "off";
     if (
       !canEditApprovalFields &&

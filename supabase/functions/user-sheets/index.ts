@@ -6726,6 +6726,7 @@ Deno.serve(async (request: Request) => {
         "leaveend",
         "status",
       ];
+      if (isMasterAdmin) requiredFields.push("approvebyint");
       for (const field of requiredFields) {
         if (!getValue(field)) {
           throw new HttpError(
