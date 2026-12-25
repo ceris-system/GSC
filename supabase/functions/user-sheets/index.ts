@@ -181,6 +181,7 @@ const maxAbsentMonitoringRows = 10000;
 const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
   wipcompliance: ["WIP", "COMPLIANCE", "WIP - SEASONAL"],
   coordinatorsalesmarketing: ["COORDINATOR", "SALES"],
+  salesmarketing: ["SALES"],
   crosstraineerelievergenworkerrelieverflo: [
     "CROSS TRAINEE - PM",
     "RELIEVER - GEN WORKER",
