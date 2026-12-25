@@ -2078,6 +2078,11 @@ els.qualifyManualEmpCode.addEventListener("input", () => {
   els.qualifyManualEmpCode.value = els.qualifyManualEmpCode.value.toUpperCase();
   void lookupQualifyManualEmployee();
 });
+addDropdownOptionEditor(
+  els.qualifyManualViolation,
+  "violation",
+  "VIOLATION",
+);
 els.qualifyManualViolation.addEventListener("change", updateQualifyManualCalculations);
 els.qualifyManualIncidentDate.addEventListener("change", updateQualifyManualCalculations);
 els.idrSummaryButton.addEventListener("click", () => {

@@ -355,7 +355,7 @@ const dashboardDropdownFields: Record<string, Set<string>> = {
     "withleaveform",
     "transfertoidr",
   ]),
-  dashboard5: new Set(["area", "position"]),
+  dashboard5: new Set(["area", "position", "violation"]),
   leavemonitoring: new Set(["leavetype", "approvebyint"]),
 };
 const updateFields = new Set(["status", "lastday", "coorremarks"]);
