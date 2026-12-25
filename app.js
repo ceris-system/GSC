@@ -9142,6 +9142,7 @@ function renderMomWeeklySummary(rows, resetFilters = false) {
       return getEffectiveMomWeek(row) === selectedWeek;
     });
   }
+  const weekRows = rows;
 
   const statusOptions = new Set();
   if (statusIndex >= 0) {
@@ -9190,8 +9191,9 @@ function renderMomWeeklySummary(rows, resetFilters = false) {
   const weekLabel = hasSelectedWeek
     ? selectedOption?.textContent.trim() || "SELECTED WEEK"
     : "ALL WEEKS";
-  const metrics = getMomSummaryMetrics(rows);
-  const headcount = countDashboardHeadcount(rows);
+  const metrics = getMomSummaryMetrics(weekRows);
+  const detailMetrics = getMomSummaryMetrics(rows);
+  const headcount = countDashboardHeadcount(weekRows);
   els.summaryReportDialog.classList.add("mom-weekly-summary-dialog");
   els.summaryReportPanel.setAttribute(
     "aria-label",
@@ -9253,6 +9255,9 @@ function renderMomWeeklySummary(rows, resetFilters = false) {
     momStatusColors,
     "NO WEEKLY CONCERNS",
     `Three-dimensional pie chart of weekly concern statuses, total ${metrics.total}`,
+    undefined,
+    true,
+    selectedStatus,
   );
 
   MOM_EDITABLE_HEADERS.forEach((header) => {
@@ -9274,7 +9279,7 @@ function renderMomWeeklySummary(rows, resetFilters = false) {
     return;
   }
 
-  if (!metrics.concerns.length) {
+  if (!detailMetrics.concerns.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = MOM_EDITABLE_HEADERS.length;
@@ -9285,7 +9290,7 @@ function renderMomWeeklySummary(rows, resetFilters = false) {
   }
 
   const summaryRowGroups = getMomRowGroups();
-  metrics.concerns.forEach((concernRow) => {
+  detailMetrics.concerns.forEach((concernRow) => {
     const row = document.createElement("tr");
     const rowIndex = getStateRowIndex(concernRow);
     const dateValue = String(concernRow[metrics.indexes[0]] ?? "").trim() ||
@@ -16946,6 +16951,7 @@ function render3dPieChart(
   formatHoverLabel = (label, value, percentage) =>
     `${label} ${value} (${percentage}%)`,
   showPercentages = true,
+  highlightLabel = "",
 ) {
   chart.replaceChildren();
   legend.replaceChildren();
@@ -16972,6 +16978,11 @@ function render3dPieChart(
   };
   validSlices.forEach(({ label, value }) => {
     const item = document.createElement("li");
+    if (highlightLabel) {
+      item.classList.add(
+        label === highlightLabel ? "is-selected" : "is-muted",
+      );
+    }
     const color = colorByLabel.get(label) || "#94a3b8";
     const percentage = Math.round((value / total) * 100);
     item.style.borderLeftColor = color;
@@ -17050,10 +17061,16 @@ function render3dPieChart(
 
   const sliceGroups = segments.map((segment) => {
     const percentage = Math.round((segment.value / total) * 100);
+    const classes = ["attendance-summary-pie-slice"];
+    if (highlightLabel) {
+      classes.push(
+        segment.label === highlightLabel ? "is-selected" : "is-muted",
+      );
+    }
     return {
       ...segment,
       group: createSvgElement("g", {
-        class: "attendance-summary-pie-slice",
+        class: classes.join(" "),
         tabindex: "0",
         focusable: "true",
         role: "img",

@@ -1777,6 +1777,17 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   );
   filter: drop-shadow(0 8px 8px rgba(23, 35, 60, .28));
 }
+.mom-weekly-summary-chart-panel .attendance-summary-pie-slice.is-muted {
+  opacity: .4;
+}
+.mom-weekly-summary-chart-panel .attendance-summary-pie-slice.is-selected {
+  filter: drop-shadow(0 0 7px rgba(15, 35, 60, .4));
+}
+.mom-weekly-summary-chart-panel .attendance-summary-pie-slice:hover,
+.mom-weekly-summary-chart-panel .attendance-summary-pie-slice:focus-visible {
+  transform: none;
+  filter: drop-shadow(0 4px 6px rgba(23, 35, 60, .28));
+}
 .attendance-summary-pie-callout {
   visibility: hidden;
   opacity: 0;
@@ -1862,6 +1873,14 @@ body.idr-dashboard-toolbar-active .idr-year-filter {
   background: rgba(255, 255, 255, .86);
   color: #526078;
   font-size: 10px;
+}
+.attendance-summary-chart-legend li.is-muted {
+  opacity: .55;
+}
+.attendance-summary-chart-legend li.is-selected {
+  border-color: #315dc5;
+  background: #eff6ff;
+  font-weight: 700;
 }
 .attendance-summary-chart-legend span {
   width: 9px;
