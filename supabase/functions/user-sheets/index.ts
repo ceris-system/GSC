@@ -179,6 +179,25 @@ const absentMonitoringCoreFields = [
 ];
 const maxAbsentMonitoringRows = 10000;
 const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
+  coordinator: [
+    "WIP",
+    "WIP - SEASONAL",
+    "COMPLIANCE",
+    "CROSS TRAINEE - PM",
+    "RELIEVER - GEN WORKER",
+    "COMPLIANCE - RELIEVER",
+    "FLO - BUFFER",
+    "COORDINATOR",
+    "SALES",
+    "FLO",
+    "RAW MAT",
+    "PRE-WEIGHING",
+    "PM",
+    "WASHING AREA",
+    "FG",
+    "FG-SANDOVAL",
+    "TRANSPORT",
+  ],
   wipcompliance: ["WIP", "COMPLIANCE", "WIP - SEASONAL"],
   coordinatorsalesmarketing: ["COORDINATOR", "SALES"],
   salesmarketing: ["SALES"],
@@ -199,11 +218,33 @@ const areaAssignmentsBySpreadsheetName: Record<string, string[]> = {
 };
 const appendFields = new Set([
   "empcode",
+  "fullname",
   "status",
   "posting",
+  "lastday",
+  "coorremarks",
   "areaassignmentsection",
   "position",
+  "dateofinternalorientation",
+  "dateofpreemploymentorientation",
+  "datehired",
+  "empstatus",
+  "contactnumber",
+  "sex",
+  "civilstat",
+  "completeaddress",
 ]);
+const manningDateFields = new Set([
+  "lastday",
+  "dateofinternalorientation",
+  "dateofpreemploymentorientation",
+  "datehired",
+]);
+const manningDropdownDefaults: Record<string, string[]> = {
+  empstatus: ["REGULAR", "PROBATIONARY", "RELIEVER", "CROSS TRAINEE"],
+  sex: ["MALE", "FEMALE"],
+  civilstat: ["MARRIED", "SINGLE"],
+};
 const masterlistNewEntryFieldAliases: Record<string, string[]> = {
   empcode: ["empcode"],
   fullname: ["fullname"],
@@ -336,6 +377,9 @@ const dashboardDropdownFields: Record<string, Set<string>> = {
     "posting",
     "areaassignmentsection",
     "position",
+    "empstatus",
+    "sex",
+    "civilstat",
   ]),
   masterlist: new Set([
     "area",
@@ -745,7 +789,17 @@ async function hideDashboardDropdownOption(
 
 function normalizeEditableHeader(value: unknown): string {
   const header = normalizeHeader(value);
-  return header === "postingnonposting" ? "posting" : header;
+  if (header === "employeecode") return "empcode";
+  if (header === "postingnonposting") return "posting";
+  if (["area", "areaassignment", "section"].includes(header)) {
+    return "areaassignmentsection";
+  }
+  if (["employeename", "name"].includes(header)) return "fullname";
+  if (["dateofhire", "hiringdate"].includes(header)) return "datehired";
+  if (["employeestatus", "employmentstatus"].includes(header)) {
+    return "empstatus";
+  }
+  return header;
 }
 
 function findMomHeaderIndexes(row: unknown[]): number[] | null {
@@ -3274,7 +3328,24 @@ function validateChanges(
       }
       return { field, value: normalized };
     }
-    if (field === "lastday" && value) googleDateSerial(value);
+    const dropdownDefaults = manningDropdownDefaults[field];
+    if (dropdownDefaults && value) {
+      const normalized = value.trim().toUpperCase();
+      if (
+        !getActiveDropdownValues(
+          field,
+          dropdownDefaults,
+          { options: customOptions, hiddenOptions },
+        ).includes(normalized)
+      ) {
+        throw new HttpError(
+          400,
+          `Choose a valid ${field === "empstatus" ? "EMP STATUS" : field === "sex" ? "SEX" : "CIVILSTAT"} option.`,
+        );
+      }
+      return { field, value: normalized };
+    }
+    if (manningDateFields.has(field) && value) googleDateSerial(value);
     if (
       field === "areaassignmentsection" && value &&
       !getActiveDropdownValues(
@@ -3304,7 +3375,7 @@ function validateChanges(
 }
 
 function userEnteredValue(change: EditableChange) {
-  if (change.field === "lastday" && change.value) {
+  if (manningDateFields.has(change.field) && change.value) {
     return { numberValue: googleDateSerial(change.value) };
   }
   return { stringValue: change.value };
@@ -3314,7 +3385,7 @@ function googleCellData(change: EditableChange): Record<string, unknown> {
   const cell: Record<string, unknown> = {
     userEnteredValue: userEnteredValue(change),
   };
-  if (change.field === "lastday" && change.value) {
+  if (manningDateFields.has(change.field) && change.value) {
     cell.userEnteredFormat = {
       numberFormat: { type: "DATE", pattern: dashboardDateNumberFormat },
     };
@@ -3323,7 +3394,7 @@ function googleCellData(change: EditableChange): Record<string, unknown> {
 }
 
 function googleCellFields(change: EditableChange): string {
-  return change.field === "lastday" && change.value
+  return manningDateFields.has(change.field) && change.value
     ? "userEnteredValue,userEnteredFormat.numberFormat"
     : "userEnteredValue";
 }
@@ -9446,6 +9517,44 @@ Deno.serve(async (request: Request) => {
         dashboardDropdownOptions.options,
         dashboardDropdownOptions.hiddenOptions,
       );
+      if (action === "append") {
+        const empCode = requireEmployeeCode(
+          changes.find((change) => change.field === "empcode")?.value,
+        );
+        const fullnameChange = changes.find((change) =>
+          change.field === "fullname"
+        );
+        if (!fullnameChange) {
+          throw new HttpError(400, "FULL NAME is required when adding an employee.");
+        }
+        const mikaSheet = (metadata.sheets || []).find((item) =>
+          ["mika", "mikasheet"].includes(
+            normalizeHeader(item.properties?.title),
+          )
+        );
+        const mikaSheetName = mikaSheet?.properties?.title;
+        if (!mikaSheetName) {
+          throw new HttpError(404, 'The "MIKA" tab could not be found.');
+        }
+        const mikaValuesResult = await googleApi(
+          `spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${
+            sheetRange(mikaSheetName, "A3:B")
+          }`,
+        );
+        const mikaEmployee = findMikaEmployee(
+          Array.isArray(mikaValuesResult.values)
+            ? mikaValuesResult.values as unknown[][]
+            : [],
+          empCode,
+        );
+        if (!mikaEmployee.found || !mikaEmployee.employee.fullname) {
+          throw new HttpError(
+            404,
+            `Employee code "${empCode}" was not found with a FULL NAME in MIKA.`,
+          );
+        }
+        fullnameChange.value = mikaEmployee.employee.fullname.toUpperCase();
+      }
       const table = await getEmployeeTable(spreadsheetId, sheetName);
       const columnChanges = changes.map((change) => ({
         ...change,

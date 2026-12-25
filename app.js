@@ -150,6 +150,38 @@ const MASTERLIST_NEW_ENTRY_FIELDS = [
   { label: "DATE HIRED", aliases: ["datehired", "dateofhire", "hiringdate"] },
   { label: "EMP STATUS", aliases: ["empstatus", "employeestatus", "employmentstatus"] },
 ];
+const MANNING_NEW_ENTRY_FIELDS = [
+  { label: "EMPCODE", field: "empcode", aliases: ["empcode", "employeecode"] },
+  { label: "FULL NAME", field: "fullname", aliases: ["fullname", "employeename", "name"] },
+  { label: "STATUS", field: "status", aliases: ["status"] },
+  { label: "POSTING/NON-POSTING", field: "posting", aliases: ["postingnonposting", "posting"] },
+  { label: "LAST DAY", field: "lastday", aliases: ["lastday"] },
+  { label: "COOR REMARKS", field: "coorremarks", aliases: ["coorremarks"] },
+  { label: "AREA ASSIGNMENT/SECTION", field: "areaassignmentsection", aliases: ["areaassignmentsection", "areaassignment", "section", "area"] },
+  { label: "POSITION", field: "position", aliases: ["position"] },
+  { label: "DATE OF INTERNAL ORIENTATION", field: "dateofinternalorientation", aliases: ["dateofinternalorientation"] },
+  { label: "DATE OF PRE-EMPLOYMENT ORIENTATION", field: "dateofpreemploymentorientation", aliases: ["dateofpreemploymentorientation"] },
+  { label: "DATE HIRED", field: "datehired", aliases: ["datehired", "dateofhire", "hiringdate"] },
+  { label: "EMP STATUS", field: "empstatus", aliases: ["empstatus", "employeestatus", "employmentstatus"] },
+  { label: "CONTACT NUMBER", field: "contactnumber", aliases: ["contactnumber"] },
+  { label: "SEX", field: "sex", aliases: ["sex"] },
+  { label: "CIVILSTAT", field: "civilstat", aliases: ["civilstat"] },
+  { label: "COMPLETE ADDRESS", field: "completeaddress", aliases: ["completeaddress"] },
+];
+const MANNING_EMP_STATUS_OPTIONS = [
+  "REGULAR",
+  "PROBATIONARY",
+  "RELIEVER",
+  "CROSS TRAINEE",
+];
+const MANNING_SEX_OPTIONS = ["MALE", "FEMALE"];
+const MANNING_CIVIL_STATUS_OPTIONS = ["MARRIED", "SINGLE"];
+const MANNING_DATE_FIELDS = new Set([
+  "lastday",
+  "dateofinternalorientation",
+  "dateofpreemploymentorientation",
+  "datehired",
+]);
 const MASTERLIST_EMP_STATUS_OPTIONS = [
   "PROBATIONARY",
   "REGULAR",
@@ -11899,6 +11931,8 @@ async function openRowDialog(rowIndex = null, masterlistMode = "active") {
   }
   els.rowHelp.textContent = isLeaveMonitoring
     ? "Enter an EMPCODE to fill in the employee details."
+    : !isEditing && isManningSheet()
+    ? "Enter an EMPCODE to look up the FULL NAME from MIKA."
     : !isEditing && isMasterlistEntry
     ? "Fill in the employee fields below."
     : isIdrEntry
@@ -12100,13 +12134,9 @@ function renderEmployeeFields(
   const isMasterlistInactiveEdit = masterlistMode === "inactive";
   const isMasterlistForm = isMasterlistEntry || isMasterlistEdit ||
     isMasterlistInactiveEdit;
-  const manningAddFields = new Set([
-    "empcode",
-    "status",
-    "posting",
-    "areaassignmentsection",
-    "position",
-  ]);
+  const manningAddFields = new Set(
+    MANNING_NEW_ENTRY_FIELDS.map(({ field }) => field),
+  );
   const editFields = new Set(["status", "lastday", "coorremarks"]);
   let formColumns = headers.map((header, index) => ({ header, index }));
   if (isMasterlistEntry) {
@@ -12155,11 +12185,33 @@ function renderEmployeeFields(
           : []
       ),
     );
+  } else if (!isEditing && isManningSheet()) {
+    formColumns = MANNING_NEW_ENTRY_FIELDS.map(({ label, aliases }) => {
+      const index = aliases
+        .map((alias) =>
+          headers.findIndex((header) => normalizeHeader(header) === alias)
+        )
+        .find((match) => match >= 0) ?? -1;
+      if (index < 0) {
+        throw new Error(`The MANNING tab is missing the ${label} column.`);
+      }
+      return { header: headers[index], index };
+    });
   }
 
+  const getManningField = (header) =>
+    MANNING_NEW_ENTRY_FIELDS.find(({ aliases }) =>
+      aliases.includes(normalizeHeader(header))
+    )?.field;
+  const hasFullNameField = formColumns.some(({ header }) =>
+    editableFieldName(header) === "fullname" ||
+    getManningField(header) === "fullname"
+  );
   formColumns.forEach(({ header, index }) => {
     const field = isMasterlistForm
       ? normalizeHeader(header)
+      : !isEditing && isManningSheet()
+      ? getManningField(header) || editableFieldName(header)
       : editableFieldName(header);
     const isReadOnlyMasterlistField =
       (isMasterlistEdit || isMasterlistInactiveEdit) &&
@@ -12181,6 +12233,13 @@ function renderEmployeeFields(
       control.maxLength = 100;
       control.required = true;
       control.value = currentValue;
+    } else if (!isMasterlistForm && field === "fullname") {
+      control = document.createElement("input");
+      control.type = "text";
+      control.value = currentValue;
+      control.readOnly = true;
+      control.required = true;
+      control.setAttribute("aria-readonly", "true");
     } else if (
       isMasterlistForm &&
       ["area", "areaassignmentsection", "areaassignment", "section"].includes(field)
@@ -12245,6 +12304,41 @@ function renderEmployeeFields(
         field,
       );
       control.required = isMasterlistEdit;
+    } else if (
+      !isMasterlistForm &&
+      ["empstatus", "employeestatus", "employmentstatus"].includes(field)
+    ) {
+      const statusValues = getDashboardDropdownOptionValues(
+        "empstatus",
+        MANNING_EMP_STATUS_OPTIONS,
+      );
+      control = createSelectControl(
+        statusValues,
+        currentValue.trim().toUpperCase(),
+        "Select employee status",
+        true,
+        "empstatus",
+      );
+      dropdownOptionField = "empstatus";
+    } else if (!isMasterlistForm && field === "sex") {
+      control = createSelectControl(
+        getDashboardDropdownOptionValues("sex", MANNING_SEX_OPTIONS),
+        currentValue.trim().toUpperCase(),
+        "Select sex",
+        true,
+        "sex",
+      );
+    } else if (!isMasterlistForm && field === "civilstat") {
+      control = createSelectControl(
+        getDashboardDropdownOptionValues(
+          "civilstat",
+          MANNING_CIVIL_STATUS_OPTIONS,
+        ),
+        currentValue.trim().toUpperCase(),
+        "Select civil status",
+        true,
+        "civilstat",
+      );
     } else if (isMasterlistForm) {
       control = document.createElement("input");
       control.type = field.includes("date") ||
@@ -12276,10 +12370,24 @@ function renderEmployeeFields(
       control = document.createElement("input");
       control.type = "date";
       control.value = dateInputValue(rawRow[index], currentValue);
+    } else if (MANNING_DATE_FIELDS.has(field)) {
+      control = document.createElement("input");
+      control.type = "date";
+      control.value = dateInputValue(rawRow[index], currentValue);
     } else if (field === "coorremarks") {
       control = document.createElement("textarea");
       control.rows = 3;
       control.maxLength = 5000;
+      control.value = currentValue;
+    } else if (field === "completeaddress") {
+      control = document.createElement("textarea");
+      control.rows = 3;
+      control.maxLength = 5000;
+      control.value = currentValue;
+    } else if (field === "contactnumber") {
+      control = document.createElement("input");
+      control.type = "tel";
+      control.maxLength = 50;
       control.value = currentValue;
     } else if (field === "areaassignmentsection") {
       control = createSelectControl(
@@ -12315,7 +12423,7 @@ function renderEmployeeFields(
     control.name = `column-${index}`;
     if (
       (isMasterlistForm && !isReadOnlyMasterlistField) ||
-      ["empcode", "status", "posting", "lastday", "coorremarks", "areaassignmentsection", "position"].includes(field)
+      (!isMasterlistForm && manningAddFields.has(field))
     ) {
       control.dataset.field = field;
       control.dataset.originalValue = control.value;
@@ -12348,7 +12456,12 @@ function renderEmployeeFields(
     } else {
       label.appendChild(control);
     }
-    if (field === "empcode" && !isEditing && !isMasterlistForm) {
+    if (
+      field === "empcode" &&
+      !isEditing &&
+      !isMasterlistForm &&
+      !hasFullNameField
+    ) {
       const fullNamePreview = document.createElement("span");
       fullNamePreview.className =
         "form-message employee-lookup-name hidden";
@@ -13426,6 +13539,17 @@ async function saveRow(event) {
   if (!isEditing && !isIdrEntry && !empCodeControl?.value.trim()) {
     els.rowMessage.textContent = "Enter an EMPCODE before saving.";
     els.rowMessage.classList.add("error");
+    return;
+  }
+  if (
+    !isEditing &&
+    isManningSheet() &&
+    !controls.find((control) => control.dataset.field === "fullname")?.value.trim()
+  ) {
+    els.rowMessage.textContent =
+      "Enter a valid EMPCODE to look up FULL NAME from MIKA before saving.";
+    els.rowMessage.classList.add("error");
+    els.rowMessage.classList.remove("hidden");
     return;
   }
   if (isIdrEntry) {
